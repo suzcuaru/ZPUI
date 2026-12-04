@@ -8,11 +8,14 @@
   
   **Discord • YouTube • Twitch • и многие другие сервисы работают без ограничений**
   
+  [![CI](https://img.shields.io/github/actions/workflow/status/suzcuaru/ZPUI/ci.yml?style=for-the-badge&label=CI&color=brightgreen)](https://github.com/suzcuaru/ZPUI/actions/workflows/ci.yml)
   [![Скачиваний](https://img.shields.io/github/downloads/suzcuaru/ZPUI/total?style=for-the-badge&color=blue)](https://github.com/suzcuaru/ZPUI/releases)
   [![Последняя версия](https://img.shields.io/github/v/release/suzcuaru/ZPUI?style=for-the-badge&color=success)](https://github.com/suzcuaru/ZPUI/releases/latest)
   [![Звёзды](https://img.shields.io/github/stars/suzcuaru/ZPUI?style=for-the-badge&color=yellow)](https://github.com/suzcuaru/ZPUI/stargazers)
   [![Лицензия](https://img.shields.io/github/license/suzcuaru/ZPUI?style=for-the-badge&color=orange)](https://github.com/suzcuaru/ZPUI/blob/main/LICENSE)
   [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-blue?style=for-the-badge&logo=windows)](https://github.com/suzcuaru/ZPUI/releases)
+
+  <img src="web/public/docs/dashboard.png" width="82%" alt="Главный экран ZPUI" />
 
 </div>
 
@@ -25,6 +28,16 @@
 - 🚀 **Работает из коробки**: Скачал → Установил → Нажал одну кнопку.
 - 🧠 **Умный автоподбор**: Программа самостоятельно тестирует соединение и выбирает идеальную стратегию именно для вашего интернет-провайдера.
 - 🔒 **Честно и прозрачно**: Полностью открытый исходный код. Никаких скрытых майнеров, рекламы или сбора личных данных.
+
+---
+
+## ⚙️ Как это работает
+
+Внутри ZPUI — движок [zapret2](https://github.com/bol-van/zapret2): он **модифицирует сетевые пакеты прямо на вашем компьютере**, чтобы фильтр провайдера не распознал заблокированный трафик.
+
+- 🖥️ **Всё локально.** Никаких VPN-серверов и посредников: трафик идёт напрямую к сервисам, ваша скорость и пинг почти не страдают.
+- 🎯 **Точечно.** Обрабатываются только адреса из списков обхода — остальной интернет не трогается.
+- 🔄 **Живые стратегии.** Списки и стратегии обхода регулярно обновляются под новые методы блокировок.
 
 ---
 
@@ -58,6 +71,7 @@
 | 🛡️ **Ядро Zapret** | Стабильный доступ к заблокированным ресурсам без заметного падения скорости или роста пинга. |
 | 🧠 **Автовыбор стратегии** | Забудьте о ручном подборе параметров. Программа сделает всё сама за пару секунд. |
 | 📱 **SOCKS5 Прокси** | Легко раздайте обход блокировок на телефон, планшет или Smart TV по вашей домашней Wi-Fi сети. |
+| ✈️ **Telegram-прокси** | Встроенный MTProto-мост: одним кликом поднимите свой прокси для Telegram и поделитесь ссылкой. |
 | 🎮 **DNS для консолей** | Специальные настройки для стабильной работы Xbox, PlayStation и других игровых платформ. |
 | 📊 **Живой мониторинг** | Наглядные графики скорости и список подключенных к прокси устройств прямо на главном экране. |
 | 🔄 **Автообновление** | Программа сама сообщит о новой версии: скачает обновление прямо в приложении, а для ZPUI запустит установщик. |
