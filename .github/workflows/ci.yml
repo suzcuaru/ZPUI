@@ -7,21 +7,6 @@ on:
     branches: [main]
 
 jobs:
-  go:
-    name: Go (vet / test / build)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: go vet
-        run: go vet ./...
-      - name: go test
-        run: go test ./...
-      - name: go build
-        run: go build ./...
-
   web:
     name: Web (build / test)
     runs-on: ubuntu-latest
@@ -42,6 +27,33 @@ jobs:
       - name: npm test
         run: npm test
 
+  go:
+    name: Go (vet / test / build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build frontend (web/dist for go:embed)
+        run: |
+          cd web
+          npm ci
+          npm run build
+      - name: Prepare embed assets
+        run: |
+          git clone --depth 1 --branch v1.0.22 https://github.com/wailsapp/go-webview2 third_party/go-webview2
+          mkdir -p cmd/setup cmd/updater internal/themes/assets
+          echo placeholder > cmd/setup/dummy.txt && cd cmd/setup && zip -q payload.zip dummy.txt && rm dummy.txt && cd ../..
+          echo placeholder > cmd/updater/dummy.txt && cd cmd/updater && zip -q payload.zip dummy.txt && rm dummy.txt && cd ../..
+          if [ ! -f internal/themes/assets/zpui-theme-ZPUI_2_0.zip ]; then echo placeholder > internal/themes/assets/dummy.txt && (cd internal/themes/assets && zip -q zpui-theme-ZPUI_2_0.zip dummy.txt && rm dummy.txt); fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+      - name: go build
+        run: go build ./...
+
   windows-build:
     name: Windows build (Wails x64)
     runs-on: windows-latest
@@ -55,6 +67,19 @@ jobs:
           node-version: 20
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Prepare embed assets
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.0.22 https://github.com/wailsapp/go-webview2 third_party/go-webview2
+          New-Item -ItemType Directory -Force -Path cmd/setup, cmd/updater, internal/themes/assets | Out-Null
+          foreach ($p in @('cmd/setup/payload.zip', 'cmd/updater/payload.zip', 'internal/themes/assets/zpui-theme-ZPUI_2_0.zip')) {
+            if (-not (Test-Path $p)) {
+              $dir = Split-Path $p
+              Set-Content -Path "$dir/dummy.txt" -Value 'placeholder'
+              Compress-Archive -Path "$dir/dummy.txt" -DestinationPath $p -Force
+              Remove-Item "$dir/dummy.txt"
+            }
+          }
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
       - name: Wails build
