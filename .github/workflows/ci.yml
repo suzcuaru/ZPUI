@@ -42,11 +42,22 @@ jobs:
           npm run build
       - name: Prepare embed assets
         run: |
-          git clone --depth 1 --branch v1.0.22 https://github.com/wailsapp/go-webview2 third_party/go-webview2
+          go mod download github.com/wailsapp/go-webview2
+          mkdir -p third_party
+          cp -r "$(go env GOMODCACHE)/github.com/wailsapp/go-webview2@v1.0.22" third_party/go-webview2
           mkdir -p cmd/setup cmd/updater internal/themes/assets
-          echo placeholder > cmd/setup/dummy.txt && cd cmd/setup && zip -q payload.zip dummy.txt && rm dummy.txt && cd ../..
-          echo placeholder > cmd/updater/dummy.txt && cd cmd/updater && zip -q payload.zip dummy.txt && rm dummy.txt && cd ../..
-          if [ ! -f internal/themes/assets/zpui-theme-ZPUI_2_0.zip ]; then echo placeholder > internal/themes/assets/dummy.txt && (cd internal/themes/assets && zip -q zpui-theme-ZPUI_2_0.zip dummy.txt && rm dummy.txt); fi
+          python3 - <<'EOF'
+          import os, zipfile
+          targets = [
+              'cmd/setup/payload.zip',
+              'cmd/updater/payload.zip',
+              'internal/themes/assets/zpui-theme-ZPUI_2_0.zip',
+          ]
+          for t in targets:
+              if not os.path.exists(t):
+                  with zipfile.ZipFile(t, 'w') as z:
+                      z.writestr('placeholder.txt', 'placeholder')
+          EOF
       - name: go vet
         run: go vet ./...
       - name: go test
@@ -70,7 +81,10 @@ jobs:
       - name: Prepare embed assets
         shell: pwsh
         run: |
-          git clone --depth 1 --branch v1.0.22 https://github.com/wailsapp/go-webview2 third_party/go-webview2
+          go mod download github.com/wailsapp/go-webview2
+          $gocache = (go env GOMODCACHE).Trim()
+          New-Item -ItemType Directory -Force -Path third_party | Out-Null
+          Copy-Item -Recurse -Force "$gocache/github.com/wailsapp/go-webview2@v1.0.22" third_party/go-webview2
           New-Item -ItemType Directory -Force -Path cmd/setup, cmd/updater, internal/themes/assets | Out-Null
           foreach ($p in @('cmd/setup/payload.zip', 'cmd/updater/payload.zip', 'internal/themes/assets/zpui-theme-ZPUI_2_0.zip')) {
             if (-not (Test-Path $p)) {
