@@ -308,15 +308,25 @@ backup.bat          # точечный бекап этого проекта (о�
 
 ## 10. CI/CD
 
-Файл `ci.yml` в репозитории отсутствует — проверки (`go vet ./...`, `go test ./...`, `cd web && npm run build`) выполняются локально перед коммитом.
+### `ci.yml` (проверки на каждый push в `main`/`test` и PR в `main`)
 
-### `release.yml` (ubuntu-latest)
+Три джобы: **go** (`go vet`/`test`/`build`; перед ними готовятся embed-ассеты: web/dist сборкой фронта, заглушки `payload.zip`×2 и темы, `third_party/go-webview2` — с proxy.golang.org v1.0.22), **web** (`npm ci`/`build`/`test`) и **windows-build** (`wails build` x64, артефакт `ZPUI.exe` — для ручной проверки, НЕ для релиза). Зелёный CI на `test` = условие мерджа в `main`. Ветки: работа идёт в `test`, затем merge в `main` (помощник — `git-panel.bat` в корне: интерактивное меню + неинтерактивные команды `status`/`commit-test "msg"`/`merge-main`/`tag <имя>`/`push`; теги компонентных релизов — `v*` (main), `ext-*`, `service-*`, `tgproxy-*`).
+
+### `release.yml` (ubuntu-latest, тег `v*.*.*`)
 
 **Важно:** этот job **НЕ собирает** бинарники (Windows-нативная сборка — Wails-приложение и Wails-инсталляторы — на Ubuntu невозможна). Он:
 
 1. Реагирует на tag `v*.*.*`.
-2. Берёт артефакты из корня репозитория — подготовлены локально `build.bat` + `release.bat` и **закоммичены** (`ZPUI.exe`, `ZPUI-x86.exe`, `ZPUI-Setup-*.exe`, `versions.json`, файлы списков). Без них workflow падает с явной ошибкой — молчивого пропуска релиза нет.
-3. Формирует GitHub Release (установщик + portable zip, описание из CHANGELOG).
+2. Берёт артефакты из **`dist/<версия>/`** (exe в корне репозитория НЕ хранятся; белый список в `.gitignore`: `ZPUI.exe`, `ZPUI-x86.exe`, `ZPUI-Setup-*.exe`, `versions.json`, `checksums.sha256`, файлы списков x64/x86). Готовит их локально `build.bat` + `release.bat` и **закоммичивает**. Без них workflow падает с явной ошибкой — молчивого пропуска релиза нет.
+3. Формирует GitHub Release (установщик из dist + portable zip + checksums, описание из CHANGELOG).
+
+### Выкладка на сервер обновлений
+
+`release.bat` после пуша тега спрашивает «Upload to update server now?» → `upload-update.bat`: Setup + Update + `CHANGELOG-<ver>.md` в uploads и запись в `app_updates` (notes = секция «## v<ver>» CHANGELOG, sha256/размер — от обновлятора), шагом [4/4] — плагин: `tools/upload-extension.ps1` кладёт в uploads/extension crx + standalone-установщик + `manifest.json` (notes = секция «## Extension v<ver>» CHANGELOG, раздача — `core/extension_updates.go`).
+
+### Списки при сборке
+
+`build.bat` перед упаковкой payload вызывает `tools/update-lists.ps1`: свежий `skip-resources-system.txt` из `core -lists-export` на сервере (ssh; фолбэк — зеркало [suzcuaru/ZPUI-lists](https://github.com/suzcuaru/ZPUI-lists), то же зеркало — фолбэк-источник клиента `app_lists_fallback.go`). Зеркало обновляется вручную: экспорт на сервере → push. Неуспех не валит сборку ([WARN] + версия из репо).
 
 ---
 
