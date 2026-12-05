@@ -1,5 +1,5 @@
 ---
-статус: утверждена
+статус: выполнена
 дата: 2026-12-05
 ---
 
@@ -29,6 +29,14 @@
 - A4: dist/<ver> содержит dns-providers.json и autoselect.json (seed), клиент при первом старте применяет их (версии видны в настройках).
 - A5: в трекаемых файлах нет адреса сервера/логинов (проверка grep по git ls-files).
 
+## Итог
+05.12.2026 — выполнена:
+- CI: windows-build удалён совсем (решение владельца «сборка только локальной»); go-джоба переведена на windows-latest (проект Windows-only — на Linux «build constraints exclude all Go files»); go test с ZPUI_TEST_NO_PAYLOAD=1 (3 теста pkginst требуют настоящий payload, в CI — заглушка).
+- CI ДОСТРОЕН ДО ЗЕЛЁНОГО: #75 success (go vet/test/build + web build/test на ветке test). Дорога: web/package-lock.json не был в git → `git add -f`; правило gitignore `zapret/` молча ело internal/zapret (53 файла) и web/src/components/zapret (6 компонентов) — якорь `/zapret/` + whitelist; `build/windows/*` ел icon.ico (embed main.go) — убран; internal/updater additions (satellite/yandex_zapret) докоммичены; ветка синкнута с деревом (b929559).
+- Сиды (R4/R5): build.bat → tools/update-lists.ps1 тянет с сервера exclusions (→ skip-resources-system.txt) + build\lists\dns-providers.json + autoselect.json (→ payload рядом с exe, x64/x86); клиент `internal/app/app_lists_seed.go` — seed-источник с наивысшим приоритетом в фолбэк-цепочке (до зеркал, независимо от updates_source), версионный гард, тихий пропуск при отсутствии/битом JSON; 4 теста. Багфикс: `config.Load` ранние ветки (свежий/битый config.json) не звали ensureDnsFiles → SetSystemProviders был no-op на первом старте; регресс `dns_fresh_start_test.go`.
+- R3 = локальная выкладка (release.bat → upload-update.bat), секреты в GitHub не добавлялись.
+- Личные данные: адрес сервера только в гитигнор-файлах; аудит git ls-files чист. ⚠️ ИСТОРИЯ репо содержит старые коммиты с адресом (до чистки) — скраб требует force-push, решение владельца не принято.
+- web/dist и web/wailsjs вычтены из трекинга (артефакты).
 ## План
 - Готово: R1, R2 (без R3), R6, exclusions-часть R4.
 - Осталось: R4/R5 (go-dev: seed-чтение dns-providers/autoselect из папки установки) — после подтверждения владельцем; R3 — выбор А/Б.
