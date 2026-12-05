@@ -1,0 +1,327 @@
+package zapret
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"zpui/internal/config"
+)
+
+// Канон-текст детерминирован, hash стабилен и чувствителен к конфигу.
+// freeze_probe в канон не входит (тестовая опция не делает файл «устаревшим»).
+func TestSmartHash(t *testing.T) {
+	def := config.DefaultSmartConfig()
+	h1 := smartHash(def)
+	h2 := smartHash(config.DefaultSmartConfig())
+	if h1 == "" || len(h1) != 40 || h1 != h2 {
+		t.Fatalf("hash must be stable sha1, got %q", h1)
+	}
+	other := def
+	other.GooglevideoRepeats = 7
+	if smartHash(other) == h1 {
+		t.Fatal("different config must produce different hash")
+	}
+	fp := true
+	other = def
+	other.FreezeProbe = &fp
+	if smartHash(other) != h1 {
+		t.Fatal("freeze_probe must not affect the hash")
+	}
+	if smartCanonical(def) != smartCanonical(other) {
+		t.Fatal("freeze_probe must be excluded from canonical text")
+	}
+}
+
+// Генерация файла из конфига: маркер хеша, секции по рецептам.
+func TestSmartBuildFile(t *testing.T) {
+	def := config.DefaultSmartConfig()
+	file := buildSmartFile(def)
+
+	h := smartHash(def)
+	if !strings.Contains(file, smartHashMarker+h) {
+		t.Fatalf("file must carry hash marker %s%s:\n%s", smartHashMarker, h, file)
+	}
+	if !strings.Contains(file, ":: zpui-smart2:v5") {
+		t.Fatalf("file must carry version marker:\n%s", file)
+	}
+	for _, want := range []string{
+		"--blob=zero4:0x00000000",
+		"--hostlist-domains=googlevideo.com",
+		"--lua-desync=fake:blob=zero4:tcp_ts=-600000:ip_id=zero:repeats=11",
+		"--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero",
+		"--lua-desync=hostfakesplit:host=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=4",
+		"--lua-init=@\"%LUA%zapret-antidpi.lua\"",
+		"--new",
+	} {
+		if !strings.Contains(file, want) {
+			t.Errorf("generated file missing %q", want)
+		}
+	}
+
+	// Другой конфиг → другой файл и другой хеш.
+	alt := def
+	alt.GooglevideoRecipe = "off"
+	alt.YoutubeWebRecipe = "v3"
+	alt.GooglevideoRepeats = 5
+	alt.BlobGameFake = false
+	altFile := buildSmartFile(alt)
+	if strings.Contains(altFile, "--blob=zero4:0x00000000") {
+		t.Error("googlevideo off must drop zero4 blob")
+	}
+	if strings.Contains(altFile, "--hostlist-domains=googlevideo.com") {
+		t.Error("googlevideo off must drop the googlevideo profile")
+	}
+	if !strings.Contains(altFile, "--lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=2") {
+		t.Error("youtube v3 recipe must emit the old combo profile")
+	}
+	if strings.Contains(altFile, "--lua-desync=fake:blob=game_fake") {
+		t.Error("blob_game_fake off must drop the game fake desync")
+	}
+	if smartHashFromFile(altFile) != smartHash(alt) {
+		t.Error("file hash marker must match the alt config")
+	}
+}
+
+// ensureSmartFileUpToDate: свежий файл не перезаписывается, устаревший — да.
+func TestEnsureSmartFileUpToDate(t *testing.T) {
+	def := config.DefaultSmartConfig()
+	path := filepath.Join(t.TempDir(), "general (ZPUI SMART).bat")
+	if err := ensureSmartFileUpToDate(path, def); err != nil {
+		t.Fatalf("first write: %v", err)
+	}
+	st1, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Актуальный конфиг — файл не трогается.
+	if err := ensureSmartFileUpToDate(path, def); err != nil {
+		t.Fatalf("idempotent: %v", err)
+	}
+	st2, _ := os.ReadFile(path)
+	if string(st1) != string(st2) {
+		t.Fatal("up-to-date file must not be rewritten")
+	}
+
+	// Конфиг изменился — файл обновляется под новый хеш.
+	alt := def
+	alt.YoutubeRepeats = 9
+	if err := ensureSmartFileUpToDate(path, alt); err != nil {
+		t.Fatalf("regen: %v", err)
+	}
+	st3, _ := os.ReadFile(path)
+	if string(st1) == string(st3) {
+		t.Fatal("changed config must rewrite the file")
+	}
+	if smartHashFromFile(string(st3)) != smartHash(alt) {
+		t.Fatal("rewritten file must carry the new hash")
+	}
+
+	// Старый формат (без hash-маркера) — миграция на маркер.
+	noHash := buildSmartTemplateNext(def)
+	if err := os.WriteFile(path, []byte(noHash), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureSmartFileUpToDate(path, def); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	st4, _ := os.ReadFile(path)
+	if smartHashFromFile(string(st4)) != smartHash(def) {
+		t.Fatal("hashless file must be migrated to hash marker")
+	}
+}
+
+// Applied-проверка: свежий файл при выбранной стратегии — applied;
+// удалён/устарел/конфиг менялся — причины no_file / file_stale_version /
+// file_stale; zapret1 — engine_missing. Службы в тестах нет — дочерний режим.
+func TestSmartAppliedCheck(t *testing.T) {
+	m, cfg, dir := newTestManagerNext(t)
+	smartPath := filepath.Join(dir, customStrategyFile)
+
+	// Минимальное ядро дистрибутива (verify в StartWithStrategy не нужен,
+	// но applied читает файл — соберём всё).
+	def := cfg.GetSmartConfig()
+	if err := os.MkdirAll(filepath.Dir(smartPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(smartPath, []byte(buildSmartFile(def)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SetCurrentStrategy(customStrategyFile); err != nil {
+		t.Fatal(err)
+	}
+
+	res := m.SmartAppliedCheck()
+	if !res.Applied || res.Reason != SmartReasonOK {
+		t.Fatalf("fresh file + current strategy must be applied, got %+v", res)
+	}
+	if res.Hash == "" || res.FileHash != res.Hash {
+		t.Fatalf("hashes must match, got %+v", res)
+	}
+
+	// Файл удалён.
+	if err := os.Remove(smartPath); err != nil {
+		t.Fatal(err)
+	}
+	res = m.SmartAppliedCheck()
+	if res.Applied || res.Reason != SmartReasonNoFile {
+		t.Fatalf("missing file: %+v", res)
+	}
+
+	// Устаревшая версия.
+	if err := os.WriteFile(smartPath, []byte(strings.Replace(buildSmartFile(def), ":: zpui-smart2:v5", ":: zpui-smart2:v2", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res = m.SmartAppliedCheck()
+	if res.Reason != SmartReasonStaleVersion {
+		t.Fatalf("old version: %+v", res)
+	}
+
+	// Конфиг менялся после генерации (hash не совпал).
+	alt := def
+	alt.GooglevideoRepeats = 3
+	if err := os.WriteFile(smartPath, []byte(buildSmartFile(def)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = cfg.SetSmartConfig(alt)
+	res = m.SmartAppliedCheck()
+	if res.Applied || res.Reason != SmartReasonStale {
+		t.Fatalf("config changed: %+v", res)
+	}
+	// Канон фронта: file_stale.
+	if appliedReasonCoarse(res) != AppliedReasonFileStale {
+		t.Fatalf("coarse reason = %q, want file_stale", appliedReasonCoarse(res))
+	}
+
+	// zapret1-движок — конструктор недоступен.
+	m1, _, _ := newTestManager(t)
+	res = m1.SmartAppliedCheck()
+	if res.Applied || res.Reason != SmartReasonNoEngine {
+		t.Fatalf("zapret1: %+v", res)
+	}
+}
+
+// Карта причин фронта: file_missing/file_stale/service_mismatch/”.
+func TestAppliedReasonCoarse(t *testing.T) {
+	cases := []struct {
+		reason string
+		want   string
+	}{
+		{SmartReasonNoFile, AppliedReasonFileMissing},
+		{SmartReasonStale, AppliedReasonFileStale},
+		{SmartReasonStaleVersion, AppliedReasonFileStale},
+		{SmartReasonOtherStrat, AppliedReasonServiceDiffer},
+		{SmartReasonArgsMismatch, AppliedReasonServiceDiffer},
+		{SmartReasonNoService, AppliedReasonServiceDiffer},
+		{SmartReasonNoEngine, AppliedReasonServiceDiffer},
+	}
+	for _, c := range cases {
+		got := appliedReasonCoarse(SmartApplied{Reason: c.reason})
+		if got != c.want {
+			t.Errorf("coarse(%q) = %q, want %q", c.reason, got, c.want)
+		}
+	}
+	if appliedReasonCoarse(SmartApplied{Applied: true}) != AppliedReasonNone {
+		t.Error("applied=true must give empty reason")
+	}
+}
+
+// Снапшот по контракту фронта: статус/available/config+version/hash/schema/
+// applied_reason/score/tests.
+func TestSmartSnapshot(t *testing.T) {
+	initLiveScoreDB(t)
+	m, cfg, dir := newTestManagerNext(t)
+	smartPath := filepath.Join(dir, customStrategyFile)
+	if err := os.MkdirAll(filepath.Dir(smartPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	def := cfg.GetSmartConfig()
+	if err := os.WriteFile(smartPath, []byte(buildSmartFile(def)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SetCurrentStrategy(customStrategyFile); err != nil {
+		t.Fatal(err)
+	}
+
+	snap := m.SmartSnapshot()
+	if snap["status"] != "ok" || snap["available"] != true {
+		t.Fatalf("status/available: %+v", snap)
+	}
+	conf, ok := snap["config"].(map[string]interface{})
+	if !ok || conf["version"] != "v5" || conf["hash"] == "" || conf["youtube_web_recipe"] != "v4" {
+		t.Fatalf("config block: %+v", conf)
+	}
+	schema, ok := snap["schema"].([]map[string]interface{})
+	if !ok || len(schema) == 0 {
+		t.Fatalf("schema: %+v", snap["schema"])
+	}
+	if snap["applied"] != true || snap["applied_reason"] != AppliedReasonNone {
+		t.Fatalf("applied: %+v", snap)
+	}
+	if _, ok := snap["score"]; !ok {
+		t.Error("score key must always be present (nil = данных нет)")
+	}
+	if _, ok := snap["tests"]; !ok {
+		t.Error("tests key must always be present (nil = данных нет)")
+	}
+}
+
+// Переустановка службы: applied-проверка отдаёт applying (coarse — applying),
+// а не ложный service_mismatch на старом ImagePath.
+func TestSmartAppliedCheckApplying(t *testing.T) {
+	m, cfg, dir := newTestManagerNext(t)
+	smartPath := filepath.Join(dir, customStrategyFile)
+	def := cfg.GetSmartConfig()
+	if err := os.WriteFile(smartPath, []byte(buildSmartFile(def)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SetCurrentStrategy(customStrategyFile); err != nil {
+		t.Fatal(err)
+	}
+	m.applying.Store(true)
+	defer m.applying.Store(false)
+
+	res := m.SmartAppliedCheck()
+	if res.Applied {
+		t.Fatalf("during reinstall applied must be false, got %+v", res)
+	}
+	if res.Reason != SmartReasonApplying {
+		t.Fatalf("reason = %q, want applying", res.Reason)
+	}
+	if appliedReasonCoarse(res) != AppliedReasonApplying {
+		t.Fatalf("coarse = %q, want applying", appliedReasonCoarse(res))
+	}
+	if !m.IsApplying() {
+		t.Fatal("IsApplying must reflect the flag")
+	}
+}
+
+// Schema: machine-ключи + человеческие labels для select и label для полей.
+func TestSmartSchemaLabels(t *testing.T) {
+	schema := SmartSchema()
+	byKey := map[string]map[string]interface{}{}
+	for _, item := range schema {
+		key, _ := item["key"].(string)
+		byKey[key] = item
+	}
+	yt, ok := byKey["youtube_web_recipe"]
+	if !ok || yt["type"] != "select" {
+		t.Fatalf("youtube_web_recipe select missing: %+v", yt)
+	}
+	opts, _ := yt["options"].([]string)
+	if len(opts) == 0 || opts[0] != "v4" {
+		t.Fatalf("options: %+v", opts)
+	}
+	labels, ok := yt["labels"].(map[string]string)
+	if !ok || labels["v4"] == "" || labels["v3"] == "" {
+		t.Fatalf("select labels missing: %+v", yt)
+	}
+	for _, key := range []string{"blob_quic_fake", "freeze_probe", "googlevideo_repeats"} {
+		item, ok := byKey[key]
+		if !ok || item["label"] == "" {
+			t.Errorf("field %q must carry a human label", key)
+		}
+	}
+}

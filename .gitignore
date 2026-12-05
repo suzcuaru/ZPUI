@@ -4,7 +4,8 @@
 # Документы/, AGENTS.md, .agents/skills/zpui-mcp (скилл из поставки).
 
 # === Сборка и зависимости ===
-build/
+build/*
+!build/windows/
 .buildlock/
 third_party/
 dist/*
