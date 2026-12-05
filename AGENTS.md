@@ -310,7 +310,7 @@ backup.bat          # точечный бекап этого проекта (о�
 
 ### `ci.yml` (проверки на каждый push в `main`/`test` и PR в `main`)
 
-Три джобы: **go** (`go vet`/`test`/`build`; перед ними готовятся embed-ассеты: web/dist сборкой фронта, заглушки `payload.zip`×2 и темы, `third_party/go-webview2` — с proxy.golang.org v1.0.22), **web** (`npm ci`/`build`/`test`) и **windows-build** (`wails build` x64, артефакт `ZPUI.exe` — для ручной проверки, НЕ для релиза). Зелёный CI на `test` = условие мерджа в `main`. Ветки: работа идёт в `test`, затем merge в `main` (помощник — `git-panel.bat` в корне: интерактивное меню + неинтерактивные команды `status`/`commit-test "msg"`/`merge-main`/`tag <имя>`/`push`; теги компонентных релизов — `v*` (main), `ext-*`, `service-*`, `tgproxy-*`).
+Две джобы (сборка Windows — ТОЛЬКО локально build.bat, решено владельцем 05.12): **go** (`go vet`/`test`/`build`; перед ними готовятся embed-ассеты: web/dist сборкой фронта, заглушки `payload.zip`×2 и темы, `third_party/go-webview2` — с proxy.golang.org v1.0.22) и **web** (`npm ci`/`build`/`test`). Зелёный CI на `test` = условие мерджа в `main`. Ветки: работа идёт в `test`, затем merge в `main` (помощник — `git-panel.bat` в корне: интерактивное меню + неинтерактивные команды `status`/`commit-test "msg"`/`merge-main`/`tag <имя>`/`push`; теги компонентных релизов — `v*` (main), `ext-*`, `service-*`, `tgproxy-*`).
 
 ### `release.yml` (ubuntu-latest, тег `v*.*.*`)
 

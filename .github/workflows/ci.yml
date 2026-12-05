@@ -1,5 +1,7 @@
 name: CI
 
+# Сборка Windows — только локально (build.bat). CI = проверки go/web.
+
 on:
   push:
     branches: [main, test]
@@ -55,43 +57,3 @@ jobs:
       - name: go build
         run: go build ./...
 
-  windows-build:
-    name: Windows build (Wails x64)
-    if: github.ref_name == 'main'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Prepare embed assets
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -UseBasicParsing 'https://proxy.golang.org/github.com/wailsapp/go-webview2/@v/v1.0.22.zip' -OutFile "$env:TEMP/webview2.zip"
-          Expand-Archive "$env:TEMP/webview2.zip" "$env:TEMP/webview2" -Force
-          New-Item -ItemType Directory -Force -Path third_party | Out-Null
-          Move-Item "$env:TEMP/webview2/github.com/wailsapp/go-webview2@v1.0.22" third_party/go-webview2 -Force
-          New-Item -ItemType Directory -Force -Path cmd/setup, cmd/updater, internal/themes/assets | Out-Null
-          foreach ($p in @('cmd/setup/payload.zip', 'cmd/updater/payload.zip', 'internal/themes/assets/zpui-theme-ZPUI_2_0.zip')) {
-            if (-not (Test-Path $p)) {
-              $dir = Split-Path $p
-              Set-Content -Path "$dir/dummy.txt" -Value 'placeholder'
-              Compress-Archive -Path "$dir/dummy.txt" -DestinationPath $p -Force
-              Remove-Item "$dir/dummy.txt"
-            }
-          }
-      - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
-      - name: Wails build
-        run: wails build
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ZPUI-windows-x64
-          path: build/bin/ZPUI.exe
-          if-no-files-found: error
