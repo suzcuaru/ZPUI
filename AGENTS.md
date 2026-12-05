@@ -148,6 +148,16 @@ ZPUI/
 > tgbot, tgproxy, vpn, crm-desktop, deploy — свой git) и [`../ZPUI-Mockups`](../ZPUI-Mockups)
 > (макеты/стенды UI — свой git). Воркспейс целиком описан в [`../README.md`](../README.md);
 > бекапы всех проектов — в [`../ZPUI-Backups`](../ZPUI-Backups).
+>
+> **Git + CI/CD ZPUI-Server (05.12):** приватный `github.com/suzcuaru/ZPUI-Server`,
+> ветка `main` — общий срез; ветки `core/crm/guard/edge` — код одного контейнера,
+> **push в ветку = автодеплой на прод** (self-hosted раннер на сервере, CI/CD-вкладка
+> в CRM показывает статусы). Серверные правки: коммит в main → занести в ветку
+> сервиса (`git checkout <svc> && git checkout main -- <каталог>`) → push. Конфиги
+> guard/edge руками на сервере не править. Ловушки (worktree/detached, GOPROXY,
+> ru-only локализация) — [`../ZPUI-Server/AGENTS.md`](../ZPUI-Server/AGENTS.md), раздел
+> «Git + CI/CD». Серверный API для клиента: `data.account.is_tester` в account.get
+> (05.12), суффикс-листы `dns_antipoison_suffixes` / `dns_dot_suffixes` в sync.pull.
 
 Назначение каждого пакета — в [`Документы/Архитектура.md`](./Документы/Архитектура.md) §3–4.
 
