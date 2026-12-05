@@ -21,19 +21,7 @@ dist/*/*
 !dist/*/x86/skip-resources-system.txt
 backups/
 web/node_modules/
-web/dist/*
-!dist/*/
-dist/*/*
-!dist/*/ZPUI.exe
-!dist/*/ZPUI-x86.exe
-!dist/*/ZPUI-Setup-*.exe
-!dist/*/versions.json
-!dist/*/checksums.sha256
-!dist/*/x64/domains.txt
-!dist/*/x64/skip-resources-system.txt
-!dist/*/x86/domains.txt
-!dist/*/x86/skip-resources-system.txt
-web/wailsjs/
+web/web/wailsjs/
 resource_windows_*.syso
 versioninfo.json
 coverage
@@ -60,6 +48,7 @@ CHANGELOG-DEV.md
 Документы/Задачи/Архитектура-целевая-модель.md
 Документы/Задачи/Мульти-нод-архитектура.md
 pkginst-clean.py
+tools/server.local.json
 
 # === Агентский harness (локальный) — публикуется только скилл из поставки ===
 .agents/*

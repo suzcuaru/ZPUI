@@ -14,8 +14,8 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\update-lists.ps1
 # ============================================================
 param(
-    [string]$SshHost = 'REDACTED-SERVER',
-    [string]$SshContainer = 'v4-core-1',
+    [string]$SshHost = '',
+    [string]$SshContainer = '',
     [string[]]$Mirrors = @(
         'https://raw.githubusercontent.com/suzcuaru/ZPUI-lists/main/'
     ),
@@ -24,6 +24,15 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# адрес сервера - в гитигнор-файле tools/server.local.json (не публикуем)
+$LocalCfg = Join-Path $PSScriptRoot 'server.local.json'
+if (Test-Path $LocalCfg) {
+    $cfg = Get-Content $LocalCfg -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($SshHost -eq '') { $SshHost = $cfg.ssh_host }
+    if ($SshContainer -eq '') { $SshContainer = $cfg.core_container }
+}
+$HaveServer = ($SshHost -ne '' -and $SshContainer -ne '')
 
 if ($OutFile -eq '') {
     $OutFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'skip-resources-system.txt'
@@ -59,7 +68,7 @@ function Get-FromMirror([string]$base) {
     }
 }
 
-$data = Get-FromSsh
+if ($HaveServer) { $data = Get-FromSsh }
 if ($data) {
     Write-Host "[OK] lists fetched from server (${SshHost}:${SshContainer})"
 } else {

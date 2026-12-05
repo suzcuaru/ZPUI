@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 # upload-extension.ps1 - выложить выпуск браузерного плагина на сервер
 # раздачи обновлений (вызывается upload-update.bat).
 #
@@ -10,15 +10,23 @@
 # notes - секция «## Extension v<extver>» из CHANGELOG.md; нет секции - пусто.
 # ============================================================
 param(
-    [string]$SshHost = 'REDACTED-SERVER',
-    [string]$V4Dir = '/home/suzu/zpui/v4',
-    [string]$CoreContainer = 'v4-core-1',
+    [string]$SshHost = '',
+    [string]$V4Dir = '',
+    [string]$CoreContainer = '',
     [string]$Version = '',
     [string]$DistDir = '',
     [string]$RepoDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
+
+# адрес сервера - в гитигнор-файле tools/server.local.json (не публикуем)
+$LocalCfg = Join-Path $PSScriptRoot 'server.local.json'
+if (-not (Test-Path $LocalCfg)) { Write-Host '[WARN] tools/server.local.json not found - cannot upload'; exit 1 }
+$cfg = Get-Content $LocalCfg -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($SshHost -eq '') { $SshHost = $cfg.ssh_host }
+if ($V4Dir -eq '') { $V4Dir = $cfg.v4_dir }
+if ($CoreContainer -eq '') { $CoreContainer = $cfg.core_container }
 
 if ($RepoDir -eq '') { $RepoDir = Split-Path -Parent $PSScriptRoot }
 if ($DistDir -eq '') {
