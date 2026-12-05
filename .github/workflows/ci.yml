@@ -42,9 +42,10 @@ jobs:
           npm run build
       - name: Prepare embed assets
         run: |
-          go mod download github.com/wailsapp/go-webview2
-          mkdir -p third_party
-          cp -r "$(go env GOMODCACHE)/github.com/wailsapp/go-webview2@v1.0.22" third_party/go-webview2
+          curl -fsSL -o /tmp/webview2.zip https://proxy.golang.org/github.com/wailsapp/go-webview2/@v/v1.0.22.zip
+          mkdir -p third_party /tmp/webview2
+          unzip -q /tmp/webview2.zip -d /tmp/webview2
+          mv "/tmp/webview2/github.com/wailsapp/go-webview2@v1.0.22" third_party/go-webview2
           mkdir -p cmd/setup cmd/updater internal/themes/assets
           python3 -c "import os, zipfile; targets=['cmd/setup/payload.zip','cmd/updater/payload.zip','internal/themes/assets/zpui-theme-ZPUI_2_0.zip']; [zipfile.ZipFile(t,'w').writestr('placeholder.txt','placeholder') for t in targets if not os.path.exists(t)]"
       - name: go vet
@@ -70,10 +71,10 @@ jobs:
       - name: Prepare embed assets
         shell: pwsh
         run: |
-          go mod download github.com/wailsapp/go-webview2
-          $gocache = (go env GOMODCACHE).Trim()
+          Invoke-WebRequest -UseBasicParsing 'https://proxy.golang.org/github.com/wailsapp/go-webview2/@v/v1.0.22.zip' -OutFile "$env:TEMP/webview2.zip"
+          Expand-Archive "$env:TEMP/webview2.zip" "$env:TEMP/webview2" -Force
           New-Item -ItemType Directory -Force -Path third_party | Out-Null
-          Copy-Item -Recurse -Force "$gocache/github.com/wailsapp/go-webview2@v1.0.22" third_party/go-webview2
+          Move-Item "$env:TEMP/webview2/github.com/wailsapp/go-webview2@v1.0.22" third_party/go-webview2 -Force
           New-Item -ItemType Directory -Force -Path cmd/setup, cmd/updater, internal/themes/assets | Out-Null
           foreach ($p in @('cmd/setup/payload.zip', 'cmd/updater/payload.zip', 'internal/themes/assets/zpui-theme-ZPUI_2_0.zip')) {
             if (-not (Test-Path $p)) {
