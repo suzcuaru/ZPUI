@@ -1,6 +1,8 @@
 name: CI
 
 # Сборка Windows — только локально (build.bat). CI = проверки go/web.
+# Go-джоба на windows-latest: проект Windows-only (x/sys/windows, WinDivert) —
+# на Linux «build constraints exclude all Go files».
 
 on:
   push:
@@ -31,29 +33,42 @@ jobs:
 
   go:
     name: Go (vet / test / build)
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - name: Build frontend (web/dist for go:embed)
+        shell: pwsh
         run: |
           cd web
           npm ci
           npm run build
       - name: Prepare embed assets
+        shell: pwsh
         run: |
-          curl -fsSL -o /tmp/webview2.zip https://proxy.golang.org/github.com/wailsapp/go-webview2/@v/v1.0.22.zip
-          mkdir -p third_party /tmp/webview2
-          unzip -q /tmp/webview2.zip -d /tmp/webview2
-          mv "/tmp/webview2/github.com/wailsapp/go-webview2@v1.0.22" third_party/go-webview2
-          mkdir -p cmd/setup cmd/updater internal/themes/assets
-          python3 -c "import os, zipfile; targets=['cmd/setup/payload.zip','cmd/updater/payload.zip','internal/themes/assets/zpui-theme-ZPUI_2_0.zip']; [zipfile.ZipFile(t,'w').writestr('placeholder.txt','placeholder') for t in targets if not os.path.exists(t)]"
+          Invoke-WebRequest -UseBasicParsing 'https://proxy.golang.org/github.com/wailsapp/go-webview2/@v/v1.0.22.zip' -OutFile "$env:TEMP/webview2.zip"
+          Expand-Archive "$env:TEMP/webview2.zip" "$env:TEMP/webview2" -Force
+          New-Item -ItemType Directory -Force -Path third_party | Out-Null
+          Move-Item "$env:TEMP/webview2/github.com/wailsapp/go-webview2@v1.0.22" third_party/go-webview2 -Force
+          New-Item -ItemType Directory -Force -Path cmd/setup, cmd/updater, internal/themes/assets | Out-Null
+          foreach ($p in @('cmd/setup/payload.zip', 'cmd/updater/payload.zip', 'internal/themes/assets/zpui-theme-ZPUI_2_0.zip')) {
+            if (-not (Test-Path $p)) {
+              $dir = Split-Path $p
+              Set-Content -Path "$dir/dummy.txt" -Value 'placeholder'
+              Compress-Archive -Path "$dir/dummy.txt" -DestinationPath $p -Force
+              Remove-Item "$dir/dummy.txt"
+            }
+          }
       - name: go vet
         run: go vet ./...
       - name: go test
         run: go test ./...
       - name: go build
         run: go build ./...
-
