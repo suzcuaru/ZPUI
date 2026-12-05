@@ -27,6 +27,17 @@ func extractVersionFromZapretFolder(name string) string {
 // CheckZapretYandexUpdate ищет самую свежую папку «Zapret <версия>» в корне
 // публичной папки и zip-архив релиза внутри неё.
 func CheckZapretYandexUpdate() (*ZapretYandexInfo, error) {
+	return checkZapretYandexUpdate("")
+}
+
+// CheckZapretYandexUpdateBelow — как CheckZapretYandexUpdate, но выбирает
+// последнюю папку с версией строго НИЖЕ maxVersion ("" — без ограничения).
+// 32-битный гейт ищет последнюю 1.x, когда на Диске выложено семейство 2.0+.
+func CheckZapretYandexUpdateBelow(maxVersion string) (*ZapretYandexInfo, error) {
+	return checkZapretYandexUpdate(maxVersion)
+}
+
+func checkZapretYandexUpdate(maxVersion string) (*ZapretYandexInfo, error) {
 	items, err := listYandexDir(YandexPublicURL, "")
 	if err != nil {
 		return nil, fmt.Errorf("yandex list: %w", err)
@@ -41,6 +52,9 @@ func CheckZapretYandexUpdate() (*ZapretYandexInfo, error) {
 		}
 		ver := extractVersionFromZapretFolder(it.Name)
 		if ver == "" {
+			continue
+		}
+		if maxVersion != "" && CompareVersions(ver, maxVersion) >= 0 {
 			continue
 		}
 		if bestVer == "" || CompareVersions(ver, bestVer) > 0 {

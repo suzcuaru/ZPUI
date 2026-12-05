@@ -42,6 +42,24 @@ type ReleaseInfo struct {
 
 const zapretGithubAPIURL = "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/latest"
 
+// ListZapretReleaseVersions — теги последних релизов Flowseal из Atom-фида
+// (свежие сверху, ~10 штук, без rate limit API): 32-битный гейт ищет в нём
+// последнюю совместимую 1.x, когда последний релиз — семейство winws2.
+func ListZapretReleaseVersions() ([]string, error) {
+	feed, err := fetchAtomFeed("Flowseal", "zapret-discord-youtube")
+	if err != nil {
+		return nil, err
+	}
+	if len(feed.Entries) == 0 {
+		return nil, fmt.Errorf("нет релизов в фиде")
+	}
+	tags := make([]string, 0, len(feed.Entries))
+	for _, e := range feed.Entries {
+		tags = append(tags, extractAtomTag(e))
+	}
+	return tags, nil
+}
+
 func GetZapretReleaseInfo() (*ReleaseInfo, error) {
 	info, err := fetchReleaseFromAtom("Flowseal", "zapret-discord-youtube")
 	if err != nil {
