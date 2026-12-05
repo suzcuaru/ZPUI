@@ -46,18 +46,7 @@ jobs:
           mkdir -p third_party
           cp -r "$(go env GOMODCACHE)/github.com/wailsapp/go-webview2@v1.0.22" third_party/go-webview2
           mkdir -p cmd/setup cmd/updater internal/themes/assets
-          python3 - <<'EOF'
-          import os, zipfile
-          targets = [
-              'cmd/setup/payload.zip',
-              'cmd/updater/payload.zip',
-              'internal/themes/assets/zpui-theme-ZPUI_2_0.zip',
-          ]
-          for t in targets:
-              if not os.path.exists(t):
-                  with zipfile.ZipFile(t, 'w') as z:
-                      z.writestr('placeholder.txt', 'placeholder')
-          EOF
+          python3 -c "import os, zipfile; targets=['cmd/setup/payload.zip','cmd/updater/payload.zip','internal/themes/assets/zpui-theme-ZPUI_2_0.zip']; [zipfile.ZipFile(t,'w').writestr('placeholder.txt','placeholder') for t in targets if not os.path.exists(t)]"
       - name: go vet
         run: go vet ./...
       - name: go test
