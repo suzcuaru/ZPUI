@@ -7,6 +7,9 @@ import (
 )
 
 func TestPayloadContainsTgproxy(t *testing.T) {
+	if os.Getenv("ZPUI_TEST_NO_PAYLOAD") != "" {
+		t.Skip("placeholder payload (CI)")
+	}
 	data, err := os.ReadFile(`../../cmd/setup/payload.zip`)
 	if err != nil {
 		t.Skip("payload.zip not found")
@@ -28,6 +31,9 @@ func TestPayloadContainsTgproxy(t *testing.T) {
 // Пакет плагина и его установщик входят в распаковываемое дерево компонентов:
 // установщик сносил components/ целиком и не клал extension обратно.
 func TestPayloadContainsExtension(t *testing.T) {
+	if os.Getenv("ZPUI_TEST_NO_PAYLOAD") != "" {
+		t.Skip("placeholder payload (CI)")
+	}
 	data, err := os.ReadFile(`../../cmd/setup/payload.zip`)
 	if err != nil {
 		t.Skip("payload.zip not found")
