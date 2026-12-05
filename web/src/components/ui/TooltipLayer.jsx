@@ -7,12 +7,20 @@ import { createPortal } from 'react-dom';
 // (overflow:hidden контента на неё не действует) и «флипается» у краёв окна:
 // сверху → снизу → сбоку, с клампингом в границы. Ориентация из
 // data-tooltip-pos остаётся предпочтительной, но не обязательной.
+// Пока открыт любой попап-меню (.ui-select-pop), подсказки полностью
+// скрываются и не показываются: длинный тултип поверх пунктов меню
+// делает выбор невозможным (фидбек 04.12). Любой pointerdown тоже
+// прячет подсказку — клик по триггеру не оставляет висящий тултип.
 const PAD = 8;
 const GAP = 6;
 const MAX_W = 300;
 
 const OPPOSITE = { top: 'bottom', bottom: 'top', right: 'left', left: 'right' };
 const ALL_PLACES = ['top', 'bottom', 'right', 'left'];
+
+// Открытое меню (попап Select) есть в DOM → подсказки выключены глобально:
+// поверх пунктов меню тултип не нужен, а триггер меню — и подавно.
+const menuOpen = () => !!document.querySelector('.ui-select-pop');
 
 export default function TooltipLayer() {
   const [tip, setTip] = useState(null); // { text, el, prefer }
@@ -31,7 +39,13 @@ export default function TooltipLayer() {
         prefer: el.getAttribute('data-tooltip-pos') || 'top',
       });
     };
+    const clear = () => {
+      if (!curRef.current) return;
+      curRef.current = null;
+      setTip(null);
+    };
     const onOver = (e) => {
+      if (menuOpen()) { clear(); return; }
       const el = e.target && e.target.closest ? e.target.closest('[data-tooltip]') : null;
       if (!el) return;
       const cur = curRef.current;
@@ -48,19 +62,17 @@ export default function TooltipLayer() {
       curRef.current = null;
       setTip(null);
     };
-    const clear = () => {
-      if (!curRef.current) return;
-      curRef.current = null;
-      setTip(null);
-    };
+    const onDown = () => clear();
     document.addEventListener('pointerover', onOver, true);
     document.addEventListener('pointerout', onOut, true);
+    document.addEventListener('pointerdown', onDown, true);
     window.addEventListener('scroll', clear, true);
     window.addEventListener('resize', clear);
     window.addEventListener('blur', clear);
     return () => {
       document.removeEventListener('pointerover', onOver, true);
       document.removeEventListener('pointerout', onOut, true);
+      document.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('scroll', clear, true);
       window.removeEventListener('resize', clear);
       window.removeEventListener('blur', clear);

@@ -1,8 +1,6 @@
 package config
 
-import (
-)
-
+import ()
 
 // GetSyncChannelEnabled — мастер-тумблер канала (по умолчанию включён).
 func (c *Config) GetSyncChannelEnabled() bool {
@@ -58,6 +56,14 @@ func (c *Config) GetAuthorizationEnabled() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.AuthorizationEnabled
+}
+
+// GetDevTester — ручной dev-обход гейта «тестировщик» (config.json:
+// dev_tester, ставится владельцем вручную, без UI).
+func (c *Config) GetDevTester() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.DevTester
 }
 
 func (c *Config) SetAuthorizationEnabled(enabled bool) error {

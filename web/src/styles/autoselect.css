@@ -94,6 +94,13 @@
 }
 .rc-verdict-conf { font-size:9.5px; color:var(--text-tertiary); }
 
+.rc-dual-status {
+  margin-top:8px; display:flex; align-items:center; gap:6px;
+  font-size:11.5px; font-weight:600; line-height:1.35;
+}
+.rc-dual-status-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+.rc-status-notes { margin:4px 0 0; }
+
 .rc-layers { display:flex; flex-direction:column; gap:4px; }
 .rc-layer {
   display:flex; align-items:center; gap:8px; padding:6px 8px;
@@ -156,31 +163,100 @@
 }
 .rc-deep-sel { font-size:11px; color:var(--text-tertiary); }
 
-.rc-deep-list {
-  display:flex; flex-direction:column; gap:3px;
-  max-height:240px; overflow-y:auto; padding-right:2px;
-}
-.rc-deep-item {
-  display:flex; align-items:center; gap:8px;
-  padding:6px 8px; border-radius:var(--radius-sm);
-  background:var(--bg-card); border:var(--border-w) solid transparent;
-  cursor:pointer;
-}
-.rc-deep-item.blocked { background:var(--danger-bg); border-color:var(--danger); }
-.rc-deep-item.ok { cursor:default; }
-.rc-deep-item.other { cursor:default; opacity:0.85; }
-.rc-deep-item input[type="checkbox"] {
-  width:14px; height:14px; accent-color:var(--accent);
-  cursor:pointer; flex-shrink:0;
-}
-.rc-deep-item .rc-deep-host { flex:1; font-size:11px; font-weight:500; }
-.rc-deep-badge {
-  font-size:9px; font-weight:700; padding:2px 6px; border-radius:5px;
-  flex-shrink:0; min-width:26px; text-align:center;
-}
 .rc-deep-latency {
   font-size:9.5px; color:var(--text-tertiary); font-family:var(--font-mono);
   flex-shrink:0;
+}
+
+/* ── Сводка прогона: вердикт + счётчики по severity ── */
+.rc-summary {
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+  padding:9px 12px; border-radius:var(--radius-md);
+  background:var(--bg-card); border:var(--border-w) solid var(--border-light);
+}
+.rc-summary .rc-verdict-badge { font-size:11px; font-weight:700; padding:3px 10px; }
+.rc-sum-chip {
+  display:inline-flex; align-items:center;
+  font-size:10.5px; font-weight:600; padding:2px 8px; border-radius:20px;
+}
+.rc-sum-chip.danger { background:var(--danger-bg); color:var(--danger); }
+.rc-sum-chip.warn { background:var(--warning-bg); color:var(--warning); }
+.rc-sum-chip.ok { background:var(--success-bg); color:var(--success); }
+.rc-sum-chip.mute { background:var(--bg-hover); color:var(--text-tertiary); }
+
+/* ── Единый список ресурсов: чекбокс, хост, чип, задержка, действия ── */
+.rc-res-list {
+  display:flex; flex-direction:column; gap:3px;
+  max-height:240px; overflow-y:auto; padding-right:2px;
+}
+.rc-res-row {
+  display:flex; align-items:center; gap:8px;
+  padding:5px 8px; border-radius:var(--radius-sm);
+  background:var(--bg-card); border:var(--border-w) solid transparent;
+}
+.rc-res-row.blocked { background:var(--danger-bg); }
+.rc-res-row.sel { border-color:var(--accent); }
+.rc-res-row input[type="checkbox"] {
+  width:13px; height:13px; accent-color:var(--accent);
+  cursor:pointer; flex-shrink:0;
+}
+.rc-res-row input[type="checkbox"]:disabled { cursor:default; opacity:0.45; }
+.rc-res-row .rc-deep-host { flex:1; font-size:11px; font-weight:500; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rc-res-chip {
+  display:inline-flex; align-items:center; gap:3px;
+  font-size:9px; font-weight:700; padding:2px 6px; border-radius:5px;
+  flex-shrink:0; cursor:help;
+}
+.rc-row-acts { display:inline-flex; align-items:center; gap:4px; flex-shrink:0; }
+.rc-icon-btn {
+  display:inline-flex; align-items:center; justify-content:center;
+  width:24px; height:24px; padding:0;
+  border-radius:var(--radius-sm); border:var(--border-w) solid var(--border);
+  background:var(--bg-card); color:var(--text-secondary);
+  cursor:pointer; font-family:var(--font);
+  transition:border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.rc-icon-btn:hover:not(:disabled) { border-color:var(--accent); color:var(--accent); }
+.rc-icon-btn:disabled { opacity:0.5; cursor:default; }
+.rc-icon-btn.accent { color:var(--accent); border-color:color-mix(in srgb, var(--accent) 45%, transparent); }
+.rc-icon-btn.accent:hover:not(:disabled) { border-color:var(--accent); }
+
+/* ── Приглашение «Перепроверить» после добавления в обход ── */
+.rc-recheck {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+  padding:8px 12px; border-radius:var(--radius-md);
+  background:var(--accent-soft);
+}
+.rc-recheck-text { flex:1; min-width:0; font-size:var(--fs-sm); font-weight:600; color:var(--accent); }
+
+/* ── Сравнение с прошлым прогоном ── */
+.rc-diff {
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+  padding:8px 12px; border-radius:var(--radius-md);
+  background:var(--bg-card); border:var(--border-w) solid var(--border-light);
+}
+.rc-diff-title { font-size:10.5px; color:var(--text-tertiary); flex-basis:100%; }
+.rc-diff-badge { font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:20px; }
+.rc-diff-badge.ok { background:var(--success-bg); color:var(--success); }
+.rc-diff-badge.danger { background:var(--danger-bg); color:var(--danger); }
+.rc-diff-same { font-size:11px; color:var(--text-secondary); }
+.rc-diff-hosts { font-size:10px; color:var(--text-tertiary); flex-basis:100%; overflow-wrap:anywhere; }
+
+/* ── История прогонов (localStorage, последние 20) ── */
+.rc-history .rc-section-title { align-items:center; }
+.rc-hist-clear { margin-left:auto; }
+.rc-hist-empty { font-size:11px; color:var(--text-tertiary); padding:4px 0; }
+.rc-hist-list { display:flex; flex-direction:column; gap:3px; max-height:200px; overflow-y:auto; }
+.rc-hist-row {
+  display:flex; align-items:center; gap:8px;
+  padding:5px 8px; border-radius:var(--radius-sm);
+  background:var(--bg-card);
+}
+.rc-hist-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+.rc-hist-row .rc-deep-host { flex-shrink:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rc-hist-meta {
+  flex:1; min-width:0; font-size:10px; color:var(--text-tertiary);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 
 /* ════════════════════════════════════════

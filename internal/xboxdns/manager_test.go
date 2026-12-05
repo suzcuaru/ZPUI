@@ -99,17 +99,71 @@ func TestSnapshotEntryRoundtrip(t *testing.T) {
 	}
 }
 
-// Все серверы недоступны → включение отказом с внятной ошибкой, БЕЗ
-// изменений в системе (pre-flight срабатывает до netsh/dnsapi).
-func TestEnableRefusedWhenNoServerResponds(t *testing.T) {
+// Все серверы недоступны → включение в plain-режиме отказом с внятной
+// ошибкой, БЕЗ изменений в системе (pre-flight срабатывает до netsh/dnsapi).
+// Enable (proxy-режим) pre-flight не делает — живость апстримов проверяет
+// dnsproxy.Probe() у вызывающего.
+func TestEnablePlainRefusedWhenNoServerResponds(t *testing.T) {
 	m := NewManager(nil)
 	m.Configure([]string{"192.0.2.1"}) // TEST-NET-1: ответа не будет
-	err := m.Enable()
+	err := m.EnablePlain()
 	if err == nil {
-		t.Fatal("Enable must refuse when no DNS server responds")
+		t.Fatal("EnablePlain must refuse when no DNS server responds")
 	}
 	if !strings.Contains(err.Error(), "DNS-серверы недоступны") {
 		t.Fatalf("error = %v, want pre-flight refusal", err)
+	}
+	if m.IsEnabled() {
+		t.Error("manager must stay disabled after refused enable")
+	}
+}
+
+// Enable без источников невозможен и в proxy-режиме: в системе нельзя
+// оставлять loopback без резолвера за ним.
+func TestEnableProxyRequiresSources(t *testing.T) {
+	m := NewManager(nil)
+	m.Configure(nil)
+	if err := m.Enable(); err == nil {
+		t.Fatal("Enable must refuse without upstream sources")
+	}
+	if m.IsEnabled() {
+		t.Error("manager must stay disabled")
+	}
+}
+
+// Ранний выход Enable: уже включённый менеджер (сторож перезапускает Enable
+// каждые 5 минут) в тестовом режиме уходит в тихий nil — без netsh, без
+// записи в систему и без перезаписи снимка «предыдущих» адресов.
+func TestEnableQuietExitWhenAlreadyEnabled(t *testing.T) {
+	t.Setenv("ZPUI_TEST_NO_SYSTEM", "1")
+	m := NewManager(nil)
+	m.Configure([]string{"8.8.8.8"})
+	m.SetProxyMode(true)
+	m.SetPrevious([]string{"Ethernet|4|192.168.1.1"})
+	m.enabled = true
+
+	if err := m.Enable(); err != nil {
+		t.Fatalf("Enable must quietly succeed when already enabled: %v", err)
+	}
+	if !m.IsEnabled() {
+		t.Error("manager must stay enabled after quiet exit")
+	}
+	got := m.Previous()
+	if len(got) != 1 || got[0] != "Ethernet|4|192.168.1.1" {
+		t.Errorf("snapshot must not be touched by quiet exit, got %v", got)
+	}
+}
+
+// Выключенный менеджер тихий выход не получает: полный путь доходит до
+// системной операции, которая в тестовом режиме отказывает (без записи
+// в реальный адаптер). Ошибка — доказательство, что ворота не сработали.
+func TestEnableFullPathWhenNotEnabled(t *testing.T) {
+	t.Setenv("ZPUI_TEST_NO_SYSTEM", "1")
+	m := NewManager(nil)
+	m.Configure([]string{"8.8.8.8"})
+	m.SetProxyMode(true)
+	if err := m.Enable(); err == nil {
+		t.Fatal("fresh Enable must reach the apply path (refused in test mode), not the quiet exit")
 	}
 	if m.IsEnabled() {
 		t.Error("manager must stay disabled after refused enable")

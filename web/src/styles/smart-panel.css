@@ -1,0 +1,146 @@
+/* ── SMART-конструктор: подвкладка «Наша стратегия» на вкладке Запрета ──
+   Каркас — язык вкладки: карточки на --bg-card/--bg-inset без обводок,
+   моно-чипы версии/хеша, пилюли-метрики как в стратегии (тиры/баллы). */
+
+.smrt-wrap {
+  flex:1; min-height:0; display:flex; flex-direction:column;
+  gap:8px; overflow-y:auto;
+}
+
+/* Карточка снимка: версия · хеш · applied-бейдж · балл и тесты */
+.smrt-card {
+  flex:none; display:flex; align-items:center; gap:10px;
+  padding:12px 14px; border-radius:var(--radius-md);
+  background:var(--bg-inset); min-width:0;
+}
+.smrt-ico {
+  width:32px; height:32px; border-radius:var(--radius-sm); flex:none;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--accent-soft); color:var(--accent);
+}
+.smrt-head-info { display:flex; flex-direction:column; gap:4px; min-width:0; flex:1; }
+.smrt-head-row { display:flex; align-items:center; gap:8px; min-width:0; }
+.smrt-title { font-size:13px; font-weight:600; color:var(--text-primary); white-space:nowrap; }
+.smrt-ver {
+  font-size:10.5px; font-weight:600; color:var(--accent);
+  background:var(--bg-card); padding:2px 6px; border-radius:4px;
+}
+.smrt-hash {
+  font-size:10.5px; color:var(--text-tertiary); cursor:help;
+  white-space:nowrap;
+}
+.smrt-sub { display:flex; align-items:flex-start; gap:6px; min-width:0; }
+
+/* Applied-блок: бейдж + (для «служба не тот набор») пояснение-призыв
+   под ним — состояние правдивое, пугает только без объяснения */
+.smrt-applied { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.smrt-badge-hint {
+  font-size:10px; color:var(--text-secondary); line-height:1.45;
+  max-width:400px;
+}
+
+/* Applied-бейдж: зелёный — применена и совпадает, жёлтый — файл устарел/
+   файла нет, красный — служба не тот набор, нейтральный со спиннером —
+   служба переустанавливается (краткоживущий, не тревожный) */
+.smrt-badge {
+  display:inline-flex; align-items:center; gap:5px; flex:none;
+  font-size:10.5px; font-weight:600; padding:3px 9px; border-radius:12px;
+  white-space:nowrap; cursor:help;
+}
+.smrt-badge.ok { background:var(--success-bg); color:var(--success); }
+.smrt-badge.warn { background:var(--warning-bg); color:var(--warning); }
+.smrt-badge.bad { background:var(--danger-bg); color:var(--danger); }
+.smrt-badge.neutral { background:var(--bg-hover); color:var(--text-secondary); }
+
+/* Метрики справа: балл + результаты тестов (freeze/video/avail) */
+.smrt-metrics {
+  margin-left:auto; display:flex; align-items:center; gap:5px; flex:none;
+  flex-wrap:wrap; justify-content:flex-end;
+}
+.smrt-metrics-empty { font-size:10.5px; color:var(--text-tertiary); white-space:nowrap; }
+.smrt-score {
+  font-size:10.5px; font-weight:700; padding:3px 9px; border-radius:12px;
+  white-space:nowrap; cursor:help; font-variant-numeric:tabular-nums;
+}
+.smrt-score.ok { background:var(--success-bg); color:var(--success); }
+.smrt-score.warn { background:var(--warning-bg); color:var(--warning); }
+.smrt-score.bad { background:var(--danger-bg); color:var(--danger); }
+.smrt-test {
+  display:inline-flex; align-items:center; gap:5px;
+  font-size:10px; padding:3px 8px; border-radius:10px;
+  background:var(--bg-card); white-space:nowrap;
+}
+.smrt-test-label { color:var(--text-tertiary); font-weight:500; }
+.smrt-test-val { font-weight:700; font-variant-numeric:tabular-nums; }
+.smrt-test.ok .smrt-test-val { color:var(--success); }
+.smrt-test.warn .smrt-test-val { color:var(--warning); }
+.smrt-test.bad .smrt-test-val { color:var(--danger); }
+
+/* Редактор параметров: ряды «название — контрол» как на вкладке DNS */
+.smrt-editor { display:flex; flex-direction:column; gap:4px; padding:2px; min-width:0; }
+.smrt-editor-head { display:flex; align-items:center; gap:8px; }
+.smrt-dirty {
+  font-size:10px; font-weight:600; color:var(--warning);
+  background:var(--warning-bg); padding:2px 8px; border-radius:10px;
+  white-space:nowrap;
+}
+.smrt-rows { display:flex; flex-direction:column; }
+.smrt-row {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:5px 8px; border-radius:8px; min-width:0;
+  transition:background-color var(--dur-fast) ease;
+}
+.smrt-row:hover { background:var(--bg-hover); }
+/* Название параметра + вторичная строка-описание (как в настройках) */
+.smrt-row-namebox { display:flex; flex-direction:column; gap:1px; min-width:0; }
+.smrt-row-name {
+  font-size:12px; font-weight:500; color:var(--text-secondary);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;
+}
+.smrt-row-desc {
+  font-size:10px; color:var(--text-tertiary); line-height:1.35;
+  white-space:normal;
+}
+.smrt-row-ctl { display:flex; align-items:center; gap:6px; flex:none; }
+.smrt-num {
+  width:64px; padding:4px 8px; text-align:right;
+  font-size:12px; color:var(--text-primary);
+  background:var(--bg-card); border:var(--border-w) solid var(--border);
+  border-radius:var(--radius-sm); outline:none;
+}
+.smrt-num:focus { border-color:var(--accent); }
+.smrt-num:disabled { opacity:0.55; }
+.smrt-txt {
+  width:180px; padding:4px 8px;
+  font-size:11.5px; color:var(--text-primary);
+  background:var(--bg-card); border:var(--border-w) solid var(--border);
+  border-radius:var(--radius-sm); outline:none;
+}
+.smrt-txt:focus { border-color:var(--accent); }
+.smrt-txt:disabled { opacity:0.55; }
+.smrt-raw { font-size:11px; color:var(--text-secondary); }
+
+/* Рецепты — ui/Select в компактном исполнении панели */
+.smrt-select .ui-select-btn {
+  height:24px; padding:0 9px; font-size:11px; border-radius:var(--radius-sm);
+  max-width:280px;
+}
+.smrt-select .ui-select-btn > span {
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.smrt-sel-dis { pointer-events:none; opacity:0.55; }
+
+/* Действия: Перестроить / Применить + подсказка о выключенном движке */
+.smrt-actions { display:flex; align-items:center; gap:8px; padding:6px 8px 2px; }
+.smrt-actions .btn { display:inline-flex; align-items:center; gap:6px; }
+.smrt-actions .btn svg { flex-shrink:0; }
+.smrt-lock { font-size:10.5px; color:var(--text-tertiary); margin-right:auto; }
+
+/* Заглушка: маршрут/конфига SMART ещё нет */
+.smrt-stub {
+  flex:none; display:flex; align-items:center; gap:10px;
+  padding:16px 14px; border-radius:var(--radius-md);
+  background:var(--bg-card); color:var(--text-tertiary);
+}
+.smrt-stub-text strong { display:block; font-size:12.5px; color:var(--text-secondary); margin-bottom:2px; }
+.smrt-stub-text p { margin:0; font-size:11px; line-height:1.45; }

@@ -69,6 +69,10 @@ type Config struct {
 	StartMinimized bool         `json:"start_minimized"`
 	CloseToTray    bool         `json:"close_to_tray"`
 
+	// CacheAutoclean — тихая очистка кешей (DNS/Discord/WebView2) при каждом
+	// запуске приложения; тот же набор, что ручная «Очистить» в модалке «Кеш».
+	CacheAutoclean bool `json:"cache_autoclean"`
+
 	// VpnIgnore — VPN, которые пользователь «Пропустил» на стартовом экране:
 	// скан окружения больше не поднимает по ним вопрос.
 	VpnIgnore []string `json:"vpn_ignore,omitempty"`
@@ -91,6 +95,16 @@ type Config struct {
 	// (Flowseal 1.10.3): подставляются в %GameFilterTCP/UDP% стратегий.
 	// Пустая строка = дефолт 1024-65535.
 	GameFilter GameFilterConfig `json:"game_filter"`
+
+	// FreezeProbe — freeze-проба «замирание на 16–20 КБ» в проверках стратегий
+	// (probes.go). *bool: nil = включено по умолчанию (и старые конфиги без
+	// ключа — тоже включено).
+	FreezeProbe *bool `json:"freeze_probe,omitempty"`
+
+	// Smart — конфиг конструктора SMART-стратегии (smart_prefs.go). nil =
+	// дефолт (текущий рабочий набор v4). nil-указатель — потому что конфиг с
+	// одними false-флагами должен отличаться от «конструктор не открывали».
+	Smart *SmartConfig `json:"smart,omitempty"`
 
 	AutoStartZapret  bool `json:"auto_start_zapret"`
 	AutoStartProxy   bool `json:"auto_start_proxy"`
@@ -132,6 +146,10 @@ type Config struct {
 	NotifyStrategyTest bool `json:"notify_strategy_test"`
 
 	DisabledMods []string `json:"disabled_mods"`
+
+	// ComponentUpdates — режим обновления per-компонент (R12): "auto" |
+	// "manual"; отсутствующий id = auto (проверка при запуске ставит сама).
+	ComponentUpdates map[string]string `json:"component_updates,omitempty"`
 
 	ServiceCrashCount int   `json:"service_crash_count"`
 	ServiceLastCrash  int64 `json:"service_last_crash"`
@@ -179,6 +197,11 @@ type Config struct {
 	// auth_default_migrated — одноразовый маркер: включение авторизации
 	// при переходе на 2.0.0.
 	AuthDefaultMigrated bool `json:"auth_default_migrated"`
+
+	// DevTester — ручной dev-обход гейта «тестировщик» (вкладка «Данные и
+	// диагностика»): ставится владельцем правкой config.json для локальных
+	// тестов, UI-тумблера у него нет. Эффективный признак = сервер || DevTester.
+	DevTester bool `json:"dev_tester"`
 
 	// dns_defaults_seeded — одноразовый маркер: дефолтная пользовательская
 	// таблица DNS (Яндекс/Google/Cloudflare) сеется один раз; после удаления
@@ -237,6 +260,7 @@ type CachedProfile struct {
 	NickDisplay  string              `json:"nick_display,omitempty"`
 	Email        string              `json:"email"`
 	CreatedAt    string              `json:"created_at,omitempty"`
+	IsTester     bool                `json:"is_tester,omitempty"`
 	Subscription *CachedSubscription `json:"subscription,omitempty"`
 }
 
@@ -626,6 +650,12 @@ func (c *Config) GetCloseToTray() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.CloseToTray
+}
+
+func (c *Config) GetCacheAutoclean() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.CacheAutoclean
 }
 
 func (c *Config) GetAutoSkipDeadDomains() bool {

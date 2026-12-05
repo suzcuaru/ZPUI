@@ -17,18 +17,23 @@ import (
 // как «стороннюю» нельзя (на машинах с прежней установкой гасились служба и
 // драйверы WinDivert рабочего движка).
 func (a *App) zapretServiceOurs() bool {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\zapret`, registry.QUERY_VALUE)
-	if err != nil {
-		return false
+	for _, svc := range []string{"winws2", "zapret"} {
+		k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+svc, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		img, _, err := k.GetStringValue("ImagePath")
+		k.Close()
+		if err != nil {
+			continue
+		}
+		img = strings.Trim(strings.TrimPrefix(strings.TrimSpace(img), `\??\`), `"`)
+		ours := strings.ToLower(a.cfg.GetZapretPath())
+		if ours != "" && strings.Contains(strings.ToLower(img), ours) {
+			return true
+		}
 	}
-	defer k.Close()
-	img, _, err := k.GetStringValue("ImagePath")
-	if err != nil {
-		return false
-	}
-	img = strings.Trim(strings.TrimPrefix(strings.TrimSpace(img), `\??\`), `"`)
-	ours := strings.ToLower(a.cfg.GetZapretPath())
-	return ours != "" && strings.Contains(strings.ToLower(img), ours)
+	return false
 }
 
 // DetectThirdPartyZapret проверяет, есть ли на системе сторонний zapret
@@ -43,9 +48,12 @@ func (a *App) DetectThirdPartyZapret() map[string]interface{} {
 		}
 	}
 
-	// Проверяем через службу
-	output, err := executil.RunWithTimeout(5*time.Second, "sc", "query", "zapret")
-	if err == nil && strings.Contains(output, "zapret") {
+	// Проверяем через службу (любое поколение движка)
+	for _, svc := range []string{"winws2", "zapret"} {
+		output, err := executil.RunWithTimeout(5*time.Second, "sc", "query", svc)
+		if err != nil || !strings.Contains(output, svc) {
+			continue
+		}
 		if a.zapretServiceOurs() {
 			return map[string]interface{}{
 				"has_local":          false,
@@ -62,7 +70,10 @@ func (a *App) DetectThirdPartyZapret() map[string]interface{} {
 	}
 
 	// Проверяем через процессы
-	procOut, _ := executil.RunWithTimeout(5*time.Second, "tasklist", "/FI", "IMAGENAME eq winws.exe", "/NH")
+	procOut, _ := executil.RunWithTimeout(5*time.Second, "tasklist", "/FI", "IMAGENAME eq winws2.exe", "/NH")
+	if strings.Contains(procOut, "winws2.exe") {
+		return map[string]interface{}{"third_party": "zapret2-core", "third_party_detail": "Обнаружен запущенный процесс winws2.exe (сторонний zapret)"} }
+	procOut, _ = executil.RunWithTimeout(5*time.Second, "tasklist", "/FI", "IMAGENAME eq winws.exe", "/NH")
 	if strings.Contains(procOut, "winws.exe") {
 		return map[string]interface{}{
 			"has_local":          false,

@@ -5,6 +5,7 @@ package xboxdns
 import (
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -13,12 +14,23 @@ import (
 	"zpui/internal/executil"
 )
 
-// Управление системным DNS Windows. Режим один — plain, только IPv4:
-// адреса включённых серверов прописываются на ПЕРВИЧНЫЙ физический адаптер
-// (лучший маршрут по умолчанию, не виртуальный); IPv6-стек при применении не
-// трогается вовсе, остатки утечки старых сборок снимаются самолечением.
-// Чтение состояния — реестр, применение — dnsapi с netsh-фолбэком,
-// PowerShell не используется.
+// Управление системным DNS Windows. Два режима:
+//   - proxy (основной): в систему прописывается 127.0.0.1 (и ::1 в v6-стек),
+//     запросы обслуживает локальный резолвер internal/dnsproxy с апстримами
+//     plain/DoT/DoH; список m.servers хранит plain-адреса для fallback
+//     (Shutdown/zsvc — DNS без прокси).
+//   - plain (fallback): адреса включённых серверов прописываются напрямую
+//     (прежнее поведение, только IPv4).
+//
+// Применение — ПЕРВИЧНЫЙ физический адаптер (лучший маршрут по умолчанию, не
+// виртуальный). Чтение состояния — реестр, применение — dnsapi с
+// netsh-фолбэком, PowerShell не используется.
+
+// LoopbackV4 / LoopbackV6 — адреса прокси в системе.
+const (
+	LoopbackV4 = "127.0.0.1"
+	LoopbackV6 = "::1"
+)
 
 // AdapterDNS — текущие системные DNS одного адаптера (IPv4 и IPv6 вместе).
 type AdapterDNS struct {
@@ -61,7 +73,8 @@ type Log interface {
 type Manager struct {
 	mu         sync.RWMutex
 	enabled    bool
-	servers    []string        // IPv4 для применения (в порядке приоритета)
+	proxyMode  bool            // proxy — в системе loopback; plain — адреса напрямую
+	servers    []string        // plain-адреса источников (fallback/probe/RepairPlain)
 	original   []string        // снимок "adapter|family|значение" до первого применения
 	knownOurs  map[string]bool // все адреса, которые продукт вообще может прописать
 	lastHealth *Health
@@ -72,11 +85,39 @@ func NewManager(log Log) *Manager {
 	return &Manager{log: log}
 }
 
-// Configure задаёт список адресов (IPv4).
+// logInfo / logWarn — nil-безопасное логирование (Manager создаётся и с nil
+// логгером — тесты, служба без журнала).
+func (m *Manager) logInfo(category, msg string) {
+	if m.log != nil {
+		m.log.Info(category, msg)
+	}
+}
+
+func (m *Manager) logWarn(category, msg string) {
+	if m.log != nil {
+		m.log.Warn(category, msg)
+	}
+}
+
+// Configure задаёт список plain-адресов источников (fallback для Shutdown/zsvc).
 func (m *Manager) Configure(servers []string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.servers = append([]string(nil), servers...)
+}
+
+// SetProxyMode переключает режим применения: proxy (loopback) / plain.
+func (m *Manager) SetProxyMode(on bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.proxyMode = on
+}
+
+// ProxyMode — текущий режим применения.
+func (m *Manager) ProxyMode() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.proxyMode
 }
 
 // SetKnownOurs задаёт полную вселенную «наших» адресов: пресет сервиса,
@@ -95,7 +136,7 @@ func (m *Manager) SetKnownOurs(ips []string) {
 
 // isOursLocked — адрес принадлежит продукту (серверы, вселенная, loopback).
 func (m *Manager) isOursLocked(v string) bool {
-	if v == "127.0.0.1" {
+	if v == LoopbackV4 || v == LoopbackV6 {
 		return true
 	}
 	if m.knownOurs[strings.ToLower(strings.TrimSpace(v))] {
@@ -221,19 +262,33 @@ func (m *Manager) CheckServersOf(servers []string) *Health {
 // probeServers — сама проверка без записи в lastHealth. Служебные проверки
 // (pre-flight включения, сторож) не должны затирать полный снимок доступности:
 // он после них терял выключенных провайдеров, и индикаторы вкладки гасли.
+// Серверы проверяются параллельно (как и резолвер — все соединения сразу),
+// порядок результатов следует порядку входного списка.
 func (m *Manager) probeServers(servers []string) *Health {
 	h := &Health{CheckedAt: time.Now()}
 	if len(servers) == 0 {
 		h.Servers = append(h.Servers, ServerHealth{Server: "", Error: "no DNS servers configured"})
 		return h
 	}
-	for _, server := range servers {
-		if err := dnsProbe(server); err != nil {
-			h.Servers = append(h.Servers, ServerHealth{Server: server, Error: err.Error()})
-			continue
+	results := make([]ServerHealth, len(servers))
+	var wg sync.WaitGroup
+	for i, server := range servers {
+		wg.Add(1)
+		go func(i int, server string) {
+			defer wg.Done()
+			if err := dnsProbe(server); err != nil {
+				results[i] = ServerHealth{Server: server, Error: err.Error()}
+				return
+			}
+			results[i] = ServerHealth{Server: server, OK: true}
+		}(i, server)
+	}
+	wg.Wait()
+	for _, r := range results {
+		h.Servers = append(h.Servers, r)
+		if r.OK {
+			h.OK = true
 		}
-		h.Servers = append(h.Servers, ServerHealth{Server: server, OK: true})
-		h.OK = true
 	}
 	return h
 }
@@ -258,13 +313,23 @@ func (m *Manager) VerifyServers() error {
 	return nil
 }
 
-// IsSetInSystem — фактическая активность: статический DNS первичного
-// адаптера совпадает с одним из сконфигурированных адресов.
+// testNoSystem — тестовый режим (ZPUI_TEST_NO_SYSTEM=1): go test на живой
+// машине не должен трогать DNS реального адаптера, поэтому включённый
+// менеджер в тестах всегда уходит в тихий ранний выход Enable.
+func testNoSystem() bool { return os.Getenv("ZPUI_TEST_NO_SYSTEM") == "1" }
+
+// IsSetInSystem — фактическая активность с учётом режима: proxy — на
+// первичном адаптере стоит наш loopback; plain — статический DNS совпадает
+// с одним из сконфигурированных адресов.
 func (m *Manager) IsSetInSystem() bool {
 	m.mu.RLock()
-	servers := append([]string(nil), m.servers...)
-	m.mu.RUnlock()
+	defer m.mu.RUnlock()
+	return m.isAppliedLocked()
+}
 
+// isAppliedLocked — IsSetInSystem без захвата mu: текущий режим применён
+// на первичном адаптере (proxy — loopback, plain — один из серверов).
+func (m *Manager) isAppliedLocked() bool {
 	name := PrimaryAdapterName()
 	if name == "" {
 		return false
@@ -273,8 +338,12 @@ func (m *Manager) IsSetInSystem() bool {
 	if guid == "" {
 		return false
 	}
+	want := m.servers
+	if m.proxyMode {
+		want = []string{LoopbackV4}
+	}
 	for _, ip := range adapterStaticDNS(guid) {
-		for _, s := range servers {
+		for _, s := range want {
 			if strings.EqualFold(ip, s) {
 				return true
 			}
@@ -298,31 +367,27 @@ func HasLoopbackDNS(name string) bool {
 	return false
 }
 
-// Enable прописывает адреса серверов на первичный адаптер. Предварительно
-// проверяет отклик серверов (pre-flight), сохраняет снимок предыдущих DNS
-// для последующего восстановления и убирает наш пресет с виртуальных
-// адаптеров, оставшийся от старых версий.
+// Enable включает DNS в режиме proxy: в первичный адаптер прописывается
+// 127.0.0.1 (v4) и ::1 (v6-стек), обслуживание — локальный резолвер.
+// Pre-flight (живость апстримов) делает вызывающий код прокси.Probe() —
+// Manager применяет loopback и сохраняет снимок предыдущих DNS.
+// Уже включено и loopback реально на адаптере — тихий nil: сторож каждые
+// 5 минут не должен дёргать netsh и «Enabling...»; снимок не освежается.
 func (m *Manager) Enable() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if len(m.servers) == 0 {
-		return fmt.Errorf("в таблице нет IP-адресов DNS-серверов (добавьте сервер или включите пресет)")
+		return fmt.Errorf("нет ни одного источника DNS (включите провайдера или добавьте запись)")
 	}
 
-	// Pre-flight: применять можно только живые серверы — иначе система
-	// останется без работающего DNS.
-	if h := m.probeServers(m.servers); !h.OK {
-		return fmt.Errorf("DNS-серверы недоступны (%s)", h.FailText())
+	if m.enabled && (m.isAppliedLocked() || testNoSystem()) {
+		return nil
 	}
 
-	primary := PrimaryAdapterName()
-	if primary == "" {
-		return fmt.Errorf("не найден физический адаптер с маршрутом по умолчанию")
-	}
-	guid := adapterGUID(primary)
-	if guid == "" {
-		return fmt.Errorf("не найден GUID адаптера %q", primary)
+	primary, guid, err := primaryAdapter()
+	if err != nil {
+		return err
 	}
 
 	// Снимок берётся только при первом применении: перерименение при
@@ -331,58 +396,173 @@ func (m *Manager) Enable() error {
 	if len(m.original) == 0 {
 		m.original = m.snapshotAdapter(primary, guid)
 	}
-	m.log.Info("xboxdns", fmt.Sprintf("Enabling DNS on %s: v4=%v (previous=%v)", primary, m.servers, m.original))
+	m.logInfo("xboxdns", fmt.Sprintf("Enabling DNS (proxy) on %s: loopback (previous=%v)", primary, m.original))
 
-	// Только IPv4: IPv6 на адаптере не трогаем ни в каком направлении.
+	if err := setStaticDNS(primary, guid, []string{LoopbackV4}, []string{LoopbackV6}); err != nil {
+		return fmt.Errorf("system dns: %w", err)
+	}
+
+	m.cleanupForeignLocked(primary, nil)
+	m.enabled = true
+	m.logInfo("xboxdns", "DNS enabled (proxy mode)")
+	return nil
+}
+
+// EnablePlain — fallback-режим: прописать plain-адреса напрямую (прежнее
+// поведение). Pre-flight живости серверов здесь обязателен — иначе система
+// останется без работающего DNS.
+func (m *Manager) EnablePlain() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if len(m.servers) == 0 {
+		return fmt.Errorf("в таблице нет IP-адресов DNS-серверов (добавьте сервер или включите пресет)")
+	}
+
+	// Pre-flight: применять можно только живые серверы.
+	if h := m.probeServers(m.servers); !h.OK {
+		return fmt.Errorf("DNS-серверы недоступны (%s)", h.FailText())
+	}
+
+	primary, guid, err := primaryAdapter()
+	if err != nil {
+		return err
+	}
+
+	if len(m.original) == 0 {
+		m.original = m.snapshotAdapter(primary, guid)
+	}
+	m.logInfo("xboxdns", fmt.Sprintf("Enabling DNS (plain) on %s: v4=%v (previous=%v)", primary, m.servers, m.original))
+
 	if err := setStaticDNS(primary, guid, m.servers, nil); err != nil {
 		return fmt.Errorf("system dns: %w", err)
 	}
 	m.healLeakedV6(primary, guid)
 
-	m.cleanupForeign(primary, m.servers)
+	m.cleanupForeignLocked(primary, m.servers)
 	m.enabled = true
-	m.log.Info("xboxdns", "DNS enabled")
+	m.logInfo("xboxdns", "DNS enabled (plain mode)")
 	return nil
 }
 
-// Repair — сверка/починка применённого набора: перепрописывает текущий список
-// серверов на первичный адаптер БЕЗ pre-flight и нового снимка (DNS уже
-// включён — snapshot делать нельзя, чтобы не записать наш набор как
-// «предыдущий»). Полная перезапись списка добавляет недостающие и убирает
-// лишние наши адреса за один вызов.
+// primaryAdapter — первичный адаптер + GUID (общая часть Enable*).
+func primaryAdapter() (name, guid string, err error) {
+	name = PrimaryAdapterName()
+	if name == "" {
+		return "", "", fmt.Errorf("не найден физический адаптер с маршрутом по умолчанию")
+	}
+	guid = adapterGUID(name)
+	if guid == "" {
+		return "", "", fmt.Errorf("не найден GUID адаптера %q", name)
+	}
+	return name, guid, nil
+}
+
+// Repair — сверка/починка применённого набора с учётом режима: proxy —
+// перепрописывает loopback (127.0.0.1/::1), plain — текущий список серверов.
+// БЕЗ pre-flight и нового снимка (DNS уже включён — snapshot делать нельзя,
+// чтобы не записать наш набор как «предыдущий»). Полная перезапись списка
+// добавляет недостающие и убирает лишние наши адреса за один вызов.
 func (m *Manager) Repair() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if m.proxyMode {
+		if len(m.servers) == 0 {
+			return nil
+		}
+		primary, guid, err := primaryAdapter()
+		if err != nil {
+			return err
+		}
+		if err := setStaticDNS(primary, guid, []string{LoopbackV4}, []string{LoopbackV6}); err != nil {
+			return err
+		}
+		m.cleanupForeignLocked(primary, nil)
+		return nil
+	}
+
 	if len(m.servers) == 0 {
 		return nil
 	}
-	primary := PrimaryAdapterName()
-	if primary == "" {
-		return fmt.Errorf("не найден физический адаптер с маршрутом по умолчанию")
-	}
-	guid := adapterGUID(primary)
-	if guid == "" {
-		return fmt.Errorf("не найден GUID адаптера %q", primary)
+	primary, guid, err := primaryAdapter()
+	if err != nil {
+		return err
 	}
 	if err := setStaticDNS(primary, guid, m.servers, nil); err != nil {
 		return err
 	}
 	m.healLeakedV6(primary, guid)
-	m.cleanupForeign(primary, m.servers)
+	m.cleanupForeignLocked(primary, m.servers)
 	return nil
 }
 
+// RepairPlain — переключить применённый набор на plain-адреса (мостик
+// Shutdown и службы: прокси гасится, в адаптере остаются прямые адреса
+// источников, DNS работает без приложения). Наш v6-loopback снимается —
+// без прокси он мёртв. Снимок не трогается — он нужен следующему Disable
+// для восстановления исходных адресов. Plain-адресов нет (все источники
+// шифрованные) — безопасный остаток: сброс первичного адаптера в DHCP.
+func (m *Manager) RepairPlain() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.proxyMode = false
+
+	primary, guid, err := primaryAdapter()
+	if err != nil {
+		return err
+	}
+	// Наш v6 (loopback/известные адреса) без прокси не живёт; чужие
+	// v6-DNS пользователя не трогаются.
+	if err := m.clearOursV6(primary, guid); err != nil {
+		m.logWarn("xboxdns", "clear our IPv6 on plain switch: "+err.Error())
+	}
+
+	if len(m.servers) == 0 {
+		if err := resetDNSToDHCP(primary, guid); err != nil {
+			return err
+		}
+		m.logInfo("xboxdns", "DNS switched to DHCP (no plain addresses — all sources encrypted)")
+		return nil
+	}
+	if err := setStaticDNS(primary, guid, m.servers, nil); err != nil {
+		return err
+	}
+	m.healLeakedV6(primary, guid)
+	m.cleanupForeignLocked(primary, m.servers)
+	m.logInfo("xboxdns", fmt.Sprintf("DNS switched to plain fallback on %s: v4=%v", primary, m.servers))
+	return nil
+}
+
+// clearOursV6 — снять статический v6-DNS, если на адаптере стоят наши адреса
+// (loopback, легаси-пресет). Вызывается под m.mu.
+func (m *Manager) clearOursV6(name, guid string) error {
+	v6, _ := registryDNSValues(tcpip6Fmt, guid)
+	ours := false
+	for _, a := range v6 {
+		if m.isOursLocked(a) {
+			ours = true
+			break
+		}
+	}
+	if !ours {
+		return nil
+	}
+	return clearStaticDNS(name, guid, "6")
+}
+
 // snapshotAdapter — снимок DNS адаптера в формате "adapter|family|значение"
-// (значение — IP или "dhcp"). Только IPv4: IPv6 продукт не трогает вообще
-// (ни прописывает, ни восстанавливает, ни очищает). Статический адрес,
-// принадлежащий продукту (включённые серверы, вселенная knownOurs, loopback),
-// снимком не считается: восстанавливать его после выключения нельзя — он
-// вернулся бы в систему и жил там вечно. Хранятся ВСЕ статические адреса
-// адаптера: раньше брали только первый — остальные терялись при
-// восстановлении.
+// (значение — IP или "dhcp"). Обе семьи: статические v4 и статические v6
+// (v6 появился вместе с proxy-режимом — ::1 пишется и снимается). Статический
+// адрес, принадлежащий продукту (включённые серверы, вселенная knownOurs,
+// loopback), снимком не считается: восстанавливать его после выключения
+// нельзя — он вернулся бы в систему и жил там вечно. Хранятся ВСЕ статические
+// адреса адаптера: раньше брали только первый — остальные терялись при
+// восстановлении. Нет статических v6 — семья 6 в снимок не попадает (нечего
+// восстанавливать, чужой DHCP/RDNSS не трогаем).
 func (m *Manager) snapshotAdapter(name, guid string) []string {
 	v4s, _ := registryDNSValues(tcpipKeyFmt, guid)
+	v6s, _ := registryDNSValues(tcpip6Fmt, guid)
 	out := []string{}
 	found := false
 	for _, v := range v4s {
@@ -395,6 +575,12 @@ func (m *Manager) snapshotAdapter(name, guid string) []string {
 	if !found {
 		out = append(out, name+"|4|dhcp")
 	}
+	for _, v := range v6s {
+		if m.isOursLocked(v) {
+			continue
+		}
+		out = append(out, name+"|6|"+v)
+	}
 	return out
 }
 
@@ -402,22 +588,26 @@ func (m *Manager) snapshotAdapter(name, guid string) []string {
 // писала наши IPv4-адреса и в IPv6-стек адаптера (Tcpip6\...\NameServer).
 // Если там стоит ровно наш набор (каждый адрес — из вселенной продукта) —
 // снимаем v6 в DHCP; если среди адресов есть чужие (свои v6-DNS пользователя)
-// — не трогаем. Вызывается под m.mu.
+// — не трогаем. Loopback (::1) пропускает проверку: в proxy-режиме он наш
+// НАМЕРЕННЫЙ v6-DNS, а не утечка. Вызывается под m.mu.
 func (m *Manager) healLeakedV6(name, guid string) {
 	v6, _ := registryDNSValues(tcpip6Fmt, guid)
 	if len(v6) == 0 {
 		return
 	}
 	for _, a := range v6 {
+		if a == LoopbackV4 || a == LoopbackV6 {
+			return // loopback в v6-стеке — наша работа, не утечка
+		}
 		if !m.isOursLocked(a) {
 			return
 		}
 	}
 	if err := clearStaticDNS(name, guid, "6"); err != nil {
-		m.log.Warn("xboxdns", "clean leaked IPv6 DNS on "+name+": "+err.Error())
+		m.logWarn("xboxdns", "clean leaked IPv6 DNS on "+name+": "+err.Error())
 		return
 	}
-	m.log.Info("xboxdns", "cleaned IPv6 DNS leaked by older builds on "+name)
+	m.logInfo("xboxdns", "cleaned IPv6 DNS leaked by older builds on "+name)
 }
 
 // Disable — выключение: вернуть сохранённые адреса, а если снимка нет, но
@@ -429,16 +619,16 @@ func (m *Manager) Disable() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.log.Info("xboxdns", "Disabling DNS, restoring original addresses")
+	m.logInfo("xboxdns", "Disabling DNS, restoring original addresses")
 
 	if len(m.original) == 0 {
 		if m.isSetInSystemLocked() {
 			if err := m.resetPrimaryDHCP(); err != nil {
-				m.log.Warn("xboxdns", "reset primary to DHCP: "+err.Error())
+				m.logWarn("xboxdns", "reset primary to DHCP: "+err.Error())
 			}
 		}
 		m.enabled = false
-		m.log.Info("xboxdns", "DNS disabled (no previous snapshot)")
+		m.logInfo("xboxdns", "DNS disabled (no previous snapshot)")
 		return nil
 	}
 
@@ -449,25 +639,23 @@ func (m *Manager) Disable() error {
 			continue
 		}
 		adapter, family, value := parts[0], parts[1], parts[2]
-		if family != "4" {
-			// IPv6 не трогаем (решение продукта); в снимках старых версий
-			// могли остаться v6-записи — игнорируем их.
+		if family != "4" && family != "6" {
 			continue
 		}
 		if value != "" && value != "dhcp" && m.isOursLocked(value) {
-			m.log.Warn("xboxdns", fmt.Sprintf("snapshot value %q is ours, skipping (stale snapshot)", value))
+			m.logWarn("xboxdns", fmt.Sprintf("snapshot value %q is ours, skipping (stale snapshot)", value))
 			continue
 		}
 		guid := adapterGUID(adapter)
 		if guid == "" {
-			m.log.Warn("xboxdns", fmt.Sprintf("adapter %q not found for restore", adapter))
+			m.logWarn("xboxdns", fmt.Sprintf("adapter %q not found for restore", adapter))
 			continue
 		}
 		var err error
 		if value == "" || value == "dhcp" {
 			err = clearStaticDNS(adapter, guid, family)
 			if err == nil {
-				m.log.Info("xboxdns", fmt.Sprintf("Restored %s DNS (family %s) to DHCP", adapter, family))
+				m.logInfo("xboxdns", fmt.Sprintf("Restored %s DNS (family %s) to DHCP", adapter, family))
 			}
 		} else {
 			if family == "4" {
@@ -476,7 +664,7 @@ func (m *Manager) Disable() error {
 				err = setStaticDNS(adapter, guid, nil, []string{value})
 			}
 			if err == nil {
-				m.log.Info("xboxdns", fmt.Sprintf("Restored %s DNS (family %s) to %s", adapter, family, value))
+				m.logInfo("xboxdns", fmt.Sprintf("Restored %s DNS (family %s) to %s", adapter, family, value))
 			}
 		}
 		if err != nil {
@@ -487,29 +675,41 @@ func (m *Manager) Disable() error {
 	m.original = nil
 	m.enabled = false
 
-	// Контрольная зачистка: наши адреса не должны пережить выключение.
-	// Сюда попадают снятые вручную пользователем адреса пары, мусор в
-	// снимке и частично провалившееся восстановление.
+	// Контрольная зачистка: наши адреса не должны пережить выключение (обе
+	// семьи). Сюда попадают снятые вручную пользователем адреса пары, мусор
+	// в снимке и частично провалившееся восстановление. Чужие адреса
+	// (пользовательские v4/v6) не трогаются — семьи чистятся раздельно.
 	if name := PrimaryAdapterName(); name != "" {
 		if guid := adapterGUID(name); guid != "" {
-			left := false
-			for _, ip := range adapterStaticDNS(guid) {
+			v4s, _ := registryDNSValues(tcpipKeyFmt, guid)
+			v6s, _ := registryDNSValues(tcpip6Fmt, guid)
+			left4, left6 := false, false
+			for _, ip := range v4s {
 				if m.isOursLocked(ip) {
-					left = true
-					break
+					left4 = true
 				}
 			}
-			if left {
-				m.log.Warn("xboxdns", "our addresses survived restore on "+name+", resetting to DHCP")
+			for _, ip := range v6s {
+				if m.isOursLocked(ip) {
+					left6 = true
+				}
+			}
+			if left4 {
+				m.logWarn("xboxdns", "our addresses survived restore on "+name+", resetting to DHCP")
 				if err := resetDNSToDHCP(name, guid); err != nil {
 					errs = append(errs, "leftover reset: "+err.Error())
 				}
-				m.healLeakedV6(name, guid)
+			}
+			if left6 {
+				m.logWarn("xboxdns", "our IPv6 addresses survived restore on "+name+", resetting to DHCP")
+				if err := clearStaticDNS(name, guid, "6"); err != nil {
+					errs = append(errs, "leftover v6 reset: "+err.Error())
+				}
 			}
 		}
 	}
 
-	m.log.Info("xboxdns", "DNS disabled")
+	m.logInfo("xboxdns", "DNS disabled")
 	if len(errs) > 0 {
 		return fmt.Errorf("partial restore errors: %s", strings.Join(errs, "; "))
 	}
@@ -538,7 +738,7 @@ func (m *Manager) resetPrimaryDHCP() error {
 	if guid == "" {
 		return fmt.Errorf("no GUID for adapter %q", primary)
 	}
-	m.log.Info("xboxdns", "Restoring DHCP on "+primary)
+	m.logInfo("xboxdns", "Restoring DHCP on "+primary)
 	return resetDNSToDHCP(primary, guid)
 }
 
@@ -594,10 +794,23 @@ func (m *Manager) CleanupForeignAdapters(keep string) {
 }
 
 func (m *Manager) cleanupForeign(keep string, servers []string) {
-	ours := append(append([]string(nil), servers...), config.LegacyDnsServiceIPv4...)
+	m.mu.RLock()
+	ours := append([]string(nil), servers...)
+	for ip := range m.knownOurs {
+		ours = append(ours, ip)
+	}
+	m.mu.RUnlock()
+	m.cleanupForeignLocked(keep, ours)
+}
+
+// cleanupForeignLocked — обход виртуальных адаптеров БЕЗ взятия m.mu:
+// вызывается из Enable/Repair, которые уже держат write-лок (RLock под
+// своим Lock — гарантированный самодедлок, он и вешал весь запуск).
+func (m *Manager) cleanupForeignLocked(keep string, ours []string) {
+	ours = append(ours, config.LegacyDnsServiceIPv4...)
 	ours = append(ours,
 		config.DnsServiceIPv6Primary, config.DnsServiceIPv6Secondary, // v6-остатки прежних версий
-		"127.0.0.1", "::1")
+		LoopbackV4, LoopbackV6)
 	for _, a := range listAdapters() {
 		if !a.Up || a.Name == keep || !a.Virtual {
 			continue
@@ -619,10 +832,10 @@ func (m *Manager) cleanupForeign(keep string, servers []string) {
 			continue
 		}
 		if err := resetDNSToDHCP(a.Name, a.GUID); err != nil {
-			m.log.Warn("xboxdns", fmt.Sprintf("cleanup virtual %s: %v", a.Name, err))
+			m.logWarn("xboxdns", fmt.Sprintf("cleanup virtual %s: %v", a.Name, err))
 			continue
 		}
-		m.log.Info("xboxdns", fmt.Sprintf("Cleaned our DNS preset from virtual adapter %s (reset to DHCP)", a.Name))
+		m.logInfo("xboxdns", fmt.Sprintf("Cleaned our DNS preset from virtual adapter %s (reset to DHCP)", a.Name))
 	}
 }
 

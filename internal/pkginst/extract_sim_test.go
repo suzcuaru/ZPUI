@@ -69,3 +69,64 @@ func eSize(p string) int64 {
 	}
 	return st.Size()
 }
+
+// TestExtractTreePreservesUnknownComponents — Ф2: extractTree сносит только
+// известные компоненты payload'а; пользовательские и неизвестные подпапки
+// components/ переживают установку.
+func TestExtractTreePreservesUnknownComponents(t *testing.T) {
+	dir := t.TempDir()
+	legacy := filepath.Join(dir, "components")
+	for _, sub := range []string{"custom-plugin", "user-notes"} {
+		if err := os.MkdirAll(filepath.Join(legacy, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(legacy, sub, "data.txt"), []byte("keep me"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(legacy, "tgproxy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, "tgproxy", "ZPUI-TgProxy.exe"), []byte("stale exe"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	prefix := hostArchPrefix()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	entries := []string{
+		prefix + "components/tgproxy/ZPUI-TgProxy.exe",
+		prefix + "components/tgproxy/version.txt",
+	}
+	for _, name := range entries {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte("payload data")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p := &Payload{Reader: sliceReader(buf.Bytes()), Size: int64(buf.Len())}
+
+	if err := extractTree(p, dir, nil, false, true, ""); err != nil {
+		t.Fatalf("extractTree: %v", err)
+	}
+
+	for _, sub := range []string{"custom-plugin", "user-notes"} {
+		data, err := os.ReadFile(filepath.Join(legacy, sub, "data.txt"))
+		if err != nil || string(data) != "keep me" {
+			t.Fatalf("unknown component %s wiped by extractTree: err=%v data=%q", sub, err, string(data))
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(legacy, "tgproxy", "ZPUI-TgProxy.exe"))
+	if err != nil || string(data) != "payload data" {
+		t.Fatalf("known payload component not replaced: err=%v data=%q", err, string(data))
+	}
+	if v, err := os.ReadFile(filepath.Join(legacy, "tgproxy", "version.txt")); err != nil || len(v) == 0 {
+		t.Fatalf("version.txt not written for tgproxy: err=%v", err)
+	}
+}

@@ -35,9 +35,16 @@ func (a *App) RunDiagnostics() map[string]interface{} {
 	// Служба ZPUI (watchdog): установлена и отвечает ли по IPC.
 	results["zpui_service"] = a.checkZpuiService()
 	results["bfe_service"] = a.checkService("BFE", "Base Filtering Engine")
-	results["zapret_service"] = a.checkService("zapret", "Служба Zapret")
+	results["zapret_service"] = a.checkService(a.zapret.EngineSvcName(), "Служба Zapret")
 	results["windivert"] = checkWinDivert(a.cfg.GetZapretPath())
-	results["winws_process"] = a.checkProcess("winws.exe", "winws.exe (Zapret)")
+	found := false
+	for _, exe := range []string{"winws2.exe", "winws.exe"} {
+		out, _ := executil.RunWithTimeout(5*time.Second, "tasklist", "/FI", "IMAGENAME eq "+exe, "/NH")
+		if strings.Contains(out, exe) {
+			found = true
+		}
+	}
+	results["winws_process"] = found
 	results["tcp_timestamps"] = checkTCPTimestamps()
 	results["firewall"] = checkFirewallRule()
 	results["system_proxy"] = a.checkSystemProxy()
@@ -360,9 +367,12 @@ func (a *App) lastDiagnosticsForReport() map[string]interface{} {
 	return map[string]interface{}{"checked_at": at, "checks": results}
 }
 
-func (a *App) ClearZapretCache(target string) map[string]interface{} {
-	var cleared []string
-	var lines []string
+// clearCaches — общая механика очистки кешей: ручная «Очистить»
+// (ClearZapretCache) и стартовая автоочистка (runStartupCacheClean)
+// выполняют ровно один и тот же набор действий.
+// target: discord | webview | dns | network | all.
+// Возвращает ключи реально очищенного и построчные результаты верификации.
+func (a *App) clearCaches(target string) (cleared []string, lines []string) {
 	add := func(key, detail string) {
 		lines = append(lines, key+": "+detail)
 	}
@@ -410,6 +420,11 @@ func (a *App) ClearZapretCache(target string) map[string]interface{} {
 			}
 		}
 	}
+	return cleared, lines
+}
+
+func (a *App) ClearZapretCache(target string) map[string]interface{} {
+	cleared, lines := a.clearCaches(target)
 	database.InsertActionLog(&database.ActionLog{
 		Category: "diagnostics",
 		Action:   "cache_clear",

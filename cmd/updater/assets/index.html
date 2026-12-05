@@ -4,78 +4,161 @@
 <meta charset="utf-8">
 <title>Обновление ZPUI</title>
 <style>
-/* Дизайн-система ZPUI (Документы/Дизайн-заметки.md §5, тёмная тема) — в одном ключе с установщиком */
+/* ── Токены: дословно из web/src/styles/base.css (:root + [data-theme="dark"],
+   тёмная тема — эффективный набор приложения; в theme.css своего :root нет) ── */
 :root{
-  --bg-page:#141418; --bg-card:#20202a; --bg-inset:#16161e;
-  --bg-hover:rgba(255,255,255,0.06); --bg-active:rgba(107,163,255,0.10);
-  --border:#2e2e38; --border-light:#262630;
-  --text-primary:#e5e5ed; --text-secondary:#9ea3b3; --text-tertiary:#8a8fa0;
-  --accent:#6ba3ff; --accent-hover:#82b3ff;
-  --accent-soft:rgba(107,163,255,0.12); --accent-text:#fff;
-  --grad-accent:linear-gradient(135deg,var(--accent),#9b6df2);
-  --success:#34d058; --success-bg:rgba(52,208,88,0.12);
-  --danger:#f55e5e; --danger-bg:rgba(245,94,94,0.10);
-  --radius-sm:6px; --radius-md:10px; --radius-lg:14px;
-  --font:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
-  --font-mono:'JetBrains Mono','Cascadia Code','Consolas',monospace;
-  --ease-out:cubic-bezier(0.16,1,0.3,1);
-  --dur-fast:120ms; --dur-base:180ms;
+  --border-w: 2px;
+  --border-w-strong: 3px;
+  --bg-page: #141418;
+  --bg-section: #1c1c24;
+  --bg-card: #20202a;
+  --bg-hover: rgba(255,255,255,0.06);
+  --bg-active: rgba(107,163,255,0.10);
+  --bg-inset: #16161e;
+  --border: #2e2e38;
+  --border-light: #262630;
+  --text-primary: #e5e5ed;
+  --text-secondary: #9ea3b3;
+  --text-tertiary: #8a8fa0;
+  --accent: #6ba3ff;
+  --accent-hover: #82b3ff;
+  --accent-soft: rgba(107,163,255,0.12);
+  --accent-text: #ffffff;
+  --success: #34d058;
+  --success-bg: rgba(52,208,88,0.12);
+  --danger: #f55e5e;
+  --danger-bg: rgba(245,94,94,0.10);
+  --warning: #ffcc33;
+  --warning-bg: rgba(255,204,51,0.12);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-window: 24px;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
 }
-*{box-sizing:border-box;margin:0;padding:0}
-html,body{width:680px;height:480px;overflow:hidden}
-body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--bg-page);color:var(--text-primary);user-select:none;cursor:default}
 
-.win{display:flex;flex-direction:column;width:100%;height:100%;position:relative;overflow:hidden;background:var(--bg-page)}
+/* ── База pb (ui/ProgressBar): дословно web/src/styles/theme.css:340-367 ── */
+.pb { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.pb-track {
+  height:8px; border-radius:4px; background:var(--bg-inset);
+  border:var(--border-w) solid var(--border-light);
+  overflow:hidden; position:relative;
+}
+.pb-fill {
+  height:100%; width:0; border-radius:inherit; background:var(--accent);
+  transition:width 300ms var(--ease-out);
+}
+.pb-striped .pb-fill {
+  background-image:linear-gradient(135deg,
+    rgba(255,255,255,0.22) 25%, transparent 25%,
+    transparent 50%, rgba(255,255,255,0.22) 50%,
+    rgba(255,255,255,0.22) 75%, transparent 75%);
+  background-size:14px 14px;
+  animation:pbStripes 700ms linear infinite;
+}
+@keyframes pbStripes { from { background-position:0 0; } to { background-position:14px 0; } }
+/* web/src/styles/components.css:124 */
+.mono { font-family:var(--font-mono); }
 
-/* ── Тайтлбар как в приложении ── */
-.tbar{flex:none;height:34px;display:flex;align-items:center;gap:10px;padding:0 0 0 14px;background:var(--bg-page);position:relative;z-index:2}
-.tbar-logo{font-size:17px;font-weight:800;letter-spacing:1px;line-height:34px;background:var(--grad-accent);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
-.tbar-ver{font-family:var(--font-mono);font-size:11px;color:var(--text-tertiary)}
-.tbar-sp{flex:1}
-.tbar-cap{width:46px;height:34px;display:flex;align-items:center;justify-content:center;border:none;border-radius:var(--radius-sm);background:transparent;color:var(--text-secondary);cursor:pointer;transition:background var(--dur-fast) ease,color var(--dur-fast) ease}
-.tbar-cap:hover{background:var(--bg-hover);color:var(--text-primary)}
-.tbar-cap:active{background:var(--bg-active)}
-.tbar-cap.close:hover{color:var(--danger)}
-.tbar-cap svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+/* ── Startup Screen: дословно web/src/styles/health.css:89-184.
+   Окно прозрачное (WindowIsTranslucent + WebviewIsTransparent), тело
+   скруглено через CSS --radius-window (решение владельца 03.12). ── */
+.startup-overlay {
+  position:fixed; inset:0; z-index:9999;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--bg-page);
+  width:100vw; height:100vh;
+  border-radius:var(--radius-window);
+  overflow:hidden;
+}
+/* Затемнение по краям экрана (решение владельца 14.11 — «затемнение побольше») */
+.startup-overlay::after {
+  content:''; position:absolute; inset:0; z-index:1; pointer-events:none;
+  background:radial-gradient(ellipse at center, transparent 35%, rgba(0,0,0,0.6) 100%);
+}
+.startup-card, .startup-card-slim { position:relative; z-index:2; }
+.startup-card {
+  width:86%; max-width:640px;
+  display:flex; flex-direction:column; align-items:center;
+}
+.startup-brow {
+  width:100%; display:flex; align-items:center; gap:14px;
+}
+.startup-bar { flex:1; min-width:0; }
+.startup-bar .pb-track { height:10px; border-radius:5px; }
+.startup-pct {
+  flex:none; min-width:52px;
+  font-size:20px; font-weight:700; color:var(--text-primary);
+  text-align:right;
+}
+.startup-progress { width:100%; }
+.startup-status {
+  position:relative;
+  margin-top:28px; width:100%;
+  display:flex; align-items:center; justify-content:center;
+  height:28px; overflow:hidden;
+}
+.startup-status-msg {
+  max-width:100%;
+  font-size:16px; color:var(--text-secondary); text-align:center;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  animation:statusSlideUp 450ms var(--ease-out);
+}
+@keyframes statusSlideUp {
+  from { opacity:0; transform:translateY(40%); }
+  to   { opacity:1; transform:translateY(0); }
+}
 
-/* ── Фирменный фон окон ── */
-.bgfx{position:absolute;inset:34px 0 0 0;z-index:0;pointer-events:none;background:
-  radial-gradient(600px 400px at 15% 20%, rgba(91,140,255,.14), transparent 60%),
-  radial-gradient(700px 500px at 85% 80%, rgba(155,109,242,.12), transparent 60%)}
-.bgfx::after{content:"";position:absolute;inset:0;
-  background-image:linear-gradient(var(--border-light) 1px,transparent 1px),linear-gradient(90deg,var(--border-light) 1px,transparent 1px);
-  background-size:32px 32px;opacity:.25}
-.watermark{position:absolute;left:0;right:0;bottom:-28px;z-index:0;display:flex;justify-content:center;
-  font-size:160px;font-weight:800;letter-spacing:.05em;color:var(--text-primary);opacity:.025;pointer-events:none;user-select:none}
+/* ── Худый стартовый экран: дословно web/src/styles/health.css:285-336 ── */
+/* health.css:113-116 — базовый .startup-title (цвет лого: var(--text-primary)) */
+.startup-title {
+  font-size:42px; font-weight:800; color:var(--text-primary);
+  letter-spacing:0.04em; line-height:1;
+}
+.startup-card-slim { gap:0; }
+.startup-card-slim .startup-title {
+  margin-bottom:48px; text-align:center;
+  font-size:96px; font-weight:800; letter-spacing:0.08em; line-height:1;
+  position:relative; isolation:isolate;
+}
+/* Динамическая синяя подсветка за названием */
+.startup-card-slim .startup-title::before {
+  content:''; position:absolute; z-index:-1;
+  left:50%; top:50%;
+  width:820px; height:340px; transform:translate(-50%,-50%);
+  background:radial-gradient(closest-side, rgba(43,103,212,0.48), rgba(43,103,212,0.12) 62%, transparent 78%);
+  filter:blur(38px);
+  animation:titleGlow 5s ease-in-out infinite alternate;
+  pointer-events:none;
+}
+@keyframes titleGlow {
+  0%   { opacity:0.5; transform:translate(-50%,-50%) scale(0.92); }
+  50%  { opacity:0.95; transform:translate(-50%,-50%) scale(1.07); }
+  100% { opacity:0.6; transform:translate(-50%,-50%) scale(0.98); }
+}
+.startup-card-slim .startup-bar .pb-track { height:16px; border-radius:8px; }
+/* Затухающие края бара */
+.startup-card-slim .startup-bar .pb-track {
+  -webkit-mask-image:linear-gradient(90deg, transparent 0, rgba(0,0,0,0.45) 18px, #000 64px, #000 calc(100% - 64px), rgba(0,0,0,0.45) calc(100% - 18px), transparent 100%);
+  mask-image:linear-gradient(90deg, transparent 0, rgba(0,0,0,0.45) 18px, #000 64px, #000 calc(100% - 64px), rgba(0,0,0,0.45) calc(100% - 18px), transparent 100%);
+}
+.startup-card-slim .startup-pct { font-size:26px; min-width:74px; }
 
-.content{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;z-index:1;padding:16px 44px 18px}
-
-/* ── Рейка этапов — как в установщике ── */
-.stages{flex:none;display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:16px}
-.stage{display:flex;align-items:center;gap:7px;flex:none}
-.stage .dot{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
-  font-size:11px;font-weight:700;border:2px solid var(--border);color:transparent;background:transparent;transition:all .3s ease}
-.stage .lb{font-size:12.5px;font-weight:600;color:var(--text-tertiary);white-space:nowrap;transition:color .3s ease}
-.stage .line{width:30px;height:2px;border-radius:1px;background:var(--border);transition:background .3s ease}
-.stage.is-done .dot{background:var(--success);border-color:var(--success);color:#fff}
-.stage.is-done .lb{color:var(--text-secondary)}
-.stage.is-done .line{background:var(--success);opacity:.5}
-.stage.is-active .dot{border-color:var(--accent);color:var(--accent)}
-.stage.is-active .lb{color:var(--accent)}
-@keyframes stagePulse{0%,100%{box-shadow:0 0 0 0 rgba(107,163,255,0)}50%{box-shadow:0 0 0 4px var(--accent-soft)}}
-.stage.is-active .dot{animation:stagePulse 1.6s ease-in-out infinite}
-
-.pages{flex:1;min-height:0;position:relative}
-.page{position:absolute;inset:0;display:none;flex-direction:column}
-.page.on{display:flex;animation:pageIn var(--dur-base) var(--ease-out)}
+/* ── Обновлятор: отличия от эталона (минимальные, помечены) ──
+   1) окно фиксировано 760×480, фон прозрачный (углы режет
+   .startup-overlay через --radius-window); 2) строка ошибки — danger;
+   3) кнопки «Повторить»/«Закрыть» под карточкой в состоянии ошибки
+   (R5 спеки). */
+html,body{width:760px;height:480px;overflow:hidden;background:transparent}
+body{font-family:var(--font);font-size:13.5px;line-height:1.5;color:var(--text-primary);user-select:none;-webkit-user-select:none;cursor:default}
+.startup-status-msg.is-err{color:var(--danger)}
+.up-actions{position:relative;z-index:2;display:flex;gap:10px;margin-top:30px;animation:pageIn var(--dur-base) var(--ease-out)}
+.up-actions[hidden]{display:none}
 @keyframes pageIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-
-.h{font-size:17px;font-weight:600;letter-spacing:-0.2px;color:var(--text-primary)}
-.hs{font-size:13px;color:var(--text-secondary);margin-top:4px}
-.caps{font-size:10.5px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--text-tertiary)}
-.mono{font-family:var(--font-mono)}
-
-/* Кнопки: главная зелёная (обновление — безопасное действие) */
 .btn{min-width:104px;height:34px;padding:0 18px;border-radius:var(--radius-sm);
   border:1px solid var(--border);background:var(--bg-card);color:var(--text-primary);
   font-family:var(--font);font-size:13px;font-weight:500;cursor:pointer;
@@ -83,315 +166,155 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
   transition:all var(--dur-fast) var(--ease-out)}
 .btn:hover{background:var(--bg-hover);border-color:var(--text-tertiary)}
 .btn:active{transform:scale(0.96)}
-.btn:focus-visible{outline:2px solid var(--success);outline-offset:1px}
-.btn.go{background:var(--success-bg);border-color:transparent;color:var(--success);font-weight:600}
-.btn.go:hover{background:var(--success);border-color:var(--success);color:#fff;transform:translateY(-1px);box-shadow:0 2px 8px var(--success-bg)}
-.btn.go:active{transform:scale(0.96)}
-.btn[disabled]{opacity:.5;cursor:default;pointer-events:none}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btn.acc{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+.btn.acc:hover{background:var(--accent);border-color:var(--accent);color:var(--accent-text);box-shadow:0 2px 8px var(--accent-soft)}
+.btn.acc:active{transform:scale(0.96)}
 
-/* Чекбокс */
-.chk{display:flex;gap:10px;align-items:center;font-size:13.5px;color:var(--text-primary);cursor:pointer}
-.cbx{width:18px;height:18px;border-radius:5px;border:1px solid var(--border);background:var(--bg-inset);
-  display:inline-flex;align-items:center;justify-content:center;flex:none;cursor:pointer;
-  transition:all var(--dur-fast) var(--ease-out)}
-.cbx:hover{border-color:var(--text-tertiary)}
-.cbx.on{background:var(--success);border-color:var(--success)}
-.cbx svg{width:11px;height:11px;stroke:#fff;fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
-
-/* Версии: бейджи old → new */
-.vrow{display:flex;align-items:center;gap:10px;margin-top:12px}
-.vbadge{display:inline-flex;align-items:center;padding:4px 14px;border-radius:8px;
-  font-family:var(--font-mono);font-size:13px;font-weight:600}
-.vbadge.old{background:var(--bg-inset);border:1px solid var(--border);color:var(--text-secondary)}
-.vbadge.new{background:var(--success-bg);color:var(--success)}
-.varrow{width:16px;height:16px;stroke:var(--text-tertiary);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-
-/* Плитки-гарантии — как фичи на приветствии установщика */
-.gcaps{margin-top:14px}
-.guar{display:flex;gap:10px;margin-top:8px}
-.g-tile{flex:1;background:var(--bg-inset);border-radius:var(--radius-md);padding:10px 8px;
-  display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center}
-.g-tile svg{width:17px;height:17px;stroke:var(--success);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.g-tile .ft{font-size:12.5px;font-weight:600;color:var(--text-primary)}
-.g-tile .fd{font-size:11px;color:var(--text-tertiary);line-height:1.35}
-
-/* «Что нового» — кнопка + модалка (как в приложении: header → scroll-body → footer) */
-.wn-row{margin-top:auto;padding-top:14px}
-.btn.wn-btn{background:transparent;color:var(--text-secondary)}
-.btn.wn-btn:hover{background:transparent;border-color:var(--accent);color:var(--accent)}
-.overlay{position:absolute;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.4)}
-.overlay.on{display:flex;animation:fadeIn var(--dur-fast) ease}
-@keyframes fadeIn{from{opacity:0}to{opacity:1}}
-.modal{width:min(560px,calc(100% - 48px));max-height:calc(100% - 56px);display:flex;flex-direction:column;
-  background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-lg);
-  box-shadow:0 8px 24px rgba(0,0,0,.3);animation:pageIn var(--dur-base) var(--ease-out)}
-.m-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 12px 10px 16px;border-bottom:1px solid var(--border-light)}
-.m-title{font-size:14px;font-weight:600;color:var(--text-primary)}
-.m-cap{width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:none;border-radius:var(--radius-sm);background:transparent;color:var(--text-secondary);cursor:pointer;transition:background var(--dur-fast) ease,color var(--dur-fast) ease}
-.m-cap:hover{background:var(--bg-hover);color:var(--text-primary)}
-.m-cap svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round}
-.m-body{flex:1;min-height:0;overflow-y:auto;padding:12px 16px;font-size:12px;line-height:1.6;color:var(--text-secondary);user-select:text}
-.m-body::-webkit-scrollbar{width:4px}
-.m-body::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
-.m-foot{flex:none;display:flex;justify-content:flex-end;padding:10px 14px 12px;border-top:1px solid var(--border-light)}
-.wn-sec{font-size:10px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--text-tertiary);margin:9px 0 3px}
-.wn-sec:first-child{margin-top:0}
-.wn-it{display:flex;gap:7px;margin-top:3px}
-.wn-it i{flex:none;font-style:normal;color:var(--success)}
-
-/* Прогресс */
-.prow{display:flex;align-items:baseline;justify-content:space-between;margin-top:2px}
-.pct{font-family:var(--font-mono);font-size:12px;font-weight:700;color:var(--success)}
-.prog{height:8px;border-radius:4px;background:var(--bg-inset);border:1px solid var(--border-light);overflow:hidden;margin:10px 0 12px}
-.prog i{display:block;height:100%;width:0;border-radius:4px;background:var(--success);transition:width .35s var(--ease-out)}
-.prog.run i{background-image:linear-gradient(90deg,transparent,var(--success),transparent);background-size:200% 100%;animation:shine 1.2s linear infinite}
-@keyframes shine{to{background-position:-200% 0}}
-.log{flex:1;min-height:0;padding:10px 14px;font-family:var(--font-mono);font-size:11.5px;line-height:1.95;overflow:hidden}
-.log .lab{display:inline-block;width:84px;font-weight:700}
-.log .now{color:var(--success)} .log .ok{color:var(--success)} .log .wait{color:var(--text-tertiary)}
-.log .info{color:var(--text-secondary)} .log .err{color:var(--danger)}
-.note{font-size:12px;color:var(--text-tertiary);margin-top:10px}
-
-/* Футер */
-.footer{flex:none;height:50px;display:flex;align-items:center;gap:8px;padding:0 16px;
-  background:var(--bg-page);border-top:1px solid var(--border-light);position:relative;z-index:2}
-.brand{margin-right:auto;font-size:11px;color:var(--text-tertiary)}
-
-@media (prefers-reduced-motion: reduce){*{animation:none !important;transition:none !important}}
+@media (prefers-reduced-motion: reduce){
+  .pb-striped .pb-fill{animation:none}
+  .startup-status-msg{animation:none}
+}
 </style>
 </head>
 <body>
-<div class="win">
-  <div class="tbar" style="--wails-draggable: drag">
-    <span class="tbar-logo">ZPUI</span>
-    <span class="tbar-ver" id="ttver"></span>
-    <span class="tbar-sp"></span>
-    <button class="tbar-cap" id="btnMin" style="--wails-draggable: nodrag" aria-label="Свернуть"><svg viewBox="0 0 24 24"><path d="M5.5 12h13"/></svg></button>
-    <button class="tbar-cap close" id="btnClose" style="--wails-draggable: nodrag" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
-  </div>
+<div class="startup-overlay">
+  <div class="startup-card startup-card-slim">
+    <div class="startup-title">ZPUI</div>
+    <div class="startup-tagline" id="tagline" hidden>&nbsp;</div>
 
-  <div class="bgfx"></div>
-  <div class="watermark">ZPUI</div>
-
-  <div class="content">
-    <div class="stages" id="stages">
-      <div class="stage" data-st="0"><span class="dot">1</span><span class="lb">Версия</span></div><span class="line"></span>
-      <div class="stage" data-st="1"><span class="dot">2</span><span class="lb">Обновление</span></div><span class="line"></span>
-      <div class="stage" data-st="2"><span class="dot">3</span><span class="lb">Готово</span></div>
-    </div>
-
-    <div class="pages">
-    <section class="page on" id="st-ready">
-      <div class="h">Доступно обновление ZPUI</div>
-      <div class="hs">Нажмите «Обновить»: ZPUI закроется, файлы заменятся — и приложение запустится снова автоматически.</div>
-      <div class="vrow">
-        <span class="vbadge old" id="vOld">…</span>
-        <svg class="varrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-        <span class="vbadge new" id="vNew">…</span>
-      </div>
-      <span class="caps gcaps">Обновление не заденет</span>
-      <div class="guar">
-        <div class="g-tile">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8"/></svg>
-          <span class="ft">Настройки</span><span class="fd">база и логи<br>останутся на месте</span>
+    <div class="startup-progress">
+      <div class="startup-brow">
+        <div class="pb pb-striped startup-bar" id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="2">
+          <div class="pb-track"><div class="pb-fill" id="fill" style="width:2%"></div></div>
         </div>
-        <div class="g-tile">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8"/></svg>
-          <span class="ft">Движок</span><span class="fd">запрет и туннель<br>не затрагиваются</span>
-        </div>
-        <div class="g-tile">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8"/></svg>
-          <span class="ft">Ярлыки</span><span class="fd">и автозапуск<br>сохраняются</span>
-        </div>
+        <div class="startup-pct mono" id="pct">2%</div>
       </div>
-      <div class="wn-row">
-        <button class="btn wn-btn" id="btnWn">Что нового</button>
-      </div>
-    </section>
-
-    <section class="page" id="st-progress">
-      <div class="prow"><div class="h">Обновление</div><span class="pct" id="pct">0%</span></div>
-      <div class="prog run" id="bar"><i></i></div>
-      <div class="log inset" id="log"></div>
-      <p class="note" id="note">Обычно занимает меньше минуты.</p>
-    </section>
+      <div class="startup-status" id="statusBox" role="status" aria-live="polite"><span class="startup-status-msg">&nbsp;</span></div>
     </div>
   </div>
 
-  <div class="overlay" id="wnModal">
-    <div class="modal" role="dialog" aria-modal="true">
-      <div class="m-head">
-        <span class="m-title">Что нового</span>
-        <button class="m-cap" id="wnClose" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
-      </div>
-      <div class="m-body" id="wnBody">Загрузка…</div>
-      <div class="m-foot"><button class="btn go" id="wnOk">Понятно</button></div>
-    </div>
-  </div>
-
-  <div class="footer">
-    <span class="brand" id="brand">ZPUI · zpui-life.ru</span>
-    <button class="btn" id="btnCancel">Отмена</button>
-    <button class="btn go" id="btnGo">Обновить</button>
+  <div class="up-actions" id="actions" hidden>
+    <button class="btn acc" id="btnRetry">Повторить</button>
+    <button class="btn" id="btnClose">Закрыть</button>
   </div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
-const CHECK = '<svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>';
+const KICKOFF_MS = 300;
+const DONE_TEXT = 'Готово — запускаем ZPUI…';
 
-let started = false, finished = false;
+// Маппинг по факту: phase события pkg:step — человекочитаемая строка из
+// internal/pkginst/pkginst.go (UpdateExisting → extractTree/writePendingZapretBackup/
+// registerService). Ключи — точные значения, значения — тексты про обновление.
+const PHASE_STATUS = {
+  'Закрытие ZPUI и движка…': 'Остановка приложения…',
+  'Очистка логов прошлой версии…': 'Подготовка обновления…',
+  'Замена файлов приложения…': 'Распаковка обновления…',
+  'Обновление ярлыков и реестра…': 'Завершение…',
+  'Резервная копия zapret:': 'Завершение…',
+  'Регистрация службы ZPUI…': 'Завершение…'
+};
+
+let state = 'boot';
+let shownPct = 2;
 let t0 = 0;
-let infoVer = '';
 
-const STAGE_OF = {ready:0, progress:1};
-function stage(n) {
-  document.querySelectorAll('#stages .stage').forEach(s => {
-    const i = +s.dataset.st;
-    s.classList.toggle('is-done', i < n);
-    s.classList.toggle('is-active', i === n);
-    if (i < n) s.querySelector('.dot').textContent = '✓';
-    else s.querySelector('.dot').textContent = i + 1;
-  });
+function setStatus(text, isErr) {
+  const span = document.createElement('span');
+  span.className = 'startup-status-msg' + (isErr ? ' is-err' : '');
+  span.textContent = text || '\u00A0';
+  $('statusBox').replaceChildren(span);
 }
-function show(id) {
-  document.querySelectorAll('.page').forEach(s => s.classList.toggle('on', s.id === id));
-  stage(STAGE_OF[id] || 0);
+
+function setProgress(p, force) {
+  p = Math.max(0, Math.min(100, Math.round(p)));
+  if (!force && (p < shownPct || state === 'error' || state === 'done')) return;
+  shownPct = p;
+  $('fill').style.width = p + '%';
+  $('pct').textContent = p + '%';
+  $('bar').setAttribute('aria-valuenow', String(p));
 }
-function addLine(kind, label, text) {
-  const log = $('log');
-  const d = document.createElement('div');
-  d.innerHTML = label
-    ? '<span class="lab ' + kind + '">' + label + '</span><span class="info">' + text + '</span>'
-    : '<span class="' + kind + '">' + text + '</span>';
-  log.appendChild(d);
-  while (log.children.length > 8) log.removeChild(log.firstChild);
+
+function errorState(msg) {
+  state = 'error';
+  $('bar').classList.remove('pb-striped');
+  setStatus(msg, true);
+  $('actions').hidden = false;
 }
-function settlePrev() {
-  document.querySelectorAll('#log .lab.now').forEach(el => { el.className = 'lab ok'; el.textContent = 'Выполнено'; });
-  document.querySelectorAll('#log .now:not(.lab)').forEach(el => { el.className = 'info'; });
-}
-function begin() {
-  started = true;
-  show('st-progress');
-  $('log').innerHTML = '';
-  $('bar').classList.add('run');
-  $('btnCancel').setAttribute('disabled', '');
-  $('btnGo').setAttribute('disabled', '');
+
+function beginRun() {
+  state = 'running';
   t0 = Date.now();
-  window.go.main.App.Start();
-}
-
-// Markdown CHANGELOG → лёгкое форматирование: ## версия, ### секция, - пункт.
-// Слово «VPN» в интерфейсе не используется — заменяется на «туннель».
-function renderChangelog(md) {
-  const body = $('wnBody');
-  body.innerHTML = '';
-  const lines = String(md).replace(/vpn/gi, 'туннель').split(/\r?\n/);
-  let firstVer = true;
-  for (let raw of lines) {
-    const line = raw.trim();
-    if (!line || line === '# CHANGELOG') continue;
-    if (line.startsWith('## ')) {
-      if (!firstVer) break;
-      firstVer = false;
-      continue;
-    }
-    if (line.startsWith('### ')) {
-      const s = document.createElement('div');
-      s.className = 'wn-sec';
-      s.textContent = line.slice(4).trim();
-      body.appendChild(s);
-      continue;
-    }
-    if (line.startsWith('- ')) {
-      const it = document.createElement('div');
-      it.className = 'wn-it';
-      it.innerHTML = '<i>•</i><span></span>';
-      it.querySelector('span').textContent = line.slice(2).trim();
-      body.appendChild(it);
-      continue;
-    }
-    const p = document.createElement('div');
-    p.textContent = line;
-    body.appendChild(p);
+  $('actions').hidden = true;
+  $('bar').classList.add('pb-striped');
+  setProgress(5, true);
+  setStatus('Подготовка обновления…');
+  try {
+    window.go.main.App.Start();
+  } catch (e) {
+    errorState('Не удалось запустить обновление.');
   }
 }
 
-window.go.main.App.Info().then(info => {
-  infoVer = info.new;
-  $('ttver').textContent = 'v' + info.new;
-  $('vOld').textContent = (info.old && info.old !== '?') ? info.old : 'установлена';
-  $('vNew').textContent = info.new;
-  $('brand').textContent = 'ZPUI ' + info.new + ' · zpui-life.ru';
-  renderChangelog(info.changelog || 'Список изменений недоступен.');
-});
-stage(0);
-
-window.runtime.EventsOn('pkg:step', data => {
-  if (!started) begin();
-  if (!data) return;
-  if (data.value != null && data.value >= 0) {
-    const p = Math.round(data.value * 100);
-    $('pct').textContent = p + '%';
-    $('bar').firstElementChild.style.width = p + '%';
+function onStep(data) {
+  if (!data || state !== 'running') return;
+  if (data.value != null && data.value >= 0) setProgress(data.value * 100);
+  const phase = (data.phase || '').trim();
+  if (phase) {
+    setStatus(PHASE_STATUS[phase] || data.detail || phase);
+  } else if (data.detail) {
+    setStatus(data.detail);
   }
-  if (data.phase) {
-    settlePrev();
-    addLine('now', 'Сейчас', data.phase);
-  }
-  if (data.detail) addLine('info', '', '&nbsp;&nbsp;' + data.detail);
-});
+}
 
-window.runtime.EventsOn('pkg:done', data => {
-  const elapsed = Date.now() - t0;
-  const fire = () => doneShow(data);
-  if (elapsed < 1800) { setTimeout(fire, 1800 - elapsed); return; }
-  fire();
-});
-
-function doneShow(data) {
-  started = true; finished = true;
-  show('st-progress');
-  stage(2);
-  settlePrev();
-  $('bar').classList.remove('run');
+function onDone(data) {
+  if (state !== 'running') return;
   if (data && data.ok) {
-    // Финал без «Готово»: приложение запускается само, окно обновлятора
-    // закрывается (Finish(true) = LaunchApp + Quit).
-    $('pct').textContent = '100%';
-    $('bar').firstElementChild.style.width = '100%';
-    addLine('ok', 'Выполнено', 'ZPUI ' + infoVer + ' готов к запуску');
-    $('note').textContent = 'Обновление завершено — запускаем ZPUI…';
-    $('btnGo').style.display = 'none';
-    $('btnCancel').style.display = 'none';
-    setTimeout(() => window.go.main.App.Finish(true), 1200);
+    state = 'done';
+    setProgress(100, true);
+    $('bar').classList.remove('pb-striped');
+    setStatus(DONE_TEXT);
+    const wait = Math.max(600, 1500 - (Date.now() - t0));
+    setTimeout(() => { try { window.go.main.App.Finish(true); } catch (e) { window.close(); } }, wait);
   } else {
-    const err = (data && data.err) || 'неизвестная ошибка';
-    addLine('err', 'Ошибка', err);
-    addLine('wait', 'Ожидание', 'Обновление прервано — версия не изменена');
-    $('note').textContent = 'Обновление не завершено — установленная версия не изменена.';
-    $('btnGo').textContent = 'Закрыть';
-    $('btnGo').classList.remove('go');
-    $('btnGo').removeAttribute('disabled');
-    $('btnGo').onclick = () => window.go.main.App.Close();
-    $('btnCancel').style.display = 'none';
+    errorState((data && data.err) || 'Не удалось установить обновление. Версия не изменена.');
   }
 }
 
-const wnModal = $('wnModal');
-function wnOpen() { wnModal.classList.add('on'); requestAnimationFrame(() => { $('wnBody').scrollTop = 0; }); }
-function wnHide() { wnModal.classList.remove('on'); }
-$('btnWn').onclick = wnOpen;
-$('wnClose').onclick = wnHide;
-$('wnOk').onclick = wnHide;
-wnModal.onclick = e => { if (e.target === wnModal) wnHide(); };
-document.addEventListener('keydown', e => { if (e.key === 'Escape') wnHide(); });
+let booted = false;
+function boot() {
+  if (booted) return;
+  booted = true;
+  window.runtime.EventsOn('pkg:step', onStep);
+  window.runtime.EventsOn('pkg:done', onDone);
+  requestAnimationFrame(() => setProgress(5, true));
+  setTimeout(beginRun, KICKOFF_MS);
+}
 
-$('btnGo').onclick = () => { if (!started) begin(); };
-$('btnCancel').onclick = () => window.go.main.App.Close();
-$('btnClose').onclick = () => window.go.main.App.Close();
-$('btnMin').onclick = () => window.go.main.App.Minimize();
+function waitBindings(tries) {
+  if (window.go && window.go.main && window.go.main.App && window.runtime && window.runtime.EventsOn) {
+    try {
+      window.go.main.App.Info().then(info => {
+        if (info && info.new) $('tagline').textContent = 'Обновление до версии ' + info.new;
+      }).catch(() => {});
+    } catch (e) {}
+    boot();
+    return;
+  }
+  if (tries > 60) {
+    errorState('Не удалось подключиться к обновлятору.');
+    return;
+  }
+  setTimeout(() => waitBindings(tries + 1), 50);
+}
+waitBindings(0);
+
+$('btnRetry').addEventListener('click', () => { if (state === 'error') beginRun(); });
+$('btnClose').addEventListener('click', () => {
+  try { window.go.main.App.Finish(false); } catch (e) { window.close(); }
+});
 </script>
 </body>
 </html>

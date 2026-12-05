@@ -5,11 +5,9 @@ import (
 	"sync"
 	"time"
 
-
 	"zpui/internal/database"
 	"zpui/internal/power"
 )
-
 
 // ============================================================
 // DEVICE TRACKER (background workers)

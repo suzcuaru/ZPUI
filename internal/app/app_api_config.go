@@ -185,21 +185,27 @@ func (a *App) DisableAutostart() map[string]interface{} {
 
 func (a *App) GetConfig() map[string]interface{} {
 	m := map[string]interface{}{
-		"current_strategy":        a.cfg.GetCurrentStrategy(),
-		"xbox_dns":                a.cfg.GetXboxDnsConfig(),
-		"autostart":               a.sysAutostartCached(),
-		"auto_skip_dead_domains":  a.cfg.GetAutoSkipDeadDomains(),
-		"proxy_enabled":           a.cfg.GetProxyEnabled(),
-		"language":                a.cfg.GetLanguage(),
-		"sounds":                  a.cfg.GetSounds(),
-		"zapret_skipped":          a.cfg.GetZapretSkipped(),
-		"vpn_ignore":              a.cfg.GetVpnIgnore(),
-		"close_to_tray":           a.cfg.GetCloseToTray(),
-		"notifications_enabled":   a.cfg.GetNotificationsEnabled(),
-		"resource_drop_pct":       a.cfg.GetResourceDropPct(),
-		"resource_check_interval": a.cfg.GetResourceCheckInterval(),
-		"server":                  a.cfg.GetServerConfig(),
-		"authorization_enabled":   a.cfg.GetAuthorizationEnabled(),
+		"current_strategy":                a.cfg.GetCurrentStrategy(),
+		"xbox_dns":                        a.cfg.GetXboxDnsConfig(),
+		"autostart":                       a.sysAutostartCached(),
+		"auto_skip_dead_domains":          a.cfg.GetAutoSkipDeadDomains(),
+		"proxy_enabled":                   a.cfg.GetProxyEnabled(),
+		"language":                        a.cfg.GetLanguage(),
+		"sounds":                          a.cfg.GetSounds(),
+		"zapret_skipped":                  a.cfg.GetZapretSkipped(),
+		"vpn_ignore":                      a.cfg.GetVpnIgnore(),
+		"close_to_tray":                   a.cfg.GetCloseToTray(),
+		"cache_autoclean":                 a.cfg.GetCacheAutoclean(),
+		"notifications_enabled":           a.cfg.GetNotificationsEnabled(),
+		"resource_drop_pct":               a.cfg.GetResourceDropPct(),
+		"resource_check_interval":         a.cfg.GetResourceCheckInterval(),
+		"server":                          a.cfg.GetServerConfig(),
+		"authorization_enabled":           a.cfg.GetAuthorizationEnabled(),
+		"freeze_probe":                    a.cfg.GetFreezeProbe(),
+		"dns_antipoison":                  a.cfg.GetDnsAntipoison(),
+		"dns_antipoison_suffixes_enabled": a.cfg.GetDnsAntipoisonSuffixesEnabled(),
+		"dns_antipoison_suffixes":         a.cfg.GetDnsAntipoisonSuffixes(),
+		"component_updates":               a.cfg.GetComponentUpdates(),
 	}
 	a.cfg.RView(func() {
 		m["web_port"] = a.cfg.Web.Port
@@ -290,6 +296,9 @@ func (a *App) SetConfig(opts map[string]interface{}) map[string]interface{} {
 		if v, ok := opts["close_to_tray"].(bool); ok {
 			c.CloseToTray = v
 		}
+		if v, ok := opts["cache_autoclean"].(bool); ok {
+			c.CacheAutoclean = v
+		}
 		if v, ok := opts["auto_start_zapret"].(bool); ok {
 			c.AutoStartZapret = v
 		}
@@ -315,8 +324,38 @@ func (a *App) SetConfig(opts map[string]interface{}) map[string]interface{} {
 		if v, ok := opts["first_run_done"].(bool); ok {
 			c.FirstRunDone = v
 		}
+		if v, ok := opts["freeze_probe"].(bool); ok {
+			c.FreezeProbe = &v
+		}
 	}); err != nil {
 		a.log.Error("config", "Update: "+err.Error())
+	}
+	// DNS-антиподмена: отдельные сеттеры конфига (валидация режима). Список
+	// фронт шлёт массивом или CSV-строкой.
+	if v, ok := opts["dns_antipoison"].(string); ok && v != "" {
+		if err := a.cfg.SetDnsAntipoison(v, nil); err != nil {
+			a.log.Warn("config", "dns_antipoison: "+err.Error())
+		}
+	}
+	if v, ok := opts["dns_antipoison_suffixes_enabled"].(bool); ok {
+		if err := a.cfg.SetDnsAntipoisonSuffixesEnabled(v); err != nil {
+			a.log.Warn("config", "dns_antipoison_suffixes_enabled: "+err.Error())
+		}
+	}
+	if rawList, ok := opts["dns_antipoison_suffixes"].([]interface{}); ok {
+		list := make([]string, 0, len(rawList))
+		for _, item := range rawList {
+			if s, isStr := item.(string); isStr {
+				list = append(list, s)
+			}
+		}
+		if err := a.cfg.SetDnsAntipoisonSuffixes(list); err != nil {
+			a.log.Warn("config", "dns_antipoison_suffixes: "+err.Error())
+		}
+	} else if csv, ok := opts["dns_antipoison_suffixes"].(string); ok {
+		if err := a.cfg.SetDnsAntipoisonSuffixes(strings.Split(csv, ",")); err != nil {
+			a.log.Warn("config", "dns_antipoison_suffixes: "+err.Error())
+		}
 	}
 	if syncStartMinimized {
 		// Настройка влияет только на автозапуск: Run-запись переписывается
@@ -326,6 +365,17 @@ func (a *App) SetConfig(opts map[string]interface{}) map[string]interface{} {
 	}
 	if v, ok := opts["zapret_skipped"].(bool); ok {
 		a.cfg.SetZapretSkipped(v)
+	}
+	// Режимы обновления компонентов (R12): {id: "auto"|"manual"} — через
+	// сеттер с нормализацией, не сырой картой.
+	if cu, ok := opts["component_updates"].(map[string]interface{}); ok {
+		for id, v := range cu {
+			if mode, isStr := v.(string); isStr {
+				if err := a.cfg.SetComponentUpdateMode(id, mode); err != nil {
+					a.log.Warn("config", "component_updates["+id+"]: "+err.Error())
+				}
+			}
+		}
 	}
 	if raw, ok := opts["vpn_ignore"].([]interface{}); ok {
 		names := make([]string, 0, len(raw))

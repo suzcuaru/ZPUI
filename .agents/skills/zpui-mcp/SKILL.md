@@ -40,7 +40,7 @@ ZPUI — настольное приложение для Windows, одним п
 Этот файл скилла лежит в папке установки: `<папка ZPUI>\skills\zpui-mcp\SKILL.md`.
 Программа поддерживает его актуальным сама (переписывает при обновлении).
 
-## Инструменты (15)
+## Инструменты (32)
 
 **Чтение — безопасны:**
 
@@ -51,8 +51,10 @@ ZPUI — настольное приложение для Windows, одним п
 | `get_availability` | `hours` (1–720, дефолт 24) | История доступности по группам `standard` (34 ресурса), `key` (17 ключевых), `user` (пользовательские); записи раз в 10 минут, `pct` = процент живых |
 | `get_logs` | `lines` (дефолт 50, макс 500) | Хвост журнала по таблицам: `app_logs`, `updater_logs`, `zapret_logs`, `tgproxy_logs` |
 | `get_user_list` | — | Пользовательский список обхода: `{hosts:[...], count}` (`list-general-user.txt`) |
+| `get_doh_suffixes` | — | Суффикс-лист DNS-антиподмены, merged из builtin + server + user: `{suffixes:[...], hosts:[...], count}` (ключи-дубли для плагина) |
 | `get_socks_status` | — | Статус SOCKS5-прокси: `enabled`, `running`, `port`, `static_ip` |
 | `check_resource` | `url` | Диагностика блокировки URL: `report.Blocked`, `report.BlockType` (тип блокировки), `report.InUserList`, послойно `Direct.TCP` / `Direct.TLS` / `Direct.HTTP` |
+| `theme` | — | Тема оформления приложения: `preset` (`light` / `dark` / `system` / `custom`), `resolved` — фактическая база (`light`/`dark`; для `system` — разрешённая тема Windows), при `custom` — `theme_id`/`theme_name`; `vars` — карта CSS-переменных активной темы (ключи вида `--bg-page`, `--accent`, значения — готовые CSS-значения). Крась свой UI в стиле ZPUI: задавай vars как custom properties на корне |
 
 **Действия — меняют систему пользователя (спрашивать подтверждения, если задача явным
 их не требует):**
@@ -63,8 +65,15 @@ ZPUI — настольное приложение для Windows, одним п
 | `set_strategy` | `name` — **имя файла**, например `general (ALT13).bat` | Смена стратегии с перезапуском движка. Имя брать только из `list_strategies` (с пробелами и скобками) |
 | `run_autoselect` | `mode`: `smart` (дефолт) / `full` / `game` / `startup` | Автоподбор стратегии асинхронно: сразу вернёт `{"started":true,"mode":...}`, прогресс — в UI приложения; готовность проверяй `get_status.auto_test_running` |
 | `dns_enable` | `enabled` (bool) | Включить/выключить замену DNS в системе |
+| `smart_get` | — | Конфиг конструктора SMART-стратегии (whitelist-поля: googlevideo/youtube-web приёмы, repeats, disorder-позиции, blob'ы), `hash`, `applied`+`applied_reason` (`''`/`file_stale`/`file_missing`/`service_mismatch`), `score`, `tests` (freeze/video/avail) |
+| `smart_set` | `config` (JSON-объект whitelist-полей), `apply` (bool, опц.) | Сохранить конфиг конструктора (неизвестные поля/значения — ошибка). `apply:true` — сразу применить (эквивалент `smart_apply`). Применение без него не происходит |
+| `smart_apply` | — | Регенерация файла `general (ZPUI SMART).bat` из конфига + установка стратегии штатным механизмом. Ответ — applied-проверка |
 | `proxy_enable` | `enabled` (bool) | Включить/выключить локальный SOCKS5-прокси (порт 1080) |
 | `add_user_hosts` | `hosts` (массив строк) | Добавить домены в пользовательский список обхода → `{status, added, skipped}`. Движок перечитывает список сам, рестарт не нужен. Только домены: буквы, цифры, точки, дефисы, префикс `^` |
+| `dns_suffix_add` | `domain` (домен вида `example.com`) | Добавить домен в **user-часть** суффикс-листа DNS-антиподмены → `{status, added, domain, source}`. Домен покрывает себя и все сабдомены; список применяется в живой прокси сразу, рестарт не нужен. Если домен уже покрыт builtin/server-частью — `added:false` с указанием источника (дубль не пишется). Схемы/пути/маски — ошибка |
+| `dns_suffix_remove` | `domain` (домен из user-части) | Убрать домен из **user-части** суффикс-листа антиподмены → `{status, removed, domain, count}`. Записи `builtin`/`server` удалить нельзя — будет `error` с указанием источника |
+| `add_doh_suffixes` | `suffixes` (массив строк; допустим ключ `hosts`) | Массивный алиас для плагина: добавить в **user-часть** суффикс-листа → `{status, added, skipped, suffixes, hosts, count}`. Невалидный домен — ошибка; покрытые builtin/server и дубли — `skipped`. Применение мгновенное |
+| `remove_doh_suffixes` | `suffixes` (массив строк; допустим ключ `hosts`) | Убрать из **user-части** суффикс-листа → `{status, removed, skipped, suffixes, hosts, count}`; builtin/server и отсутствующие — `skipped`, не удаляются |
 
 ## Формат ответов
 
@@ -82,6 +91,8 @@ ZPUI — настольное приложение для Windows, одним п
 - `xbox_dns.enabled/applied` — DNS-раздача на Xbox.
 - `mod.version` — версия самого ZPUI; `power_saving` — экономный режим (фоновые такты растянуты).
 - `monitor.download_fmt / upload_fmt` — текущая скорость сети.
+- `zapret.smart` — конструктор SMART: `config` (recipe/repeats/blob'ы/версия/хеш),
+  `applied`+`applied_reason`, `score`, `tests` (freeze/video/доступность).
 
 ## Типовые сценарии
 
@@ -93,6 +104,16 @@ ZPUI — настольное приложение для Windows, одним п
    → через 5–10 с `get_status` убедиться, что `status=running` и стратегия сменилась.
 4. **Подбор лучшей** — `run_autoselect` (smart), ждать завершения (автотест гаснет),
    потом `get_status.zapret.strategy` + замеры из `list_strategies`.
+5. **Перестройка SMART** — `smart_get` → правки `config` → `smart_set` (`apply:true`)
+   или `smart_set` → `smart_apply`; затем `smart_get` — убедиться `applied:true`.
+   Только zapret2-движок (winws2): на zapret1 конструктор недоступен
+   (`applied_reason=service_mismatch`, `available:false`).
+6. **DNS-антиподмена** — `get_dns_config` показывает `dns_antipoison`
+   (`off`/`nxdomain_wait`/`suffix_doh`/`warm_grace`, дефолт `nxdomain_wait`),
+   `dns_antipoison_suffixes_enabled`, `dns_antipoison_suffixes` (подменяемые
+   домены резолвятся только через DoH). Смена режима — через настройки DNS в UI;
+   user-часть суффикс-листа агент правит сам: `dns_suffix_add` / `dns_suffix_remove`
+   (builtin/server записи не трогаются, применение в прокси мгновенное).
 
 ## Ловушки
 

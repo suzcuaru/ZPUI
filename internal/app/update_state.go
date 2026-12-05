@@ -27,9 +27,65 @@ type updateFlags struct {
 	zapretCurrent   string
 	zapretLatest    string
 	zapretSource    string
+	// components — флаги каталога компонентов (R7): checked/available/busy
+	// по id; читаются GetComponentUpdateStatus без сети.
+	components map[string]*componentUpdFlag
+}
+
+// componentUpdFlag — состояние обновления одного компонента каталога.
+type componentUpdFlag struct {
+	checked   bool
+	installed string
+	latest    string
+	available bool
+	busy      bool
+	errText   string
 }
 
 var updFlags updateFlags
+
+func (a *App) setComponentFlag(id string, fn func(f *componentUpdFlag)) {
+	updFlags.mu.Lock()
+	defer updFlags.mu.Unlock()
+	if updFlags.components == nil {
+		updFlags.components = map[string]*componentUpdFlag{}
+	}
+	f, ok := updFlags.components[id]
+	if !ok {
+		f = &componentUpdFlag{}
+		updFlags.components[id] = f
+	}
+	fn(f)
+}
+
+func (a *App) componentFlag(id string) componentUpdFlag {
+	updFlags.mu.Lock()
+	defer updFlags.mu.Unlock()
+	if f, ok := updFlags.components[id]; ok {
+		return *f
+	}
+	return componentUpdFlag{}
+}
+
+// tryComponentBusy — занять компонент установкой; false — уже занята.
+func (a *App) tryComponentBusy(id string) bool {
+	updFlags.mu.Lock()
+	defer updFlags.mu.Unlock()
+	if updFlags.components == nil {
+		updFlags.components = map[string]*componentUpdFlag{}
+	}
+	f, ok := updFlags.components[id]
+	if !ok {
+		f = &componentUpdFlag{}
+		updFlags.components[id] = f
+	}
+	if f.busy {
+		return false
+	}
+	f.busy = true
+	f.errText = ""
+	return true
+}
 
 func (a *App) setZPUIUpdateAvailable(latest string) {
 	updFlags.mu.Lock()

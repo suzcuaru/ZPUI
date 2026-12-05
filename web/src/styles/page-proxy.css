@@ -205,6 +205,25 @@
 .set-section-icon { display:flex; align-items:center; gap:6px; color:var(--text-secondary); }
 .set-section-icon .section-title { font-size:13px; }
 
+/* ── Тулбар под-вкладок настроек ── */
+.set-toolbar { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+.set-check-btn { width:26px; height:26px; padding:0; }
+
+/* Логические под-группы «Общих» (Внешний вид / Поведение / Экономный режим) */
+.set-sub { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.set-sub-line { border-top:var(--border-w) solid var(--border-light); padding-top:6px; margin-top:3px; }
+/* Липкие шапки: подзаголовки левой колонки (скроллит сама секция) и шапки
+   секций правой (.set-side-col) остаются наверху при прокрутке настроек */
+.set-sub-head,
+.set-side-col .set-section-title,
+.set-side-col .zsvc-head,
+.set-side-col .zpset-head {
+  position:sticky; top:-1px; z-index:5;
+  padding-top:2px; padding-bottom:3px;
+  background:var(--bg-card);
+}
+.set-sub-title { font-size:10.5px; font-weight:600; letter-spacing:0.05em; text-transform:uppercase; color:var(--text-tertiary); }
+
 .upd-grid { display:flex; flex-direction:column; gap:6px; }
 .upd-card {
   display:flex; align-items:center; gap:10px; padding:12px 14px;
@@ -236,6 +255,7 @@
 .upd-status.error { background:var(--danger-bg); color:var(--danger); }
 /* «Не установлен» / «Сервер недоступен» в ряду «Плагин браузера»: без заливки, просто приглушённый текст */
 .upd-status.none { background:none; color:var(--text-tertiary); padding:3px 0; }
+.upd-ext-sub { font-size:10.5px; color:var(--text-tertiary); line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .upd-btn-check { gap:4px; flex-shrink:0; }
 .upd-btn-check:hover { border-color:var(--accent); color:var(--accent); }
 .upd-dl { display:flex; align-items:center; gap:8px; margin-top:6px; width:100%; }
@@ -256,14 +276,15 @@
    на первом кадре (opacity:0) и страницы выглядели пустыми. Спиннеры
    продолжают работать. */
 
-/* Источник обновлений (селектор в шапке секции «Обновления», рядом с
-   muted-подписью: триггер — просто текст со стрелкой, без пилюли-рамки). */
-.upd-source-row { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
-.upd-source-label { font-size:var(--fs-sm); color:var(--text-secondary); flex-shrink:0; }
-.upd-source-select { flex:1; min-width:0; }
+/* Шапка секции «Обновления»: слева заголовок, справа «Проверить сейчас» и
+   компактный селектор источника (тултип объясняет, откуда обновления). */
+.upd-head-title { font-size:13px; font-weight:var(--fw-heading); color:var(--text-primary); }
+.upd-head-actions { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
+.upd-source-wrap { display:inline-flex; align-items:center; }
 .upd-source-select .ui-select-btn {
-  height:auto; background:transparent; border:none; padding:2px 4px;
-  color:var(--text-secondary); font-size:var(--fs-sm); border-radius:var(--radius-sm);
+  height:26px; padding:0 8px; gap:5px;
+  background:var(--bg-inset); border:var(--border-w) solid transparent;
+  border-radius:var(--radius-sm); color:var(--text-secondary); font-size:11.5px;
 }
 .upd-source-select .ui-select-btn:hover,
-.upd-source-select .ui-select-btn.open { background:transparent; border:none; color:var(--text-primary); }
+.upd-source-select .ui-select-btn.open { background:var(--bg-inset); border-color:var(--border); color:var(--text-primary); }

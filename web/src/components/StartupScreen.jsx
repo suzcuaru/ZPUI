@@ -66,7 +66,7 @@ export default function StartupScreen({ onComplete }) {
   // auto-select перезапишет first_run_done, и уходит в onComplete.
   const firstRunRef = useRef(false);
 
-  const go = useCallback(async (id, fn) => {
+    const go = useCallback(async (id, fn) => {
     if (id) setCurrentStep(id);
     setStepDone(false);
     try {
@@ -80,6 +80,13 @@ export default function StartupScreen({ onComplete }) {
     frontlog('startup', { level: 'info', step: id || '', stepResult: 'done' });
     setStepDone(true);
     return true;
+  }, []);
+
+  // logStep пишет шаг и реальный процент в бэкенд startup.log (файл рядом с
+  // config.json/logs). Вызывается при смене этапа и при ползучем проценте —
+  // по файлу видно, на каком проценте запуск застрял.
+  const logStep = useCallback((step, pct, msg) => {
+    api('POST', '/api/startup/log', { step: step || '', pct: pct || 0, msg: msg || '' }).catch(() => null);
   }, []);
 
   const sleep = useCallback(ms => new Promise(r => setTimeout(r, ms)), []);
@@ -170,6 +177,7 @@ export default function StartupScreen({ onComplete }) {
       throw new Error(tRef.current('startup.errors.backendConnect'));
     })) return;
     setProgress(STEP_PROGRESS.connect);
+    logStep('connect', STEP_PROGRESS.connect, 'Подключение к бэкенду — первый такт прошёл');
 
     const cfg = await api('GET', '/api/config').catch(() => null);
     firstRunRef.current = !!cfg && cfg.first_run_done !== true;
@@ -188,6 +196,7 @@ export default function StartupScreen({ onComplete }) {
       }
     })) return;
     setProgress(STEP_PROGRESS.health);
+    logStep('health', STEP_PROGRESS.health, 'Проверка целостности пройдена');
 
     // 2.5 Анализ окружения: сторонний Запрет (кнопка «Удалить» / «Оставить»).
     // Вопрос про активный VPN убран — приложение стартует молча; карточка VPN
@@ -210,6 +219,7 @@ export default function StartupScreen({ onComplete }) {
       }
     })) return;
     setProgress(STEP_PROGRESS.envscan);
+    logStep('envscan', STEP_PROGRESS.envscan, 'Скан окружения завершён');
 
     // 3. Проверка службы Windows
     const zapretSkipped = cfg?.zapret_skipped === true;
@@ -243,6 +253,7 @@ export default function StartupScreen({ onComplete }) {
         })) return;
       }
       setProgress(STEP_PROGRESS['check-service']);
+      logStep('check-service', STEP_PROGRESS['check-service'], 'Проверка службы завершена');
 
       // 4. Решение по службе + локальной копии
       if (hasService === true || hasService?.result === true) {
@@ -259,6 +270,7 @@ export default function StartupScreen({ onComplete }) {
         }
       }
       setProgress(STEP_PROGRESS['decide-service']);
+      logStep('decide-service', STEP_PROGRESS['decide-service'], 'Решение по службе принято');
 
       if (!userSkipped) {
         // 5. Скачивание/установка локальной копии.
@@ -273,6 +285,7 @@ export default function StartupScreen({ onComplete }) {
           })) return;
         }
         setProgress(STEP_PROGRESS['check-local']);
+        logStep('check-local', STEP_PROGRESS['check-local'], 'Локальная копия zapret проверена');
 
         // 6. Установка службы
         const serviceInstalledNow = await api('GET', '/api/zapret/system-service');
@@ -300,6 +313,7 @@ export default function StartupScreen({ onComplete }) {
           })) return;
         }
         setProgress(STEP_PROGRESS['install-service']);
+        logStep('install-service', STEP_PROGRESS['install-service'], 'Служба zapret установлена');
 
         // 6.5 Попытка запуска движка (решение владельца 14.11): если движок
         // не поднялся — подбор и тесты стратегий бессмысленны и пропускаются,
@@ -335,18 +349,20 @@ export default function StartupScreen({ onComplete }) {
             hvci: !!(hvci && !hvci.error && hvci.enabled),
             error: startErr,
           });
-          setProgress(STEP_PROGRESS.done);
-          await sleep(300);
-          if (aliveRef.current) onComplete({ firstRun: firstRunRef.current });
-          return;
-        }
+        setProgress(STEP_PROGRESS.done);
+        logStep('done', STEP_PROGRESS.done, 'Старт завершён, UI разблокирован');
+        await sleep(300);
+        if (aliveRef.current) onComplete({ firstRun: firstRunRef.current });
+        return;
+      }
 
-        // 7. Стартовый автоподбор — ускоренная проверка 3 лучших «по мнению
-        // устройства» (бэк вернёт skipped, если данных нет вообще).
-        {
-          if (!await go('auto-select', async () => {
-            autoSelectCountRef.current = 0;
-            setAutoSelect({ current: 0, total: 0, phase: 'operator', strategy: '' });
+      // 7. Стартовый автоподбор — ускоренная проверка 3 лучших «по мнению
+      // устройства» (бэк вернёт skipped, если данных нет вообще).
+      {
+        if (!await go('auto-select', async () => {
+          autoSelectCountRef.current = 0;
+          setAutoSelect({ current: 0, total: 0, phase: 'operator', strategy: '' });
+          logStep('auto-select', STEP_PROGRESS['auto-select'], 'Стартовый автоподбор начался');
 
             // Умный подбор: топ стратегий своего оператора (с сервера, при
             // недоступности — по локальным данным устройства).

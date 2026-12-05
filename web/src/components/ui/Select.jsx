@@ -88,6 +88,9 @@ export default function Select({ items, value, onChange, ariaLabel, align = 'lef
           role="option"
           aria-selected={item.id === value}
           className={'ui-select-item' + (item.id === value ? ' on' : '')}
+          // item.tooltip (опционально) — пояснение пункта: рисуется
+          // TooltipLayer'ом как у любых [data-tooltip].
+          data-tooltip={item.tooltip}
           onClick={() => { onChange(item.id); setOpen(false); }}
         >
           <span>{item.label}</span>

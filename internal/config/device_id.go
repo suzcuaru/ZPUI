@@ -7,7 +7,6 @@ import (
 	"os"
 )
 
-
 // generateInstanceID создаёт случайный 16-символьный hex-идентификатор экземпляра.
 func generateInstanceID() string {
 	b := make([]byte, 8)

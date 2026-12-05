@@ -175,6 +175,20 @@ export function normalizeHexInput(v) {
 
 const normHex = (v, fallback) => normalizeHexInput(v) || fallback;
 
+// Случайная гармоничная палитра для четырёх статусных цветов: единый
+// базовый оттенок с разведёнными сдвигами (акцент → успех рядом по кругу,
+// предупреждение и ошибка дальше). Возвращает готовые hex для draft.colors.
+export function randomPaletteColors() {
+  const h = Math.floor(Math.random() * 360);
+  const sat = 55 + Math.floor(Math.random() * 20);
+  return {
+    accent: hslToHex(h, sat + 10, 58),
+    success: hslToHex((h + 45) % 360, Math.max(40, sat - 10), 44),
+    warning: hslToHex((h + 150) % 360, 68, 55),
+    danger: hslToHex((h + 215) % 360, 62, 54),
+  };
+}
+
 export const BG_FITS = ['cover', 'contain', 'repeat'];
 
 // Веб-безопасные стеки шрифтов темы: ключи — значения селекта в редакторе,
@@ -216,6 +230,7 @@ export function defaultTheme(base) {
       glow: false, glowColor: '', translucent: false, strength: 60,
       vignette: false, vignetteStrength: 50,
       shadowStrength: 100, modalOpacity: 100, modalBlur: 0,
+      panelScrim: 0, stickyBlur: 8, panelBlur: 8, cardBlur: 0,
     },
     // Звуки темы: перекрывают scheme/volume из конфига, пока тема активна.
     sounds: { scheme: 'soft', volume: 60 },
@@ -274,6 +289,10 @@ export function normalizeTheme(raw, bgFiles) {
       shadowStrength: clamp(Number(fx.shadowStrength ?? d.effects.shadowStrength), 0, 200),
       modalOpacity: clamp(Number(fx.modalOpacity ?? d.effects.modalOpacity), 40, 100),
       modalBlur: clamp(Number(fx.modalBlur ?? d.effects.modalBlur), 0, 24),
+      panelScrim: clamp(Number(fx.panelScrim ?? d.effects.panelScrim), 0, 100),
+      stickyBlur: clamp(Number(fx.stickyBlur ?? d.effects.stickyBlur), 0, 24),
+      panelBlur: clamp(Number(fx.panelBlur ?? d.effects.panelBlur), 0, 24),
+      cardBlur: clamp(Number(fx.cardBlur ?? d.effects.cardBlur), 0, 24),
     },
     sounds: {
       scheme: normalizeScheme(snd.scheme),
@@ -316,7 +335,13 @@ function resolveTokens(theme) {
   let surfaceAlpha = 1;
   let shellAlpha = 1;
   if (t.bgImage.url) {
+    // При картинке базу прозрачности панелей задаёт «Прозрачность панелей»,
+    // а «Прозрачные панели» + «Сила эффекта» ДОБАВЛЯЮТ прозрачность сверху —
+    // раньше эти два контрола без picture-ветки просто игнорировались.
     surfaceAlpha = t.bgImage.panelOpacity / 100;
+    if (t.effects.translucent) {
+      surfaceAlpha = Math.max(0.15, surfaceAlpha - (t.effects.strength / 100) * 0.45);
+    }
     shellAlpha = t.bgImage.shellOpacity / 100;
   } else if (t.effects.translucent) {
     surfaceAlpha = 1 - (t.effects.strength / 100) * 0.55;
@@ -339,6 +364,14 @@ function resolveTokens(theme) {
   };
 
   const shadowMult = (t.effects.shadowStrength ?? 100) / 100;
+
+  // Подложка панелей (scrim): сила затемнения/осветления фона ПОД панелью.
+  // Спасает текст поверх ярких обоев: полупрозрачный тинт панели сам по себе
+  // слаб, скрим добирает контраст. Цвет — нейтральный от базы (тёмная база —
+  // затемнение, светлая — осветление), пресеты light/dark переменную не
+  // используют (правила только под :root[data-theme="custom"]).
+  const scrimA = Math.round((t.effects.panelScrim / 100) * (dark ? 0.6 : 0.65) * 100) / 100;
+  const panelScrim = dark ? `rgba(0,0,0,${scrimA})` : `rgba(255,255,255,${scrimA})`;
 
   return {
     vars: {
@@ -383,6 +416,15 @@ function resolveTokens(theme) {
          --bg-page при картинке полупрозрачна и для скримов не годится). */
       '--custom-page-solid': normHex(c.bgPage, base.bgPage),
       '--custom-glow-color': normHex(t.effects.glowColor, '') || accent,
+      '--panel-scrim': panelScrim,
+      // Липкие шапки настроек: сила фроста (backdrop blur) задаётся темой;
+      // CSS применяет её только в custom (см. theme.css).
+      '--custom-sticky-blur': Math.round(t.effects.stickyBlur) + 'px',
+      // «Размытие за панелями» — фрост выезжающих панелей (drawer);
+      // «Размытие за карточками» — фон ПОД .section, включается значением > 0
+      // (пустая переменная = правило blur(0) не создаёт backdrop-контекст).
+      '--custom-panel-blur': Math.round(t.effects.panelBlur) + 'px',
+      ...(t.effects.cardBlur > 0 ? { '--custom-card-blur': Math.round(t.effects.cardBlur) + 'px' } : {}),
       '--custom-modal-bg': rgba(normHex(c.bgCard, base.bgCard), modalAlpha),
       ...(t.effects.modalBlur > 0 ? { '--custom-modal-blur': Math.round(t.effects.modalBlur) + 'px' } : {}),
       ...(t.bgImage.url ? { '--custom-bg-image': `url("${t.bgImage.url.replace(/"/g, '%22')}")` } : {}),

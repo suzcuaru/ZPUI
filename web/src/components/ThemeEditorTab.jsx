@@ -10,11 +10,24 @@ import { exportThemeZip, importThemeZip, downloadBlob, zipNameFor, looksLikeZip,
 import {
   defaultTheme, normalizeTheme, cloneTheme, themeEquals,
   applyCustomTheme, removeCustomTheme, resolveThemeBgUrl, normalizeHexInput, BG_FITS,
+  randomPaletteColors,
 } from '../themeCustom';
 import {
   Palette, RotateCcw, Upload, Download, Image as ImageIcon, X, Plus, Check, Paintbrush,
-  PaintBucket, Type, Minus, Sparkles, Eye, BadgeCheck,
+  PaintBucket, Type, Minus, Sparkles, BadgeCheck, Dices, Copy,
 } from 'lucide-react';
+
+// Готовые палитры: клик применяет проверенную четвёрку статусных цветов
+// (фон и эффекты не трогает). Значения — данные темы (как LIGHT/DARK_TOKENS),
+// а не стили. id = ключ i18n themeEditor.preset_<id>.
+const PALETTE_PRESETS = [
+  { id: 'ocean', colors: { accent: '#2b8fd4', success: '#1fa87a', warning: '#e0a63a', danger: '#e05252' } },
+  { id: 'forest', colors: { accent: '#2fae6e', success: '#27c281', warning: '#d4b13a', danger: '#d45757' } },
+  { id: 'sunset', colors: { accent: '#e08a3a', success: '#5aab4e', warning: '#e0c33a', danger: '#d44848' } },
+  { id: 'graphite', colors: { accent: '#8a94a6', success: '#5fae7a', warning: '#c2a13a', danger: '#c25b5b' } },
+  { id: 'amethyst', colors: { accent: '#8a6df2', success: '#3fae8a', warning: '#d4a53a', danger: '#d45785' } },
+  { id: 'rose', colors: { accent: '#d45785', success: '#4aae6e', warning: '#d49a3a', danger: '#b03a3a' } },
+];
 
 // Группы цветов внутри карточки «Палитра»: [ключ, ключ i18n].
 const COLOR_GROUPS = [
@@ -174,65 +187,9 @@ function BgRibbon({ selected, onSelect }) {
   );
 }
 
-// ThemePreview — живая панель-пример: собрана из реальных контролов стенда и
-// красится исключительно CSS-переменными текущего черновика (они применяются
-// к :root[data-theme="custom"] тем же движком, что и весь стенд) — любое
-// изменение в секциях слева видно здесь мгновенно. Кнопки/тумблер/ползунок
-// интерактивны (состояние локальное), data-sound="off" не спамит кликами.
-function ThemePreview() {
-  const { t } = useT();
-  const [on, setOn] = useState(true);
-  const [val, setVal] = useState(60);
-  const [txt, setTxt] = useState('');
-  return (
-    <div className="te-pv" role="group" aria-label={t('themeEditor.pvTitle')}>
-      <div className="te-pv-bar" aria-hidden="true">
-        <span className="te-pv-dot" style={{ background: 'var(--accent)' }} />
-        <span className="te-pv-dot" style={{ background: 'var(--success)' }} />
-        <span className="te-pv-dot" style={{ background: 'var(--danger)' }} />
-      </div>
-      <div className="te-pv-panel">
-        <div className="te-pv-heading">{t('themeEditor.pvHeading')}</div>
-        <div className="te-pv-line">{t('themeEditor.pvLine')}</div>
-        <div className="te-pv-line t2">{t('themeEditor.pvLine2')}</div>
-        <div className="te-pv-line t3">{t('themeEditor.pvLine3')}</div>
-        <div className="te-pv-row">
-          <button type="button" className="btn btn-sm" data-sound="off">{t('themeEditor.pvBtn')}</button>
-          <button type="button" className="btn btn-accent btn-sm" data-sound="off">{t('themeEditor.pvBtnAccent')}</button>
-        </div>
-        <div className="te-pv-row">
-          <Switch checked={on} hideState onChange={() => setOn((v) => !v)} />
-          <input
-            type="range" min="0" max="100" step="5"
-            className="te-slider slider-ui te-pv-range"
-            value={val}
-            aria-label={t('themeEditor.pvSlider')}
-            style={{ '--val': rangePct(val, 0, 100) + '%' }}
-            onChange={(e) => setVal(+e.target.value)}
-          />
-        </div>
-        <input
-          className="form-input te-pv-input"
-          value={txt}
-          placeholder={t('themeEditor.pvInputPh')}
-          aria-label={t('themeEditor.pvInputPh')}
-          spellCheck="false"
-          onChange={(e) => setTxt(e.target.value)}
-        />
-        <div className="te-pv-row">
-          <span className="badge badge-success">{t('themeEditor.pvOk')}</span>
-          <span className="badge badge-danger">{t('themeEditor.pvErr')}</span>
-        </div>
-      </div>
-      <div className="te-pv-swrow" aria-hidden="true">
-        <span className="te-pv-sw" style={{ background: 'var(--bg-card)' }} />
-        <span className="te-pv-sw" style={{ background: 'var(--bg-inset)' }} />
-        <span className="te-pv-sw te-pv-sw-rad" />
-        <span className="te-pv-sw-cap">{t('themeEditor.pvSurfaces')}</span>
-      </div>
-    </div>
-  );
-}
+// ThemePreview удалён (решение владельца: тема применяется сразу к стенду —
+// отдельная панель-пример избыточна); черновик по-прежнему красит стенд
+// живьём через applyCustomTheme.
 
 // ThemeEditorTab — редактор КОНКРЕТНОГО слота пользовательской темы (id+name),
 // под-вкладка Настроек. Живой предпросмотр: черновик сразу применяется к
@@ -388,6 +345,30 @@ export default function ThemeEditorTab({ active, slot, isActive, onDone, onBack,
     setName(entryRef.current.name);
   };
 
+  // «Случайная палитра»: гармоничная четвёрка статусных цветов от случайного
+  // базового оттенка (фон и эффекты не трогает — живой предпросмотр на стенде).
+  const handleRandomPalette = () => {
+    patch((d) => ({ ...d, colors: { ...d.colors, ...randomPaletteColors() } }));
+  };
+
+  // «Дублировать»: текущий черновик сохраняется НОВЫМ слотом без активации —
+  // активная тема и текущий слот редактора не меняются.
+  const handleDuplicate = async () => {
+    if (!draft) return;
+    const baseName = (name || '').trim() || t('themeGallery.unnamed');
+    const r = await api('POST', '/api/custom-themes', {
+      name: t('themeEditor.duplicateName', { name: baseName }),
+      theme: draft,
+      activate: false,
+    });
+    if (r && r.error) {
+      showToast(r.error, 'error');
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('zpui:themes-changed'));
+    showToast(t('themeEditor.duplicateOk'), 'success');
+  };
+
   // Сохранение изменённого черновика в слот с активацией. Возвращает id слота
   // или null (не изменился/ошибка). Обновляет снимок входного состояния.
   const commitChangedDraft = async () => {
@@ -538,6 +519,10 @@ export default function ThemeEditorTab({ active, slot, isActive, onDone, onBack,
               <Download size={12} strokeWidth={2} />
               {t('themeEditor.export')}
             </button>
+            <button className="btn btn-sm" onClick={handleDuplicate} disabled={!draft}>
+              <Copy size={12} strokeWidth={2} />
+              {t('themeEditor.duplicate')}
+            </button>
             {!isActive && (
               <button className="btn btn-sm te-activate" onClick={handleMakeActive} disabled={!draft}>
                 <BadgeCheck size={12} strokeWidth={2} />
@@ -555,14 +540,17 @@ export default function ThemeEditorTab({ active, slot, isActive, onDone, onBack,
         {!draft ? (
           <div className="modal-loading"><Spinner size={14} />{t('common.loading')}</div>
         ) : (
-        <div className="te-tab-grid">
-          <div className="te-tab-main">
+        <div className="te-tab-main">
 
-            {/* ── Палитра: база + контраст + все цвета одной карточкой ── */}
+            {/* ── Палитра: база + контраст + готовые/случайная + все цвета ── */}
             <div className="te-card">
               <div className="te-sec-title">
                 <Paintbrush size={12} strokeWidth={2} />
                 {t('themeEditor.palette')}
+                <button className="btn btn-sm btn-ghost te-random-btn" onClick={handleRandomPalette} disabled={!draft}>
+                  <Dices size={12} strokeWidth={2} />
+                  {t('themeEditor.randomPalette')}
+                </button>
               </div>
               <div className="te-base-row">
                 <span className="te-slider-label">{t('themeEditor.base')}</span>
@@ -579,6 +567,27 @@ export default function ThemeEditorTab({ active, slot, isActive, onDone, onBack,
                   onChange={(e) => patch((d) => ({ ...d, contrast: +e.target.value }))}
                 />
                 <span className="te-slider-val">{draft.contrast}%</span>
+              </div>
+              <div className="te-presets-row">
+                <span className="te-slider-label">{t('themeEditor.presets')}</span>
+                <div className="te-presets" role="group" aria-label={t('themeEditor.presets')}>
+                  {PALETTE_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="te-preset"
+                      data-tooltip={t('themeEditor.preset_' + p.id)}
+                      data-tooltip-pos="bottom"
+                      aria-label={t('themeEditor.preset_' + p.id)}
+                      onClick={() => patch((d) => ({ ...d, colors: { ...d.colors, ...p.colors } }))}
+                    >
+                      <span style={{ background: p.colors.accent }} />
+                      <span style={{ background: p.colors.success }} />
+                      <span style={{ background: p.colors.warning }} />
+                      <span style={{ background: p.colors.danger }} />
+                    </button>
+                  ))}
+                </div>
               </div>
               {COLOR_GROUPS.map(colorGroup)}
             </div>
@@ -599,25 +608,26 @@ export default function ThemeEditorTab({ active, slot, isActive, onDone, onBack,
                 selected={hasImage && draft.bgImage.url.startsWith('/bg/') ? draft.bgImage.url : ''}
                 onSelect={handleSelectImage}
               />
+              <div className="te-group-title">{t('themeEditor.subOverBg')}</div>
+              <SliderRow
+                label={t('themeEditor.dim')} min={0} max={90} step={1}
+                value={draft.bgImage.dim} disabled={!hasImage}
+                onChange={(v) => patchBg({ dim: v })}
+                format={(v) => v + '%'}
+              />
+              <div className="te-switch-row">
+                <span className="te-slider-label">{t('themeEditor.vignette')}</span>
+                <Switch checked={draft.effects.vignette} hideState onChange={() => patchFx({ vignette: !draft.effects.vignette })} />
+              </div>
+              <SliderRow
+                label={t('themeEditor.vignetteStrength')} min={0} max={100} step={5}
+                value={draft.effects.vignetteStrength} disabled={!hasImage || !draft.effects.vignette}
+                onChange={(v) => patchFx({ vignetteStrength: v })}
+                format={(v) => v + '%'}
+              />
+
+              <div className="te-group-title">{t('themeEditor.subFit')}</div>
               <div className="te-img-grid">
-                <SliderRow
-                  label={t('themeEditor.panelOpacity')} min={0} max={100} step={1}
-                  value={draft.bgImage.panelOpacity} disabled={!hasImage}
-                  onChange={(v) => patchBg({ panelOpacity: v })}
-                  format={(v) => v + '%'}
-                />
-                <SliderRow
-                  label={t('themeEditor.shellOpacity')} min={0} max={100} step={1}
-                  value={draft.bgImage.shellOpacity} disabled={!hasImage}
-                  onChange={(v) => patchBg({ shellOpacity: v })}
-                  format={(v) => v + '%'}
-                />
-                <SliderRow
-                  label={t('themeEditor.dim')} min={0} max={90} step={1}
-                  value={draft.bgImage.dim} disabled={!hasImage}
-                  onChange={(v) => patchBg({ dim: v })}
-                  format={(v) => v + '%'}
-                />
                 <div className={'te-fit-row' + (!hasImage ? ' disabled' : '')}>
                   <span className="te-slider-label">{t('themeEditor.fitMode')}</span>
                   <div className="te-fit-btns" role="group" aria-label={t('themeEditor.fitMode')}>
@@ -661,9 +671,15 @@ export default function ThemeEditorTab({ active, slot, isActive, onDone, onBack,
               </div>
             </div>
 
-            {/* ── Эффекты ── */}
+            {/* ── Эффекты: подгруппы «Панели» и «Модалки» ──
+                Каждый контрол на своём месте: прозрачность и подложка —
+                панелям, размытие/прозрачность — модалкам. «Прозрачные
+                панели» работает и при фоновой картинке (добирает
+                прозрачность поверх «Прозрачности панелей»). */}
             <div className="te-card">
               <div className="te-sec-title"><Sparkles size={12} strokeWidth={2} />{t('themeEditor.secEffects')}</div>
+
+              <div className="te-group-title">{t('themeEditor.subPanels')}</div>
               <div className="te-switch-row">
                 <span className="te-slider-label">{t('themeEditor.glow')}</span>
                 <Switch checked={draft.effects.glow} hideState onChange={() => patchFx({ glow: !draft.effects.glow })} />
@@ -680,9 +696,59 @@ export default function ThemeEditorTab({ active, slot, isActive, onDone, onBack,
               </div>
               <SliderRow
                 label={t('themeEditor.strength')} min={0} max={100} step={5}
-                value={draft.effects.strength} disabled={!draft.effects.glow && !draft.effects.translucent && !hasImage}
+                value={draft.effects.strength} disabled={!draft.effects.translucent && !draft.effects.glow}
                 onChange={(v) => patchFx({ strength: v })}
                 format={(v) => v + '%'}
+              />
+              <SliderRow
+                label={t('themeEditor.panelOpacity')} min={0} max={100} step={1}
+                value={draft.bgImage.panelOpacity} disabled={!hasImage}
+                onChange={(v) => patchBg({ panelOpacity: v })}
+                format={(v) => v + '%'}
+                tip={t('themeEditor.panelOpacityTip')}
+              />
+              <SliderRow
+                label={t('themeEditor.shellOpacity')} min={0} max={100} step={1}
+                value={draft.bgImage.shellOpacity} disabled={!hasImage}
+                onChange={(v) => patchBg({ shellOpacity: v })}
+                format={(v) => v + '%'}
+                tip={t('themeEditor.shellOpacityTip')}
+              />
+              <SliderRow
+                label={t('themeEditor.panelScrim')} min={0} max={100} step={5}
+                value={draft.effects.panelScrim} disabled={!hasImage}
+                onChange={(v) => patchFx({ panelScrim: v })}
+                format={(v) => v + '%'}
+                tip={t('themeEditor.panelScrimTip')}
+              />
+              <SliderRow
+                label={t('themeEditor.stickyBlur')} min={0} max={24} step={1}
+                value={draft.effects.stickyBlur}
+                onChange={(v) => patchFx({ stickyBlur: v })}
+                format={(v) => v + ' px'}
+                tip={t('themeEditor.stickyBlurTip')}
+              />
+              <SliderRow
+                label={t('themeEditor.panelBlur')} min={0} max={24} step={1}
+                value={draft.effects.panelBlur}
+                onChange={(v) => patchFx({ panelBlur: v })}
+                format={(v) => v + ' px'}
+                tip={t('themeEditor.panelBlurTip')}
+              />
+              <SliderRow
+                label={t('themeEditor.cardBlur')} min={0} max={24} step={1}
+                value={draft.effects.cardBlur}
+                onChange={(v) => patchFx({ cardBlur: v })}
+                format={(v) => v + ' px'}
+                tip={t('themeEditor.cardBlurTip')}
+              />
+
+              <div className="te-group-title">{t('themeEditor.subModals')}</div>
+              <SliderRow
+                label={t('themeEditor.modalBlur')} min={0} max={24} step={1}
+                value={draft.effects.modalBlur}
+                onChange={(v) => patchFx({ modalBlur: v })}
+                format={(v) => v + ' px'}
               />
               <SliderRow
                 label={t('themeEditor.modalOpacity')} min={40} max={100} step={5}
@@ -692,18 +758,6 @@ export default function ThemeEditorTab({ active, slot, isActive, onDone, onBack,
               />
             </div>
           </div>
-
-          <div className="te-tab-side">
-            <div className="te-card te-pv-card">
-              <div className="te-sec-title">
-                <Eye size={12} strokeWidth={2} />
-                <span className="te-pv-tip">{t('themeEditor.pvTitle')}</span>
-              </div>
-              <ThemePreview />
-            </div>
-            <div className="te-footnote">{t('themeEditor.previewNote')}</div>
-          </div>
-        </div>
         )}
       </div>
     </div>
@@ -744,10 +798,10 @@ function ColorField({ label, value, onChange, locked }) {
   );
 }
 
-function SliderRow({ label, min, max, step, value, onChange, format, disabled }) {
+function SliderRow({ label, min, max, step, value, onChange, format, disabled, tip }) {
   return (
     <div className={'te-slider-row' + (disabled ? ' disabled' : '')}>
-      <span className="te-slider-label">{label}</span>
+      <span className="te-slider-label" data-tooltip={tip} data-tooltip-pos="top">{label}</span>
       <input
         type="range"
         className="te-slider slider-ui"

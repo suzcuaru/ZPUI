@@ -11,6 +11,7 @@ import (
 	"zpui/internal/executil"
 	"zpui/internal/extension"
 	"zpui/internal/mcpserver"
+	"zpui/internal/themes"
 )
 
 // MCP: локальный сервер управления ИИ-агентами (спека
@@ -70,6 +71,12 @@ func (a *App) mcpTools() []mcpserver.Tool {
 		{Name: "set_strategy", Description: "Переключить стратегию движка по имени файла.", InputSchema: obj(map[string]interface{}{
 			"name": str("имя файла стратегии, например general (ALT13).bat"),
 		}, "name")},
+		{Name: "smart_get", Description: "Конфиг конструктора SMART-стратегии: whitelist-поля (googlevideo/youtube-web приёмы, repeats, disorder-позиции, blob'ы), hash, applied-проверка, последний балл и результаты тестов (freeze/video/доступность).", InputSchema: obj(nil)},
+		{Name: "smart_set", Description: "Сохранить конфиг конструктора SMART (применение — отдельным шагом smart_apply). config — JSON-объект: googlevideo_recipe (v3|off), youtube_web_recipe (v3|v4|vA|off), googlevideo_repeats (1-30), youtube_repeats (1-30), disorder_positions (строка), blob_quic_fake/blob_http_fake/blob_discord_fake/blob_game_fake (bool), freeze_probe (bool). Неизвестные поля — ошибка.", InputSchema: obj(map[string]interface{}{
+			"config": map[string]interface{}{"type": "object", "description": "whitelist-конфиг конструктора"},
+			"apply":  map[string]interface{}{"type": "boolean", "description": "true — сразу применить (эквивалент smart_apply)"},
+		}, "config")},
+		{Name: "smart_apply", Description: "Применить конструктор SMART: регенерация файла general (ZPUI SMART).bat из текущего конфига + установка стратегии штатным механизмом. Ответ — applied-проверка (applied/reason/detail).", InputSchema: obj(nil)},
 		{Name: "run_autoselect", Description: "Запустить автоподбор стратегии (асинхронно). Результат — события автоподбора; статус потом через get_status.", InputSchema: obj(map[string]interface{}{
 			"mode": map[string]interface{}{"type": "string", "enum": []string{"smart", "full", "game", "startup"}, "description": "smart — умный подбор (по умолчанию), full — полный прогон, game — игровой, startup — стартовый"},
 		})},
@@ -99,6 +106,19 @@ func (a *App) mcpTools() []mcpserver.Tool {
 			"fake_tls_domain": str("домен маскировки (Fake TLS)"),
 		})},
 		{Name: "get_dns_config", Description: "Настройки замены DNS: включена ли, серверы и режим.", InputSchema: obj(nil)},
+		{Name: "get_doh_suffixes", Description: "Суффикс-лист DNS-антиподмены (домены, резолвимые только через DoH): merged из builtin + server + user. Формат плагина: suffixes/hosts — один и тот же список.", InputSchema: obj(nil)},
+		{Name: "dns_suffix_add", Description: "Добавить домен в пользовательскую часть суффикс-листа DNS-антиподмены (домены из списка резолвятся только через DoH). Записи builtin/server не меняются; список перекладывается в живой прокси без рестарта.", InputSchema: obj(map[string]interface{}{
+			"domain": str("домен вида example.com — покрывает его и все сабдомены"),
+		}, "domain")},
+		{Name: "dns_suffix_remove", Description: "Убрать домен из пользовательской части суффикс-листа DNS-антиподмены. Записи builtin/server удалить нельзя (будет ошибка с указанием источника).", InputSchema: obj(map[string]interface{}{
+			"domain": str("домен из user-части суффикс-листа"),
+		}, "domain")},
+		{Name: "add_doh_suffixes", Description: "Добавить домены в user-часть суффикс-листа антиподмены (формат плагина, зеркало add_user_hosts): suffixes (или hosts) — массив. Невалидный домен — ошибка; покрытые builtin/server и дубли — skipped. Применение мгновенное.", InputSchema: obj(map[string]interface{}{
+			"suffixes": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}, "description": "домены вида example.com"},
+		}, "suffixes")},
+		{Name: "remove_doh_suffixes", Description: "Убрать домены из user-части суффикс-листа антиподмены (формат плагина): suffixes (или hosts) — массив. builtin/server и отсутствующие — skipped, не удаляются.", InputSchema: obj(map[string]interface{}{
+			"suffixes": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
+		}, "suffixes")},
 		{Name: "remove_user_hosts", Description: "Убрать хосты из пользовательского списка обхода.", InputSchema: obj(map[string]interface{}{
 			"hosts": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
 		}, "hosts")},
@@ -109,6 +129,7 @@ func (a *App) mcpTools() []mcpserver.Tool {
 		{Name: "check_resource", Description: "Проверка доступности URL с диагностикой блокировки (TCP/TLS/HTTP, тип блокировки, наличие в пользовательском списке).", InputSchema: obj(map[string]interface{}{
 			"url": str("URL, например https://youtube.com"),
 		}, "url")},
+		{Name: "theme", Description: "Тема оформления приложения: активный пресет (light/dark/system/custom) и карта CSS-переменных активной темы (vars) — крась свой UI в стиле ZPUI.", InputSchema: obj(nil)},
 	}
 }
 
@@ -133,6 +154,12 @@ func (a *App) mcpDispatch(name string, args map[string]interface{}) (interface{}
 			return nil, fmt.Errorf("аргумент name обязателен")
 		}
 		return a.SetStrategy(n), nil
+	case "smart_get":
+		return a.mcpSmartGet(), nil
+	case "smart_set":
+		return a.mcpSmartSet(args)
+	case "smart_apply":
+		return a.mcpSmartApply()
 	case "run_autoselect":
 		mode, _ := args["mode"].(string)
 		if mode == "" {
@@ -195,6 +222,8 @@ func (a *App) mcpDispatch(name string, args map[string]interface{}) (interface{}
 			return nil, fmt.Errorf("аргумент url обязателен")
 		}
 		return a.CheckResource(u), nil
+	case "theme":
+		return a.mcpTheme(), nil
 	case "tgproxy_status":
 		st := a.GetTgProxyStatus()
 		if c, ok := a.GetTgProxyConfig().(map[string]interface{}); ok {
@@ -226,6 +255,32 @@ func (a *App) mcpDispatch(name string, args map[string]interface{}) (interface{}
 		return a.SetTgProxyConfig(opts), nil
 	case "get_dns_config":
 		return a.GetDnsConfig(), nil
+	case "get_doh_suffixes":
+		return a.mcpGetDohSuffixes(), nil
+	case "add_doh_suffixes":
+		items, ok := mcpSuffixListArg(args)
+		if !ok {
+			return nil, fmt.Errorf("аргумент suffixes обязателен (непустой массив; допустим ключ hosts)")
+		}
+		return a.mcpAddDohSuffixes(items)
+	case "remove_doh_suffixes":
+		items, ok := mcpSuffixListArg(args)
+		if !ok {
+			return nil, fmt.Errorf("аргумент suffixes обязателен (непустой массив; допустим ключ hosts)")
+		}
+		return a.mcpRemoveDohSuffixes(items)
+	case "dns_suffix_add":
+		d, _ := args["domain"].(string)
+		if strings.TrimSpace(d) == "" {
+			return nil, fmt.Errorf("аргумент domain обязателен")
+		}
+		return a.addUserPoisonSuffix(d), nil
+	case "dns_suffix_remove":
+		d, _ := args["domain"].(string)
+		if strings.TrimSpace(d) == "" {
+			return nil, fmt.Errorf("аргумент domain обязателен")
+		}
+		return a.removeUserPoisonSuffix(d), nil
 	case "remove_user_hosts":
 		hosts, ok := args["hosts"].([]interface{})
 		if !ok || len(hosts) == 0 {
@@ -274,6 +329,42 @@ var mcpHostRe = regexp.MustCompile(`^[A-Za-z0-9._^-]+$`)
 func validMcpHost(s string) bool {
 	s = strings.TrimSpace(s)
 	return s != "" && len(s) <= 253 && mcpHostRe.MatchString(s)
+}
+
+// mcpTheme — payload инструмента theme: активный пресет темы оформления
+// (config.theme: light/dark/system/custom) и карта CSS-переменных активной
+// темы. custom — полный резолв активного слота themes.Store; system —
+// разрешённая тема Windows; light/dark — пресет-карта. Ключи vars — имена
+// CSS custom properties («--bg-page»), значения — готовые CSS-значения.
+func (a *App) mcpTheme() map[string]interface{} {
+	out := map[string]interface{}{"status": "ok"}
+	switch a.cfg.GetTheme() {
+	case "custom":
+		act := a.themes.Active()
+		if act == nil {
+			out["preset"] = "light"
+			out["resolved"] = "light"
+			out["warning"] = "custom slot missing, light preset substituted"
+			out["vars"] = themes.PresetVars("light")
+			return out
+		}
+		vars, base := themes.ResolveCustom(act.Theme)
+		out["preset"] = "custom"
+		out["theme_id"] = act.ID
+		out["theme_name"] = act.Name
+		out["resolved"] = base
+		out["vars"] = vars
+	case "light", "dark":
+		out["preset"] = a.cfg.GetTheme()
+		out["resolved"] = a.cfg.GetTheme()
+		out["vars"] = themes.PresetVars(a.cfg.GetTheme())
+	default:
+		sys := a.GetSystemTheme()
+		out["preset"] = "system"
+		out["resolved"] = sys
+		out["vars"] = themes.PresetVars(sys)
+	}
+	return out
 }
 
 // ---------- биндинги модалки ----------

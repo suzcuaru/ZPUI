@@ -24,9 +24,10 @@ const (
 
 func (a *App) RunStartupChecks(log *StartupLogger) map[string]interface{} {
 	log.Write("STARTUP", "=== Запуск проверок ===")
+	log.WritePct("connect", 6, "Подключение к бэкенду (первый такт)")
 
 	// 1. Проверка целостности приложения
-	log.Write("APPCHECK", "Проверка целостности приложения...")
+	log.WritePct("health", 12, "Проверка целостности приложения...")
 	a.verifyAppIntegrity(log)
 
 	// 1b. Серверный набор алгоритма подбора: дельта по версии ДО этапа
@@ -35,19 +36,24 @@ func (a *App) RunStartupChecks(log *StartupLogger) map[string]interface{} {
 	a.RefreshAutoSelectCfg()
 	log.Writef("APPCHECK", "autoselect config version: %d", autoselectLocalVersion())
 
-	// 1c. Смена поколения движка (zapret2 → zapret1): один раз разрешаем
-	// полную переустановку (PHASE3), сняв cooldown прошлой эпохи — иначе
-	// миграция машины блокируется на 6 часов.
-	if a.cfg.GetZapretGeneration() != "zapret1" {
-		_ = a.cfg.SetZapretGeneration("zapret1")
+	// 1c. Поколение движка по факту установленного бинарника (winws2.exe →
+	// zapret2-core, иначе zapret1). Смена поколения один раз разрешает полную
+	// переустановку (PHASE3): снимаем cooldown прошлой эпохи, иначе миграция
+	// машины блокируется на 6 часов.
+	gen := "zapret1"
+	if a.zapret.EngineIsNext() {
+		gen = "zapret2"
+	}
+	if a.cfg.GetZapretGeneration() != gen {
+		_ = a.cfg.SetZapretGeneration(gen)
 		if a.cfg.GetLastFullZapretRestore() > 0 {
 			_ = a.cfg.SetLastFullZapretRestore(0)
-			log.Write("STARTUP", "Смена поколения движка — блокировка полной переустановки сброшена")
+			log.Write("STARTUP", "Смена поколения движка ("+gen+") — блокировка полной переустановки сброшена")
 		}
 	}
 
 	// 2. Проверка целостности файлов zapret (с учётом активной стратегии)
-	log.Write("ZAPRETCHECK", "Проверка файлов zapret...")
+	log.WritePct("envscan", 15, "Проверка файлов zapret...")
 	// Раннее создание недостающих листов
 	if a.zapret != nil {
 		_ = a.zapret.EnsureUserLists()
@@ -105,7 +111,7 @@ func (a *App) RunStartupChecks(log *StartupLogger) map[string]interface{} {
 
 	// 4. Проверка службы
 	if !a.HasSystemZapretService() {
-		log.Write("SERVICE", "Служба zapret не найдена — пропускаем проверку")
+		log.WritePct("check-service", 18, "Служба zapret не найдена — пропускаем проверку")
 		res := map[string]interface{}{
 			"status":  "no_service",
 			"healthy": false,
@@ -119,7 +125,7 @@ func (a *App) RunStartupChecks(log *StartupLogger) map[string]interface{} {
 
 	// 5. Проверка статуса и стратегии
 	if a.zapret.GetServiceStatus().Running {
-		log.Write("SERVICE", "Служба zapret запущена")
+		log.WritePct("decide-service", 24, "Служба zapret запущена")
 		strategy := a.resolveStrategy()
 		if strategy != "" {
 			log.Writef("STRATEGY", "Стратегия: %s", strategy)
@@ -145,7 +151,7 @@ func (a *App) RunStartupChecks(log *StartupLogger) map[string]interface{} {
 	// сюда попадаем только при целых файлах и остановленной службе.
 	if !a.cfg.GetLastZapretState() && !a.zapretExpected.Load() {
 		a.zapretExpected.Store(false)
-		log.Write("SERVICE", "Движок был остановлен вручную — автозапуск не выполняем")
+		log.WritePct("check-local", 30, "Движок был остановлен вручную — автозапуск не выполняем")
 		return map[string]interface{}{
 			"status":  "stopped_by_user",
 			"healthy": true,
@@ -153,7 +159,7 @@ func (a *App) RunStartupChecks(log *StartupLogger) map[string]interface{} {
 		}
 	}
 
-	log.Write("SERVICE", "Служба zapret остановлена — запускаем восстановление")
+	log.WritePct("install", 44, "Служба zapret остановлена — запускаем восстановление")
 	return a.runStartupRecovery(log)
 }
 
@@ -347,8 +353,12 @@ func (a *App) verifyAppIntegrity(log *StartupLogger) {
 
 func (a *App) verifyZapretIntegrity(log *StartupLogger) bool {
 	zapretDir := a.cfg.GetZapretPath()
+	engine := "winws.exe"
+	if _, err := os.Stat(filepath.Join(zapretDir, "bin", "winws2.exe")); err == nil {
+		engine = "winws2.exe"
+	}
 	files := []string{
-		"bin/winws.exe",
+		"bin/" + engine,
 		"bin/WinDivert.dll",
 		"bin/WinDivert64.sys",
 		"service.bat",
@@ -372,11 +382,11 @@ func (a *App) verifyZapretIntegrity(log *StartupLogger) bool {
 	}
 
 	if allOk {
-		winwsPath := filepath.Join(zapretDir, "bin/winws.exe")
+		winwsPath := filepath.Join(zapretDir, "bin", engine)
 		if a.isValidPE(winwsPath, log) {
-			log.Write("ZAPRETCHECK", "winws.exe: валидный PE-файл")
+			log.Write("ZAPRETCHECK", engine+": валидный PE-файл")
 		} else {
-			log.Write("ZAPRETCHECK", "✗ winws.exe: НЕ является валидным PE-файлом")
+			log.Write("ZAPRETCHECK", "✗ "+engine+": НЕ является валидным PE-файлом")
 			allOk = false
 		}
 		divertPath := filepath.Join(zapretDir, "bin/WinDivert.dll")
@@ -444,6 +454,7 @@ func (a *App) resolveStrategy() string {
 // служба «запускается и сразу останавливается». Удалённые драйверы winws
 // ставит заново из своих dll при следующем старте.
 func (a *App) resetWinDivertDrivers() {
+	executil.RunWithTimeout(10*time.Second, "taskkill", "/IM", "winws2.exe", "/F")
 	executil.RunWithTimeout(10*time.Second, "taskkill", "/IM", "winws.exe", "/F")
 	for _, drv := range []string{"WinDivert", "WinDivert14", "WinDivert2.2"} {
 		executil.RunWithTimeout(10*time.Second, "sc", "stop", drv)

@@ -33,3 +33,10 @@ const (
 
 // yandexClient — HTTP-клиент с таймаутом.
 var yandexClient = &http.Client{Timeout: 20 * time.Second}
+
+// YandexListDownloadURL — прямая ссылка на файл из папки /lists публичной
+// папки (зеркало серверных списков: dns-providers/exclusions/autoselect).
+// Пустая строка — файла в папке нет.
+func YandexListDownloadURL(filename string) (string, error) {
+	return yandexDownloadURL(YandexPublicURL, "/lists", filename)
+}

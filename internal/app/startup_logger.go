@@ -34,6 +34,11 @@ func (l *StartupLogger) Write(step, msg string) {
 	l.f.Sync()
 }
 
+// WritePct пишет шаг с реальным процентом этапа — для попроцентного следа старта.
+func (l *StartupLogger) WritePct(step string, pct int, msg string) {
+	l.Write(fmt.Sprintf("%s(%d%%)", step, pct), msg)
+}
+
 func (l *StartupLogger) Writef(step, format string, args ...interface{}) {
 	l.Write(step, fmt.Sprintf(format, args...))
 }

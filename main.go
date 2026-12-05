@@ -96,6 +96,7 @@ var (
 	flHidden       = flag.Bool("hidden", false, "запуск с окном в трее (задача автозапуска)")
 	flTray         = flag.Bool("tray", false, "алиас -hidden")
 	flRunStartTask = flag.Bool("run-start-task", false, "релей автозапуска: скрыто запустить задачу ZPUI-Start и выйти")
+	flTrayPanel    = flag.Bool("tray-panel-test", false, "песочница панели трея: окно с фейковыми данными, без админа/БД/движка")
 )
 
 // runDiag — ZPUI.exe -diag: проверка окружения в консоль без GUI и без админа.
@@ -192,6 +193,15 @@ func applyDebugFlags() {
 	}
 	if *flRunStartTask {
 		runStartTask()
+	}
+	if *flTrayPanel {
+		exe, _ := os.Executable()
+		earlyLog(filepath.Dir(exe), "tray panel sandbox mode")
+		if err := tray.RunPanelSandbox(version); err != nil {
+			earlyLog(filepath.Dir(exe), "tray panel sandbox failed: "+err.Error())
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
 	if *flDevmode {
 		*flDevtools = true
@@ -379,7 +389,7 @@ func main() {
 	app.SetStartHidden(startHidden)
 
 	// Создаём tray (контроллер = app, управляет окном через Wails runtime)
-	trayApp := tray.New(cfg, logMgr, zapretMgr, xboxDnsMgr, app, version, trayIcon)
+	trayApp := tray.New(cfg, logMgr, app, version, trayIcon)
 	go func() {
 		runtime.LockOSThread()
 		defer func() {

@@ -40,6 +40,7 @@ func (a *App) getDnsConfigData() map[string]interface{} {
 			"name":    p.Name,
 			"enabled": cfg.Providers[p.ID],
 			"ipv4":    p.IPv4,
+			"ipv6":    p.IPv6,
 			"doh":     p.DoH,
 			"blocked": p.Blocked,
 			"reason":  p.Reason,
@@ -47,25 +48,38 @@ func (a *App) getDnsConfigData() map[string]interface{} {
 	}
 	custom := make([]map[string]interface{}, 0, len(cfg.Custom))
 	for _, c := range cfg.Custom {
+		typ := c.Type
+		if typ == "" {
+			typ = config.DnsServerTypePlain
+		}
 		custom = append(custom, map[string]interface{}{
 			"id":        c.ID,
 			"name":      c.Name,
+			"type":      typ,
 			"primary":   c.Primary,
 			"secondary": c.Secondary,
 			"doh":       c.DoH,
 			"enabled":   c.Enabled,
 		})
 	}
+	proxyRunning := a.dnsProxy != nil && a.dnsProxy.Running()
 	resp := okRespWithData(map[string]interface{}{
-		"enabled":          cfg.Enabled,
-		"xbox_enabled":     cfg.XboxEnabled,
-		"providers":        provs,
-		"custom":           custom,
-		"servers":          cfg.PlainIPs(),
-		"applying":         a.dnsApplying.Load(),
-		"applying_scope":   a.dnsApplyScopeNow(),
-		"locked_custom":    dnsAnyProviderOn(cfg),
-		"locked_providers": dnsAnyCustomOn(cfg),
+		"enabled":                         cfg.Enabled,
+		"xbox_enabled":                    cfg.XboxEnabled,
+		"proxy_running":                   proxyRunning,
+		"proxy_mode":                      a.xboxDns.ProxyMode(),
+		"providers":                       provs,
+		"custom":                          custom,
+		"servers":                         cfg.PlainIPs(),
+		"applying":                        a.dnsApplying.Load(),
+		"applying_scope":                  a.dnsApplyScopeNow(),
+		"locked_custom":                   dnsAnyProviderOn(cfg),
+		"locked_providers":                dnsAnyCustomOn(cfg),
+		"dns_antipoison":                 dnsProxyModeOf(a.cfg.GetDnsAntipoison()),
+		"dns_antipoison_suffixes_enabled": a.cfg.GetDnsAntipoisonSuffixesEnabled(),
+		"dns_antipoison_suffixes":       a.cfg.GetXboxDnsConfig().DnsAntipoisonSuffixes,
+		"dns_antipoison_entries":        a.dnsAntipoisonEntries(),
+		"dns_antipoison_server_version": dnsPoisonSuffixesLocalVersion(),
 	})
 	if h := a.xboxDns.CachedHealth(); h != nil {
 		resp["health"] = map[string]interface{}{
@@ -124,7 +138,6 @@ func (a *App) disableDnsOrphans(known map[string]bool) bool {
 	if !removed {
 		return false
 	}
-	a.syncDnsDoH(prev, cfg)
 	if err := a.applyDnsSources(cfg, prev); err != nil {
 		a.log.Warn("dns", "orphan providers disable: "+err.Error())
 	}
@@ -148,6 +161,38 @@ func (a *App) SetDnsConfig(opts map[string]interface{}) map[string]interface{} {
 	}
 	// xbox_enabled больше не патчится: пресет Xbox DNS выведен из базовых
 	// провайдеров и глушится при старте (см. config.Load).
+	// DNS-антиподмена: режим, тумблер суффикс-фильтра и список
+	// (массив строк или CSV-строка — фронт присылает оба вида).
+	if v, ok := opts["dns_antipoison"].(string); ok && v != "" {
+		if !config.ValidDnsAntipoisonMode(v) {
+			return errResp("invalid_dns_antipoison: " + v)
+		}
+		if err := a.cfg.SetDnsAntipoison(v, nil); err != nil {
+			return errResp(err.Error())
+		}
+	}
+	if v, ok := opts["dns_antipoison_suffixes_enabled"].(bool); ok {
+		if err := a.cfg.SetDnsAntipoisonSuffixesEnabled(v); err != nil {
+			return errResp(err.Error())
+		}
+	}
+	if rawList, ok := opts["dns_antipoison_suffixes"].([]interface{}); ok {
+		list := make([]string, 0, len(rawList))
+		for _, item := range rawList {
+			if s, isStr := item.(string); isStr && strings.TrimSpace(s) != "" {
+				list = append(list, s)
+			}
+		}
+		if err := a.cfg.SetDnsAntipoisonSuffixes(list); err != nil {
+			return errResp(err.Error())
+		}
+	} else if csv, ok := opts["dns_antipoison_suffixes"].(string); ok {
+		list := strings.Split(csv, ",")
+		if err := a.cfg.SetDnsAntipoisonSuffixes(list); err != nil {
+			return errResp(err.Error())
+		}
+	}
+
 	if raw, ok := opts["servers"].([]interface{}); ok {
 		serversPatched = true
 		servers := make([]config.DnsServer, 0, len(raw))
@@ -191,7 +236,6 @@ func (a *App) SetDnsConfig(opts map[string]interface{}) map[string]interface{} {
 		return okResp()
 	}
 
-	a.syncDnsDoH(prev, cfg)
 	if err := a.applyDnsSources(cfg, prev); err != nil {
 		if dnsUnreachableErr(err) {
 			return errResp("dns_unreachable")
@@ -332,72 +376,10 @@ func dnsUnreachableErr(err error) bool {
 	return strings.HasPrefix(err.Error(), "DNS-серверы недоступны")
 }
 
-// customDohMap — пары «IP → DoH-шаблон» включённых записей.
-func customDohMap(cfg config.XboxDnsConfig) map[string]string {
-	out := map[string]string{}
-	for _, c := range cfg.Custom {
-		if !c.Enabled || c.DoH == "" {
-			continue
-		}
-		for _, a := range []string{c.Primary, c.Secondary} {
-			if a = strings.TrimSpace(a); config.ValidDnsIP(a) {
-				out[strings.ToLower(a)] = c.DoH
-			}
-		}
-	}
-	return out
-}
-
-// providerDohMap — пары «IP → DoH-шаблон» включённых базовых провайдеров.
-func providerDohMap(cfg config.XboxDnsConfig) map[string]string {
-	out := map[string]string{}
-	for _, p := range config.Providers() {
-		if !cfg.Providers[p.ID] || p.DoH == "" {
-			continue
-		}
-		for _, a := range p.IPv4 {
-			if config.ValidDnsIP(a) {
-				out[strings.ToLower(a)] = p.DoH
-			}
-		}
-	}
-	return out
-}
-
-// dnsDohMap — все пары «IP → DoH» конфигурации: провайдеры + записи.
-func dnsDohMap(cfg config.XboxDnsConfig) map[string]string {
-	out := providerDohMap(cfg)
-	for ip, tpl := range customDohMap(cfg) {
-		out[ip] = tpl
-	}
-	return out
-}
-
-// syncDnsDoH приводит DoH-регистрации Windows (netsh dns encryption) к
-// текущему набору (провайдеры + записи): новые/изменённые — добавляются,
-// исчезнувшие — снимаются. Ошибки не критичны (система без поддержки DoH).
-func (a *App) syncDnsDoH(prev, next config.XboxDnsConfig) {
-	oldM, newM := dnsDohMap(prev), dnsDohMap(next)
-	for ip, tpl := range oldM {
-		if newM[ip] == tpl {
-			continue
-		}
-		xboxdns.DeleteDoHServer(ip)
-	}
-	for ip, tpl := range newM {
-		if oldM[ip] == tpl {
-			continue
-		}
-		if err := xboxdns.SetDoHServer(ip, tpl); err != nil {
-			a.log.Warn("dns", "netsh doh add "+ip+": "+err.Error())
-		}
-	}
-}
-
 // applyDnsSources переприменяет системный DNS по флагам источников cfg.
-// Источники есть — pre-flight и прописывание (master=true); источников нет —
-// восстановление сохранённых/DHCP (master=false). Ошибка включения
-// откатывает конфиг на prev.
+// Источники есть — включение через локальный прокси (plain-фолбэк при
+// неудаче); источников нет — восстановление сохранённых/DHCP (master=false).
+// Ошибка включения откатывает конфиг на prev.
 func (a *App) applyDnsSources(cfg, prev config.XboxDnsConfig) error {
 	if len(cfg.EnabledSourceIDs()) == 0 {
 		cfg.Enabled = false
@@ -492,7 +474,6 @@ func (a *App) ToggleDnsProvider(id string, on bool) map[string]interface{} {
 	scope := "provider:" + id
 	a.dnsApplyBegin(scope)
 	go a.dnsApplyRun(scope, func() error {
-		a.syncDnsDoH(prev, cfg)
 		if err := a.applyDnsSources(cfg, prev); err != nil {
 			if dnsUnreachableErr(err) {
 				return fmt.Errorf("dns_unreachable")
@@ -549,7 +530,6 @@ func (a *App) ToggleDnsCustom(id string, on bool) map[string]interface{} {
 	scope := "custom:" + id
 	a.dnsApplyBegin(scope)
 	go a.dnsApplyRun(scope, func() error {
-		a.syncDnsDoH(prev, cfg)
 		if err := a.applyDnsSources(cfg, prev); err != nil {
 			if dnsUnreachableErr(err) {
 				return fmt.Errorf("dns_unreachable")
@@ -563,25 +543,48 @@ func (a *App) ToggleDnsCustom(id string, on bool) map[string]interface{} {
 }
 
 // SaveDnsCustom — создание/изменение пользовательской записи.
-// id="" — новая запись (enable обычно false). Включённая запись или
-// изменение включённой переприменяют системный DNS. Системные записи
-// (sys:*) редактированию не подлежат — только тумблер.
-func (a *App) SaveDnsCustom(id, name, primary, secondary, doh string, enable bool) map[string]interface{} {
+// id="" — новая запись (enable обычно false). typ — тип соединения
+// ("plain" | "dot" | "doh"; "" = plain): у plain адреса — IP, у dot —
+// host[:port], у doh Primary — шаблон URL (Secondary не используется).
+// Включённая запись или изменение включённой переприменяют системный DNS.
+// Системные записи (sys:*) редактированию не подлежат — только тумблер.
+func (a *App) SaveDnsCustom(id, name, typ, primary, secondary, doh string, enable bool) map[string]interface{} {
 	if strings.HasPrefix(id, "sys:") {
 		return errResp("system_entry")
 	}
 	name = strings.TrimSpace(name)
+	typ = strings.TrimSpace(typ)
 	primary = strings.TrimSpace(primary)
 	secondary = strings.TrimSpace(secondary)
 	doh = strings.TrimSpace(doh)
 	if name == "" {
 		return errResp("empty_name")
 	}
-	if !config.ValidDnsIP(primary) {
-		return errResp("invalid_primary")
+	if typ == "" {
+		typ = config.DnsServerTypePlain
 	}
-	if secondary != "" && !config.ValidDnsIP(secondary) {
-		return errResp("invalid_secondary")
+	if !config.ValidServerType(typ) {
+		return errResp("invalid_type: " + typ)
+	}
+	switch typ {
+	case config.DnsServerTypeDot:
+		if !config.ValidServerAddr(config.DnsServerTypeDot, primary) {
+			return errResp("invalid_primary")
+		}
+		if secondary != "" && !config.ValidServerAddr(config.DnsServerTypeDot, secondary) {
+			return errResp("invalid_secondary")
+		}
+	case config.DnsServerTypeDoh:
+		if !config.ValidServerAddr(config.DnsServerTypeDoh, primary) {
+			return errResp("invalid_primary")
+		}
+	default:
+		if !config.ValidDnsIP(primary) {
+			return errResp("invalid_primary")
+		}
+		if secondary != "" && !config.ValidDnsIP(secondary) {
+			return errResp("invalid_secondary")
+		}
 	}
 	if doh != "" && !config.ValidDohTemplate(doh) {
 		return errResp("invalid_doh")
@@ -594,6 +597,7 @@ func (a *App) SaveDnsCustom(id, name, primary, secondary, doh string, enable boo
 		entry := config.CustomDns{
 			ID:        config.NewCustomDnsID(),
 			Name:      name,
+			Type:      typ,
 			Primary:   primary,
 			Secondary: secondary,
 			DoH:       doh,
@@ -606,6 +610,7 @@ func (a *App) SaveDnsCustom(id, name, primary, secondary, doh string, enable boo
 			if cfg.Custom[i].ID == id {
 				wasEnabled = cfg.Custom[i].Enabled
 				cfg.Custom[i].Name = name
+				cfg.Custom[i].Type = typ
 				cfg.Custom[i].Primary = primary
 				cfg.Custom[i].Secondary = secondary
 				cfg.Custom[i].DoH = doh
@@ -638,7 +643,6 @@ func (a *App) SaveDnsCustom(id, name, primary, secondary, doh string, enable boo
 			a.log.Info("dns", "custom entry saved enabled — DNS providers disabled (sources are exclusive)")
 		}
 	}
-	a.syncDnsDoH(prev, cfg)
 	if err := a.applyDnsSources(cfg, prev); err != nil {
 		if dnsUnreachableErr(err) {
 			return errResp("dns_unreachable")
@@ -687,7 +691,6 @@ func (a *App) DeleteDnsCustom(id string) map[string]interface{} {
 			a.log.Warn("dns", "providers snapshot reset: "+err.Error())
 		}
 	}
-	a.syncDnsDoH(prev, cfg)
 	if err := a.applyDnsSources(cfg, prev); err != nil {
 		if dnsUnreachableErr(err) {
 			return errResp("dns_unreachable")
@@ -704,11 +707,13 @@ func (a *App) DeleteDnsCustom(id string) map[string]interface{} {
 
 // dnsKnownOursIPs — все адреса, которые продукт вообще может прописать в
 // систему: базовые провайдеры (включая выключенные), пресет сервиса,
-// легаси-адреса и пользовательские записи. Сверка снимков и чистка остатков.
+// легаси-адреса (обе семьи) и пользовательские записи. Сверка снимков и
+// чистка остатков.
 func (a *App) dnsKnownOursIPs() []string {
 	out := make([]string, 0, 24)
 	out = append(out, config.DnsServiceIPv4Primary, config.DnsServiceIPv4Secondary)
 	out = append(out, config.LegacyDnsServiceIPv4...)
+	out = append(out, config.DnsServiceIPv6Primary, config.DnsServiceIPv6Secondary)
 	for _, p := range config.Providers() {
 		out = append(out, p.IPv4...)
 	}
@@ -724,26 +729,36 @@ func (a *App) dnsKnownOursIPs() []string {
 	return out
 }
 
-// dnsReconfigure — список адресов для менеджера: IPv4 включённых источников
-// (провайдеры, пресет, записи). IPv6 не применяется: при применении менеджер
-// снимает статический v6-DNS с адаптера. Заодно обновляет вселенную «наших»
-// адресов — она нужна снимку и чистке остатков даже при пустом наборе.
+// dnsReconfigure — синхронизация менеджера и прокси с конфигом: plain-адреса
+// (fallback для Shutdown/службы), вселенная «наших» адресов (снимок и чистка
+// остатков) и апстримы локального резолвера.
 func (a *App) dnsReconfigure() config.XboxDnsConfig {
 	cfg := a.cfg.GetXboxDnsConfig()
 	a.xboxDns.Configure(cfg.PlainIPs())
+	a.xboxDns.SetProxyMode(true)
 	a.xboxDns.SetKnownOurs(a.dnsKnownOursIPs())
+	if a.dnsProxy != nil {
+		a.dnsProxy.SetSingleMode(cfg.SingleUpstream)
+		a.dnsProxy.SetUpstreams(a.dnsUpstreams(cfg))
+		a.dnsProxy.SetAntipoison(a.cfg.GetDnsAntipoison(), a.cfg.GetDnsAntipoisonSuffixesEnabled(), a.cfg.GetDnsAntipoisonSuffixes())
+	}
 	return cfg
 }
 
-// applyDnsEnabled переключает системный DNS: включение — pre-flight живости
-// серверов и прописывание на первичный адаптер (со снимком предыдущих
-// адресов), выключение — восстановление сохранённых/DHCP.
+// applyDnsEnabled переключает системный DNS. Включение — локальный прокси
+// (loopback в системе, шифрование и выбор апстрима внутри); прокси не
+// поднялся — plain-фолбэк с pre-flight живости серверов. Выключение —
+// восстановление сохранённых/DHCP, затем остановка прокси.
 func (a *App) applyDnsEnabled(enabled bool) error {
 	a.dnsReconfigure()
 
 	if enabled {
-		if err := a.xboxDns.Enable(); err != nil {
-			return err
+		if err := a.dnsEnableProxy(); err != nil {
+			a.log.Warn("dns", "proxy unavailable, plain fallback: "+err.Error())
+			a.xboxDns.SetProxyMode(false)
+			if err := a.xboxDns.EnablePlain(); err != nil {
+				return err
+			}
 		}
 		a.persistDnsPrevious()
 		a.invalidateSysCaches()
@@ -751,9 +766,11 @@ func (a *App) applyDnsEnabled(enabled bool) error {
 		return nil
 	}
 
+	a.xboxDns.SetProxyMode(true)
 	if err := a.xboxDns.Disable(); err != nil {
 		a.log.Warn("dns", "restore: "+err.Error())
 	}
+	a.dnsProxyStop()
 	a.persistDnsPrevious()
 	a.invalidateSysCaches()
 	a.log.Info("dns", "system DNS restored")
@@ -768,9 +785,10 @@ func (a *App) persistDnsPrevious() {
 }
 
 // dnsSyncApplied — сверка набора на первичном адаптере, пока наш DNS включён:
-// недостающие настроенные адреса добавляются, лишние наши (выключенные
-// источники, легаси-адреса сервиса) убираются. Если нашего DNS на адаптере
-// нет вовсе — не вмешиваемся (включением управляет тумблер).
+// proxy-режим — в системе должен стоять loopback; plain-фолбэк — plain-адреса.
+// Недостающие добавляются, лишние наши (выключенные источники, легаси-адреса
+// сервиса) убираются. Если нашего DNS на адаптере нет вовсе — не вмешиваемся
+// (включением управляет тумблер).
 func (a *App) dnsSyncApplied() {
 	cfg := a.cfg.GetXboxDnsConfig()
 	if !cfg.Enabled {
@@ -780,7 +798,11 @@ func (a *App) dnsSyncApplied() {
 	if primary == "" {
 		return
 	}
+	proxyMode := a.xboxDns.ProxyMode() && a.dnsProxy != nil && a.dnsProxy.Running()
 	want := cfg.PlainIPs()
+	if proxyMode {
+		want = []string{xboxdns.LoopbackV4, xboxdns.LoopbackV6}
+	}
 	if len(want) == 0 {
 		return
 	}
@@ -791,6 +813,12 @@ func (a *App) dnsSyncApplied() {
 	knownOurs := make(map[string]bool, len(want)+16)
 	for ip := range wantSet {
 		knownOurs[strings.ToLower(ip)] = true
+	}
+	if proxyMode {
+		// plain-адреса источников при активном прокси — «лишние наши» на адаптере
+		for _, ip := range cfg.PlainIPs() {
+			knownOurs[strings.ToLower(ip)] = true
+		}
 	}
 	for _, p := range config.Providers() {
 		for _, ip := range p.IPv4 {
@@ -845,20 +873,21 @@ func (a *App) dnsSyncApplied() {
 	}
 }
 
-// dnsStartupRepair — починка при старте: (1) если на первичном адаптере
-// стоит 127.0.0.1/::1 — артефакт удалённого encrypted-режима, нашего
-// локального резолвера больше не существует: вернуть сохранённое/DHCP;
-// (2) на виртуальных адаптерах (Tailscale, vEthernet/WSL, …) наш пресет
-// от старых версий сбрасывается в DHCP — он ломал MagicDNS и WSL;
-// (3) если применение выключено, но на первичном адаптере остались наши
-// адреса (сбой восстановления, мусор в снимке старых версий) — снять их.
+// dnsStartupRepair — починка при старте: (1) если на первичном адаптере стоит
+// loopback, а функция выключена — артефакт сбоя прошлой сессии (прокси мёртв):
+// вернуть сохранённое/DHCP; loopback при включённом тумблере — НАШ рабочий
+// режим (proxy), не трогается; (2) на виртуальных адаптерах (Tailscale,
+// vEthernet/WSL, …) наш пресет от старых версий сбрасывается в DHCP — он
+// ломал MagicDNS и WSL; (3) если применение выключено, но на первичном
+// адаптере остались наши адреса (сбой восстановления, мусор в снимке старых
+// версий) — снять их.
 func (a *App) dnsStartupRepair() {
 	a.dnsReconfigure()
 	a.xboxDns.SetPrevious(a.cfg.GetXboxDnsPrevious())
 
 	primary := xboxdns.PrimaryAdapterName()
-	if primary != "" && xboxdns.HasLoopbackDNS(primary) {
-		a.log.Warn("dns", "loopback DNS on primary adapter (leftover of removed encrypted mode), restoring")
+	if primary != "" && xboxdns.HasLoopbackDNS(primary) && !a.cfg.GetXboxDnsConfig().Enabled {
+		a.log.Warn("dns", "loopback DNS on primary adapter while disabled (stale session leftover), restoring")
 		_ = a.cfg.SetXboxDnsEnabled(false)
 		if err := a.xboxDns.Disable(); err != nil {
 			a.log.Warn("dns", "loopback restore: "+err.Error())
@@ -912,9 +941,9 @@ func (a *App) dnsReapplyOnOnline() {
 	a.log.Info("dns", "system DNS re-applied after network restore")
 }
 
-// dnsVerifyApplied — проверка живости прописанного DNS: отвечает и есть
-// включённые источники — флаг enabled подтверждается (без источников флаг
-// не трогаем — не включаем мастер, погашенный сторожем); не отвечает —
+// dnsVerifyApplied — проверка живости прописанного DNS. Proxy-режим: прокси
+// обязан жить и отвечать — молчит: перезапуск, затем plain-фолбэк
+// (RepairPlain), дальше общая проверка. Plain-режим: серверы не отвечают —
 // принудительное отключение (восстановление сохранённых/DHCP) и сброс всех
 // тумблеров источников. Нашего DNS в системе нет — выходим молча: включённый
 // тумблер переприменят стартовые ретраи и netwatch при появлении сети,
@@ -926,6 +955,19 @@ func (a *App) dnsVerifyApplied() {
 	cfg := a.cfg.GetXboxDnsConfig()
 	if len(cfg.EnabledSourceIDs()) > 0 {
 		_ = a.cfg.SetXboxDnsEnabled(true)
+	}
+	if a.xboxDns.ProxyMode() {
+		if err := a.dnsEnableProxy(); err == nil {
+			a.log.Info("dns", "system DNS detected and verified (proxy)")
+			return
+		} else {
+			a.log.Warn("dns", "proxy not answering, plain fallback: "+err.Error())
+		}
+		if err := a.xboxDns.RepairPlain(); err == nil {
+			a.invalidateSysCaches()
+			return // перепроверка plain-серверов — следующим циклом сторожа
+		}
+		a.log.Warn("dns", "plain fallback failed too — watchdog will disable")
 	}
 	if err := a.xboxDns.VerifyServers(); err != nil {
 		a.log.Warn("dns", "system DNS servers do not respond, disabling: "+err.Error())
@@ -942,6 +984,7 @@ func (a *App) dnsVerifyApplied() {
 		if err := a.xboxDns.Disable(); err != nil {
 			a.log.Warn("dns", "watchdog restore: "+err.Error())
 		}
+		a.dnsProxyStop()
 		a.persistDnsPrevious()
 		a.log.Info("dns", "DNS force-disabled (servers unreachable), sources parked to last_active")
 		return
@@ -1057,7 +1100,7 @@ func (a *App) dnsSourcesAutoOff(h *xboxdns.Health) {
 		switch k.kind {
 		case "xbox":
 			cfg.XboxEnabled = false
-			names = append(names, "Xbox DNS")
+			names = append(names, "xbox-dns.ru")
 		case "provider":
 			delete(cfg.Providers, k.id)
 			if p := config.ProviderByID(k.id); p != nil && p.Name != "" {
@@ -1082,7 +1125,6 @@ func (a *App) dnsSourcesAutoOff(h *xboxdns.Health) {
 	// и видит признак applying.
 	a.dnsApplyBegin("auto_off")
 	a.dnsApplyRun("auto_off", func() error {
-		a.syncDnsDoH(prev, cfg)
 		if err := a.applyDnsSources(cfg, prev); err != nil {
 			return err
 		}
@@ -1097,8 +1139,10 @@ func (a *App) dnsSourcesAutoOff(h *xboxdns.Health) {
 }
 
 // enableXboxDNSForAutoselect — хук автоподбора (verifyYouTubeAfterBest):
-// включает пресет Xbox при обнаруженной DNS-подмене YouTube и сбрасывает
-// DNS-кеш, чтобы повторная проверка не увидела старые адреса.
+// включает DNS-функцию при обнаруженной DNS-подмене YouTube и сбрасывает
+// DNS-кеш, чтобы повторная проверка не увидела старые адреса. Если источников
+// нет вовсе — включается первый живой базовый провайдер (пользовательский
+// выбор не трогается: включённые источники остаются как были).
 func (a *App) enableXboxDNSForAutoselect() {
 	cfg := a.cfg.GetXboxDnsConfig()
 	if cfg.Enabled {
@@ -1106,7 +1150,23 @@ func (a *App) enableXboxDNSForAutoselect() {
 	}
 	a.log.Info("autoselect", "enabling DNS (youtube DNS poisoning)")
 	prev := cfg
-	cfg.XboxEnabled = true
+	if len(cfg.EnabledSourceIDs()) == 0 {
+		for _, p := range config.Providers() {
+			if p.Blocked || len(p.IPv4) == 0 {
+				continue
+			}
+			if cfg.Providers == nil {
+				cfg.Providers = map[string]bool{}
+			}
+			cfg.Providers[p.ID] = true
+			a.log.Info("autoselect", "no sources enabled — default provider enabled: "+p.ID)
+			break
+		}
+	}
+	if len(cfg.EnabledSourceIDs()) == 0 {
+		a.log.Warn("dns", "autoselect enable skipped: no live providers")
+		return
+	}
 	if err := a.applyDnsSources(cfg, prev); err != nil {
 		a.log.Warn("dns", "autoselect enable: "+err.Error())
 		return

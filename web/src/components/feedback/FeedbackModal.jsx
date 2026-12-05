@@ -91,12 +91,15 @@ function TopicSelect({ value, items, onChange, ariaLabel }) {
 }
 
 // FeedbackModal — «Сообщить о проблеме»: обязательная тема (без дефолта),
-// свободный текст; имя пользователя, устройство и дата подставляются сами
-// (логин/устройство сервер проставляет при получении — здесь только показ).
+// свободный текст; для темы «плагин» — обязательная категория (тег:
+// отключился / не установился / перезапуск не помог — CRM фильтрует по ней).
+// Имя пользователя, устройство и дата подставляются сами (логин/устройство
+// сервер проставляет при получении — здесь только показ).
 export default function FeedbackModal({ open, onClose, userName, initialTopic = '', initialText = '' }) {
   const showToast = useToast();
   const { t } = useT();
   const [topic, setTopic] = useState('');
+  const [tag, setTag] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [host, setHost] = useState('');
@@ -105,6 +108,7 @@ export default function FeedbackModal({ open, onClose, userName, initialTopic = 
   useEffect(() => {
     if (!open) return;
     setTopic(initialTopic || '');
+    setTag('');
     setMessage(initialText || '');
     setAccName('');
     api('GET', '/api/status').then((s) => {
@@ -119,14 +123,18 @@ export default function FeedbackModal({ open, onClose, userName, initialTopic = 
   const displayName = accName || userName || '';
 
   const topics = useMemo(() => ([
-    'engine', 'proxy', 'telegram', 'dns', 'account', 'updates', 'ui', 'other',
+    'plugin', 'engine', 'proxy', 'telegram', 'dns', 'account', 'updates', 'ui', 'other',
   ].map((id) => ({ id, label: t(`feedback.topic.${id}`) }))), [t]);
+
+  const tagItems = useMemo(() => ([
+    'disabled', 'not_installed', 'restart_failed',
+  ].map((id) => ({ id, label: t(`feedback.tag.${id}`) }))), [t]);
 
   const now = useMemo(() => new Date().toLocaleString(), []);
 
   const send = async () => {
     setBusy(true);
-    const r = await api('POST', '/api/feedback/send', { topic, message });
+    const r = await api('POST', '/api/feedback/send', { topic, message, tag: topic === 'plugin' ? tag : '' });
     setBusy(false);
     if (!r || r.error) {
       showToast(t('feedback.sendFail'), 'error');
@@ -146,7 +154,7 @@ export default function FeedbackModal({ open, onClose, userName, initialTopic = 
       footer={(
         <>
           <button className="btn btn-ghost" onClick={onClose}>{t('common.cancel')}</button>
-          <button className="btn btn-accent" onClick={send} disabled={busy || !topic || !message.trim()}>
+          <button className="btn btn-accent" onClick={send} disabled={busy || !topic || !message.trim() || (topic === 'plugin' && !tag)}>
             {busy ? <Spinner size={13} /> : <Send size={13} strokeWidth={2} />}
             {t('feedback.sendBtn')}
           </button>
@@ -168,6 +176,17 @@ export default function FeedbackModal({ open, onClose, userName, initialTopic = 
           ariaLabel={t('feedback.topicPlaceholder')}
         />
       </label>
+      {topic === 'plugin' && (
+        <label className="dns-form-field">
+          <span className="dns-form-label">{t('feedback.tagLabel')} *</span>
+          <TopicSelect
+            value={tag}
+            items={tagItems}
+            onChange={setTag}
+            ariaLabel={t('feedback.tagPlaceholder')}
+          />
+        </label>
+      )}
       <label className="dns-form-field">
         <span className="dns-form-label">{t('feedback.messageLabel')}</span>
         <textarea className="form-input fb-msg" rows={4} maxLength={4000} value={message}

@@ -23,13 +23,14 @@ func (a *App) TgProxyStop() map[string]interface{} {
 func (a *App) GetTgProxyStatus() map[string]interface{} {
 	dd, ee := a.tgproxy.GetLinks()
 	return okRespWithData(map[string]interface{}{
-		"running":   a.tgproxy.IsRunning(),
-		"status":    a.tgproxy.GetStatus(),
-		"installed": a.tgproxy.ComponentInstalled(),
-		"version":   a.tgproxy.Version(),
-		"stats":     a.tgproxy.GetStats(),
-		"link":      dd,
-		"link_ee":   ee,
+		"running":          a.tgproxy.IsRunning(),
+		"status":           a.tgproxy.GetStatus(),
+		"fallback_running": a.tgproxy.FallbackRunning(),
+		"installed":        a.tgproxy.ComponentInstalled(),
+		"version":          a.tgproxy.Version(),
+		"stats":            a.tgproxy.GetStats(),
+		"link":             dd,
+		"link_ee":          ee,
 	})
 }
 
@@ -48,6 +49,10 @@ func (a *App) SetTgProxyConfig(opts map[string]interface{}) map[string]interface
 	}
 	if port, ok := opts["port"].(float64); ok {
 		pc.Port = int(port)
+	}
+	if v, ok := opts["fallback_port"].(float64); ok {
+		fp := int(v)
+		pc.FallbackPort = &fp
 	}
 	if bh, ok := opts["bind_host"].(string); ok {
 		pc.BindHost = bh

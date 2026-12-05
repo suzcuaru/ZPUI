@@ -81,8 +81,6 @@
 .set-side-col > .section { flex:none; overflow:visible; }
 /* Последняя секция (ZAPRET) растягивается — низ обеих колонок на одном уровне */
 .set-side-col > .section:last-child { flex:1; }
-.set-notif-sub { display:flex; flex-direction:column; gap:2px; padding-top:6px; margin-top:4px; border-top:var(--border-w) solid var(--border-light); }
-.set-row-bottom { margin-top:auto; border-top:var(--border-w) solid var(--border-light); padding-top:8px !important; }
 /* ── Setup Wizard (new) ────────────────── */
 .zw-overlay {
   position:fixed; inset:0; z-index:50;

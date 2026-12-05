@@ -1,15 +1,19 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import SettingsPage from './SettingsPage';
 import { I18nProvider } from '../i18n';
 import { ToastProvider } from '../context/ToastContext';
 import { ConfirmProvider } from '../components/ui/ConfirmDialog';
 import { apiCacheInvalidate } from '../api';
 import { resetUpdateFlowForTests } from '../hooks/useUpdateFlow';
+import ru from '../locales/ru.json';
 
 // Ряд «Плагин браузера» в панели обновлений настроек: версия пакета,
 // «актуально»/«Обновить»/«Установить» (POST /api/extension/update),
 // приглушённая подсказка при недоступном сервере.
+
+// Вкладка «Данные и диагностика» — tester-only: гейт по is_tester из
+// /api/account/me; нет поля/не тестировщик — вкладки нет вовсе.
 
 const INFO = (over = {}) => ({
   status: 'ok',
@@ -25,7 +29,7 @@ const INFO = (over = {}) => ({
   ...over,
 });
 
-function makeApp(info) {
+function makeApp(info, accountMe) {
   return {
     GetConfig: vi.fn().mockResolvedValue({ theme: 'dark', language: 'ru' }),
     CheckVersionsPanel: vi.fn().mockResolvedValue(null),
@@ -38,6 +42,8 @@ function makeApp(info) {
     GetCustomThemes: vi.fn().mockResolvedValue(null),
     GetExtensionInfo: vi.fn().mockResolvedValue(info),
     UpdateExtension: vi.fn().mockResolvedValue({ status: 'ok', via: 'setup', version: '1.3.0', browsers: [] }),
+    // is_tester приходит из AccountMe; нет поля/ответа — вкладка скрыта (graceful)
+    AccountMe: vi.fn().mockResolvedValue(accountMe === undefined ? { login: 'u' } : accountMe),
   };
 }
 
@@ -91,7 +97,7 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     await waitFor(() => expect(app.GetExtensionInfo.mock.calls.length).toBeGreaterThan(callsBefore));
   });
 
-  it('пакет актуален: пилюля «Актуально», кнопки в ряду нет', async () => {
+  it('пакет актуален: пилюля «Актуально», кнопки обновления нет (только «Настроить»)', async () => {
     const app = makeApp(INFO());
     window.go = { app: { App: app } };
     renderPage();
@@ -102,7 +108,14 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
       return c;
     });
     expect(card.textContent).toContain('Актуально');
-    expect(card.querySelector('button')).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Обновить' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Установить' })).toBeNull();
+    // «Настроить» открывает модалку плагина: событие ловит App
+    const opened = vi.fn();
+    window.addEventListener('zpui:open-extension', opened);
+    fireEvent.click(within(card).getByRole('button', { name: 'Настроить' }));
+    expect(opened).toHaveBeenCalledTimes(1);
+    window.removeEventListener('zpui:open-extension', opened);
   });
 
   it('пакета нет, на сервере есть выпуск: кнопка «Установить» вызывает UpdateExtension', async () => {
@@ -129,6 +142,25 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
       return c;
     });
     expect(card.textContent).toContain('Сервер недоступен');
-    expect(card.querySelector('button')).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Обновить' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Установить' })).toBeNull();
+  });
+
+  it('is_tester=true: вкладка «Данные и диагностика» видна', async () => {
+    const app = makeApp(INFO(), { is_tester: true, login: 'u' });
+    window.go = { app: { App: app } };
+    renderPage();
+    const tab = await waitFor(() => screen.getByRole('tab', { name: 'Данные и диагностика' }));
+    expect(tab).toBeTruthy();
+    fireEvent.click(tab);
+    await waitFor(() => expect(screen.getByText('История запросов')).toBeTruthy());
+  });
+
+  it('is_tester=false/нет поля: вкладки «Данные и диагностика» нет вовсе', async () => {
+    const app = makeApp(INFO(), { login: 'u' });
+    window.go = { app: { App: app } };
+    renderPage();
+    await waitFor(() => expect(app.AccountMe).toHaveBeenCalled());
+    expect(screen.queryByRole('tab', { name: 'Данные и диагностика' })).toBeNull();
   });
 });

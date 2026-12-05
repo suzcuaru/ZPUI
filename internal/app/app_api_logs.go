@@ -199,6 +199,16 @@ func (a *App) LogErrorCode(code, category, msg string) map[string]interface{} {
 	return okResp()
 }
 
+// LogStartup пишет шаг старта с реальным процентом в startup.log (файл рядом
+// с config.json/logs). Фронт шлёт step+pct при смене этапа и при ползучем
+// проценте — по файлу видно, на каком проценте запуск застрял.
+func (a *App) LogStartup(step string, pct int, msg string) map[string]interface{} {
+	if a.startupLog != nil {
+		a.startupLog.WritePct(step, pct, msg)
+	}
+	return okResp()
+}
+
 // LogUiError — ошибка, которую пользователь уже увидел тостом: пишем ERROR в
 // журнал (logdb → журнал «Приложение» и секция «Logs & Errors» отчёта) и
 // ставим в очередь телеметрии на сервер. Хук onError не зовётся — повторное

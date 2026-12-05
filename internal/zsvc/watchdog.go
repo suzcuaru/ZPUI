@@ -15,9 +15,12 @@ import (
 )
 
 const (
-	appImageName  = "ZPUI.exe"
-	engineImgName = "winws.exe"
-	engineSvcName = "zapret"
+	appImageName = "ZPUI.exe"
+
+	legacyEngineImg = "winws.exe"
+	legacyEngineSvc = "zapret"
+	nextEngineImg   = "winws2.exe"
+	nextEngineSvc   = "winws2"
 
 	tickInterval    = 15 * time.Second
 	restartWaitKill = 10 * time.Second
@@ -193,19 +196,30 @@ func (w *Watchdog) EngineSnapshot() (installed, autostart, running bool, revives
 	return w.engineInstalled, w.engineAutostart, w.engineRunning, w.engineRevives, w.engineLastTry
 }
 
-// zapretSvcStart читает Start службы «zapret» из HKLM; ok=false — служба
-// не установлена (движка нет вовсе).
-func zapretSvcStart() (start uint32, ok bool) {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+engineSvcName, registry.QUERY_VALUE)
-	if err != nil {
-		return 0, false
+// engineServiceStart читает Start установленной службы движка (winws2
+// выигрывает у zapret); ok=false — движка нет вовсе.
+func engineServiceStart() (start uint32, svc string, ok bool) {
+	for _, name := range []string{nextEngineSvc, legacyEngineSvc} {
+		k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+name, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		v, _, err := k.GetIntegerValue("Start")
+		k.Close()
+		if err != nil {
+			continue
+		}
+		return uint32(v), name, true
 	}
-	defer k.Close()
-	v, _, err := k.GetIntegerValue("Start")
-	if err != nil {
-		return 0, false
+	return 0, legacyEngineSvc, false
+}
+
+// engineImageForSvc — имя процесса, которым служба поколения поднимает движок.
+func engineImageForSvc(svc string) string {
+	if svc == nextEngineSvc {
+		return nextEngineImg
 	}
-	return uint32(v), true
+	return legacyEngineImg
 }
 
 // engineProcessAlive — процесс с именем образа name присутствует в системе.
@@ -249,8 +263,8 @@ func engineTick(installed, autostart, alive, updating bool, deadTicks int, nextT
 // на движок не влияет; во время установки движка приложением (svcUpdating)
 // подъём откладывается.
 func (w *Watchdog) engineWatch() {
-	start, installed := zapretSvcStart()
-	alive := engineProcessAlive(engineImgName)
+	start, svc, installed := engineServiceStart()
+	alive := engineProcessAlive(engineImageForSvc(svc))
 
 	now := time.Now()
 	w.mu.Lock()
@@ -263,22 +277,22 @@ func (w *Watchdog) engineWatch() {
 	w.mu.Unlock()
 
 	if revive {
-		w.reviveEngine(now)
+		w.reviveEngine(now, svc)
 	}
 }
 
-func (w *Watchdog) reviveEngine(now time.Time) {
+func (w *Watchdog) reviveEngine(now time.Time, svc string) {
 	w.mu.Lock()
 	w.engineNextTrial = now.Add(engineReviveCooldown)
 	w.engineRevives++
 	w.engineLastTry = now
 	w.mu.Unlock()
-	w.log.Info("engine dead — reviving via net start " + engineSvcName)
-	if err := executil.HiddenCmd("net", "start", engineSvcName).Run(); err != nil {
+	w.log.Info("engine dead — reviving via net start " + svc)
+	if err := executil.HiddenCmd("net", "start", svc).Run(); err != nil {
 		w.log.Error("engine revive failed: " + err.Error())
 		return
 	}
-	w.log.Info("engine revived: net start " + engineSvcName + " ok")
+	w.log.Info("engine revived: net start " + svc + " ok")
 }
 
 func (w *Watchdog) tickOnce() {
@@ -351,7 +365,8 @@ func (w *Watchdog) handleCrash(pid uint32, now time.Time) {
 		return
 	}
 
-	w.killImage(engineImgName)
+	w.killImage(nextEngineImg)
+	w.killImage(legacyEngineImg)
 	cfg := LoadConfig()
 	cfg.LastExitKind = ExitCrash
 	cfg.LastExitAt = now

@@ -6,11 +6,9 @@ import (
 	"strings"
 	"time"
 
-
 	"zpui/internal/database"
 	"zpui/internal/executil"
 )
-
 
 // ============================================================
 // DEVICE API METHODS

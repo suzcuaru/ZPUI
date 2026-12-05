@@ -7,9 +7,12 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"golang.org/x/sys/windows"
 
 	"zpui/internal/pkginst"
 )
@@ -39,14 +42,65 @@ func (a *App) Startup(ctx context.Context) {
 	go func() {
 		for i := 0; i < 10; i++ {
 			time.Sleep(200 * time.Millisecond)
-			if pkginst.RoundOwnWindow() {
+			if makeTopmost() && roundWindowCorners() && pkginst.RoundOwnWindow() {
 				return
 			}
 		}
 	}()
 }
 
-// Info — данные для плашки, текстов и панель «Что нового» (из CHANGELOG).
+// makeTopmost поднимает окно в topmost-полосу (HWND_TOPMOST): обновлятор
+// короткоживущий и должен быть виден поверх всего сразу после UAC; полоса
+// сохраняется до закрытия, снимать её не нужно.
+func makeTopmost() bool {
+	hwnd := findOwnWindow()
+	if hwnd == 0 {
+		return false
+	}
+	r1, _, _ := procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0,
+		uintptr(swpNosize|swpNomove|swpNoactivate))
+	return r1 != 0
+}
+
+const (
+	swpNosize     = 0x0001
+	swpNomove     = 0x0002
+	swpNoactivate = 0x0010
+)
+
+// HWND_TOPMOST = (HWND)-1
+var hwndTopmost = ^uintptr(0)
+
+// roundWindowCorners — скруглить углы безрамочного окна через DWM
+// (DWMWA_WINDOW_CORNER_PREFERENCE → DWMWCP_ROUND): frameless окна Windows 11
+// сами не скругляет (решение владельца 03.12).
+func roundWindowCorners() bool {
+	hwnd := findOwnWindow()
+	if hwnd == 0 {
+		return false
+	}
+	pref := 2 // DWMWCP_ROUND
+	r1, _, _ := procDwmSetWindowAttribute.Call(
+		hwnd, 33, uintptr(unsafe.Pointer(&pref)), unsafe.Sizeof(pref))
+	return r1 == 0
+}
+
+func findOwnWindow() uintptr {
+	title, err := windows.UTF16PtrFromString("Обновление ZPUI " + version)
+	if err != nil {
+		return 0
+	}
+	h, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title)))
+	return h
+}
+
+var (
+	procDwmSetWindowAttribute = syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
+	procFindWindowW           = syscall.NewLazyDLL("user32.dll").NewProc("FindWindowW")
+	procSetWindowPos          = syscall.NewLazyDLL("user32.dll").NewProc("SetWindowPos")
+)
+
+// Info — данные для статус-строки; changelog остаётся в ответе для совместимости.
 func (a *App) Info() map[string]string {
 	changelog := changelogText
 	if strings.TrimSpace(changelog) == "" || strings.Contains(changelog, "наполняется из CHANGELOG.md") {
@@ -55,11 +109,6 @@ func (a *App) Info() map[string]string {
 	return map[string]string{
 		"dir": a.dir, "old": a.oldVer, "new": a.ver, "changelog": changelog,
 	}
-}
-
-// Minimize сворачивает окно (кастомный тайтлбар).
-func (a *App) Minimize() {
-	runtime.WindowMinimise(a.ctx)
 }
 
 // Close закрывает окно; посреди обновления — запрещено.
@@ -118,9 +167,6 @@ func (a *App) Finish(run bool) {
 	}
 	runtime.Quit(a.ctx)
 }
-
-// Retry повторяет запуск логики после ошибки (кнопка «Повторить»).
-func (a *App) Retry() {}
 
 // openPayload открывает встроенный пакет или файл (-payload, для отладки).
 func openPayload(override string) (pkginst.Payload, error) {

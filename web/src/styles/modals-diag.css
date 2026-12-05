@@ -148,8 +148,18 @@
 .diag2-cache-panel {
   display:flex; align-items:center; gap:10px; padding:7px 10px;
   border-radius:var(--radius-sm); background:var(--bg-inset);
+}.diag2-cache-panel {
+  display:flex; align-items:center; gap:10px; padding:7px 10px;
+  border-radius:var(--radius-sm); background:var(--bg-inset);
 }
-.diag2-cache-clear { flex-shrink:0; min-width:74px; }
+/* Выбор «что очищать»: чекбокс + подсветка выбранной панели */
+.diag2-cache-panel input[type="checkbox"] {
+  width: 14px; height: 14px; margin: 0; accent-color: var(--accent);
+  cursor: pointer; flex-shrink: 0;
+}
+.diag2-cache-panel.sel { border-color: var(--accent); }
+.diag2-cache-panel .diag2-item-body { flex: 1; min-width: 0; }
+
 .diag2-cache-panel .diag2-item-body { flex:1; min-width:0; }
 .diag2-cleared {
   margin-top:8px; padding:6px 10px; border-radius:var(--radius-sm);

@@ -72,11 +72,46 @@ type myIPResponse struct {
 	ASN     string `json:"asn"`
 }
 
+var dialer = &net.Dialer{Timeout: 5 * time.Second}
+
+// dnsCache — последние успешные резолвы geo-источников. Провайдеры нередко
+// блокируют UDP:53 целиком: свежий lookup падает, но соединение по последнему
+// известному IP проходит — детект продолжает работать, а не деградирует в
+// unknown до первой удачной резолвки.
+var dnsCache sync.Map // host → []string ("ip:port")
+
+func dialWithCache(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || net.ParseIP(host) != nil {
+		return dialer.DialContext(ctx, network, addr)
+	}
+	ips, lookupErr := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if lookupErr == nil && len(ips) > 0 {
+		addrs := make([]string, 0, len(ips))
+		for _, ip := range ips {
+			addrs = append(addrs, net.JoinHostPort(ip.IP.String(), port))
+		}
+		dnsCache.Store(host, addrs)
+		return dialer.DialContext(ctx, network, addrs[0])
+	}
+	if cached, ok := dnsCache.Load(host); ok {
+		for i, a := range cached.([]string) {
+			if i > 1 {
+				break
+			}
+			if c, derr := dialer.DialContext(ctx, network, a); derr == nil {
+				return c, nil
+			}
+		}
+	}
+	return nil, lookupErr
+}
+
 var client = &http.Client{
 	Timeout: 8 * time.Second,
 	Transport: &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-		DialContext:     (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		DialContext:     dialWithCache,
 		// Keep-alive включён: без него каждый опрос ISP (каждые 60с, всегда)
 		// делал новый TCP+TLS-handshake — лишний сетевой шум и расход батареи.
 	},

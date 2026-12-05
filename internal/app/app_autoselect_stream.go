@@ -16,7 +16,6 @@ import (
 	"zpui/internal/zapret"
 )
 
-
 // ============================================================
 // STREAMING (SSE → Wails Events)
 // ============================================================
@@ -70,9 +69,11 @@ func (a *App) RunAutoSelectStream(mode string, onlyStrategy string, missingOnly 
 	// идём на текущем). См. app_autoselectcfg.go.
 	a.RefreshAutoSelectCfg()
 	// Новый прогон не стартует, пока старый в хвосте (5с-такт, restore):
-	// иначе новый прогон получает чужой restore и чужие замеры.
+	// иначе новый прогон получает чужой restore и чужие замеры. Гвард
+	// срабатывает и на штатные гонки автоматических запусков — не ошибка,
+	// поэтому Debug, чтобы не засорять журнал пользователя.
 	if a.zapret.IsAutoTestRunning() || a.selectionRunning.Load() {
-		a.log.Warn("autoselect", "already running, aborting")
+		a.log.Debug("autoselect", "already running, aborting")
 		runtime.EventsEmit(a.ctx, "autoselect:done", map[string]interface{}{"error": "already_running", "mode": mode})
 		return
 	}

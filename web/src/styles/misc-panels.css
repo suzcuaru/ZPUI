@@ -236,17 +236,38 @@
 }
 
 /* ── Модалка «Браузерный плагин» (сайдбар): расширение ZPUI в браузерах ──
-   Тот же каркас, что у MCP: секции, set-row, пилюли состояния. */
+   Тот же каркас, что у MCP. Одна строка состояния на браузер: чекбокс
+   только до установки (.selectable), после — пилюля состояния. */
 .ext-body { display: flex; flex-direction: column; gap: 14px; }
 .ext-section { display: flex; flex-direction: column; gap: 6px; }
 .ext-browsers { display: flex; flex-direction: column; gap: 6px; }
 .ext-browser {
   display: flex; align-items: center; gap: 10px;
-  padding: 7px 10px; cursor: pointer;
+  padding: 7px 10px;
   background: var(--bg-inset); border: var(--border-w) solid var(--border);
   border-radius: var(--radius-md);
+  transition: border-color var(--dur-fast) var(--ease-standard),
+              background var(--dur-fast) var(--ease-standard);
+}
+/* Появление строк с каскадной задержкой: только opacity/translateY */
+.ext-browsers .ext-browser { animation: extRowIn var(--dur-base) var(--ease-out) both; }
+.ext-browsers .ext-browser:nth-child(2) { animation-delay: 30ms; }
+.ext-browsers .ext-browser:nth-child(3) { animation-delay: 60ms; }
+.ext-browsers .ext-browser:nth-child(4) { animation-delay: 90ms; }
+.ext-browsers .ext-browser:nth-child(5) { animation-delay: 120ms; }
+.ext-browsers .ext-browser:nth-child(6) { animation-delay: 150ms; }
+.ext-browsers .ext-browser:nth-child(7) { animation-delay: 180ms; }
+.ext-browsers .ext-browser:nth-child(n + 8) { animation-delay: 210ms; }
+@keyframes extRowIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ext-browsers .ext-browser { animation: none; }
 }
 .ext-browser:hover { border-color: var(--text-tertiary); }
+.ext-browser.selectable:hover { border-color: var(--accent); }
+.ext-browser.selectable .ext-browser-name { cursor: pointer; }
 .ext-browser input[type="checkbox"] {
   width: 14px; height: 14px; margin: 0; accent-color: var(--accent);
   cursor: pointer; flex-shrink: 0;
@@ -256,10 +277,32 @@
   color: var(--text-primary); font-weight: 600; font-size: var(--fs-sm);
 }
 .ext-browser .syncd-pill { flex-shrink: 0; }
+.ext-browser .syncd-pill svg { flex-shrink: 0; }
 .ext-browser .syncd-pill .mono { font-size: 10px; }
-.ext-browser-hint {
-  display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
-  color: var(--text-tertiary); font-size: var(--fs-xs);
+/* Чип статуса строки: обёртка с тултипом, не сжимается (длинный текст
+   пояснения — в тултипе, не внутри чипа) */
+.ext-pill-wrap { flex-shrink: 0; min-width: 0; display: inline-flex; cursor: help; }
+.ext-browser .btn { flex-shrink: 0; }
+/* Сводное состояние плагина в шапке модалки: версия + пилюля с иконкой */
+.ext-head-extra { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.ext-head-extra .mono { color: var(--text-tertiary); font-size: var(--fs-xs); }
+/* Сводка по браузерам в заголовке секции: счётчики «включено / ждут
+   перезапуска / ждут подтверждения» — та же шкала, что на карточке настроек */
+.ext-summary { display: inline-flex; align-items: center; gap: 5px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+.ext-sum-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px; border-radius: 20px;
+  font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+  background: var(--bg-hover);
+}
+.ext-sum-chip.on { color: var(--success); }
+.ext-sum-chip.warn { color: var(--warning); }
+.ext-sum-chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+/* Загрузка/ошибка: общие .modal-loading/.modal-error-text + локальные детали */
+.ext-spinner { color: var(--text-secondary); }
+.ext-error-detail {
+  color: var(--text-tertiary); font-size: var(--fs-sm); line-height: 1.45;
+  max-width: 100%; overflow-wrap: anywhere; text-align: center;
 }
 .ext-empty {
   padding: 7px 10px; border-radius: var(--radius-sm);
@@ -280,18 +323,8 @@
 }
 .ext-missing-text { flex: 1; min-width: 0; color: var(--warning); font-size: var(--fs-sm); line-height: 1.5; }
 .ext-server-hint { color: var(--text-tertiary); font-size: var(--fs-sm); }
-.ext-hint {
-  display: flex; flex-direction: column; gap: 10px;
-  padding: 10px 12px; border-radius: var(--radius-md);
-  background: var(--success-bg);
-}
-.ext-hint-text { color: var(--text-secondary); font-size: var(--fs-sm); line-height: 1.5; }
-.ext-enable-rows { display: flex; flex-direction: column; gap: 6px; }
-.ext-enable-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 5px 8px; border-radius: var(--radius-sm); background: var(--bg-inset);
-}
-.ext-enable-name { color: var(--text-primary); font-size: var(--fs-sm); font-weight: 600; }
+/* Пояснение под списком (включение вручную) и строка «Пакет …» */
+.ext-note, .ext-meta { color: var(--text-tertiary); font-size: var(--fs-sm); line-height: 1.5; }
 
 /* ── EngineFailModal — запрет не запустился ── */
 .efail-body { display:flex; flex-direction:column; gap:12px; }
@@ -333,5 +366,10 @@
 .bugreport-details-toggle svg { transition:transform .15s; }
 .bugreport-details-toggle svg.up { transform:rotate(180deg); }
 .bugreport-details { margin:0 0 4px; padding-left:18px; font-size:11.5px; line-height:1.6; color:var(--text-tertiary); }
-.ext-enable-state { color: var(--text-tertiary); font-size: var(--fs-xs); flex: 1; min-width: 0; text-align: right; }
+.ext-enable-state {
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px;
+  color: var(--text-tertiary); font-size: var(--fs-xs); flex: 1; min-width: 0;
+}
+.ext-enable-state svg { flex-shrink: 0; }
+.ext-restart-actions { display: inline-flex; align-items: center; gap: 6px; }
 .ext-meta { color: var(--text-tertiary); font-size: var(--fs-xs); }

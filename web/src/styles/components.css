@@ -444,6 +444,9 @@
 .lg-seg { display:flex; gap:3px; flex-shrink:0; }
 .lg-count { font-size:var(--fs-sm); color:var(--text-tertiary); flex-shrink:0; }
 .lg-seg .flt2-pill { padding:3px 9px; }
+.lg-seg .flt2-pill.active {
+  border-color:var(--border); background:var(--bg-section); color:var(--accent);
+}
 
 .lg-actions { display:flex; align-items:center; gap:3px; flex-shrink:0; margin-left:auto; }
 
@@ -650,3 +653,11 @@
   font-size:var(--fs-sm); line-height:1.5;
 }
 .star-promo-boosty svg { flex:none; margin-top:2px; }
+
+/* ── Общий Drawer (кеши/MCP/плагин): контент и футер в каркасе lg-* ── */
+.dwr-body { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+.dwr-footer {
+  padding: 10px 12px; border-top: var(--border-w) solid var(--border);
+  display: flex; justify-content: flex-end; align-items: center;
+  gap: 8px; flex-shrink: 0; flex-wrap: wrap;
+}

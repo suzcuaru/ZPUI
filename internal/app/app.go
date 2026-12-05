@@ -13,6 +13,8 @@ import (
 
 	"zpui/internal/blockcheck"
 	"zpui/internal/config"
+	"zpui/internal/database"
+	"zpui/internal/dnsproxy"
 	"zpui/internal/executil"
 	"zpui/internal/isp"
 	"zpui/internal/logger"
@@ -24,6 +26,7 @@ import (
 	"zpui/internal/syncclient"
 	"zpui/internal/tgproxy"
 	"zpui/internal/themes"
+	"zpui/internal/warp"
 	"zpui/internal/xboxdns"
 	"zpui/internal/zapret"
 	"zpui/internal/zsvc"
@@ -36,18 +39,20 @@ var BuildNum string
 // App — главный контекст Wails-приложения.
 // Все экспортируемые методы автоматически привязываются к frontend через Wails bindings.
 type App struct {
-	ctx     context.Context
-	ctxMu   sync.RWMutex
-	cfg     *config.Config
-	log     *logger.Logger
-	zapret  *zapret.Manager
-	tgproxy *tgproxy.Manager
-	socks   *proxy.SOCKS5Server
-	mcp     *mcpserver.Server
-	monitor *monitor.TrafficMonitor
-	xboxDns *xboxdns.Manager
-	version string
-	exeDir  string
+	ctx      context.Context
+	ctxMu    sync.RWMutex
+	cfg      *config.Config
+	log      *logger.Logger
+	zapret   *zapret.Manager
+	tgproxy  *tgproxy.Manager
+	socks    *proxy.SOCKS5Server
+	mcp      *mcpserver.Server
+	monitor  *monitor.TrafficMonitor
+	xboxDns  *xboxdns.Manager
+	dnsProxy *dnsproxy.Proxy
+	warp     *warp.Manager
+	version  string
+	exeDir   string
 
 	// Канал готовности контекста (для tray, который ждёт пока Wails запустится)
 	ctxReady chan struct{}
@@ -91,6 +96,10 @@ type App struct {
 	opNotifyGate  opEventGate
 	opAutoSelGate opEventGate
 
+	// lastRealOp — последний известный реальный оператор: unknown-детекты
+	// («не смогли определить») не считаются сменой и не затирают его.
+	lastRealOp opRealGate
+
 	// zapretExpected — «движок должен работать»: пока true, health-монитор
 	// восстанавливает Запрет после любого незапланированного падения.
 	// В false выставляется только явными действиями пользователя (стоп,
@@ -118,6 +127,8 @@ type App struct {
 	sysMAC           string
 	sysHostname      string
 	sysNetAt         time.Time
+	trayTheme        string
+	trayThemeAt      time.Time
 
 	// DNS: применение тумблеров асинхронное — биндинг отвечает сразу,
 	// работа (пробы + netsh) идёт в горутине; итог — событие dns:apply.
@@ -425,6 +436,9 @@ func (a *App) Startup(ctx context.Context) {
 	a.supRegistry()
 
 	a.supervisedGo("startup-cleanup", a.runStartupCleanup)
+	// Автоочистка кешей (DNS/Discord/WebView2), если включён тумблер
+	// cache_autoclean: та же механика, что ручная «Очистить», тихо.
+	a.supervisedGo("cache-autoclean", a.runStartupCacheClean)
 	// Свой мусор прошлых обновлений (%TEMP%\ZPUI-Setup-*.exe, zpui-user-* и
 	// пр. + легаси в корне установки) — отложенно, чтобы не конкурировать со
 	// стартовыми загрузками и не задерживать запуск.
@@ -467,10 +481,6 @@ func (a *App) Startup(ctx context.Context) {
 	// MCP-сервер управления ИИ-агентами: стартует только если включён
 	// тумблером в модалке «MCP» (config.mcp.enabled).
 	a.supervisedGo("mcp", a.startMcp)
-	// Браузерный плагин идёт в дистрибутиве (components\extension): на
-	// старте регистрируем его в найденных Chromium-браузерах сами —
-	// после установки программы плагин «уже есть», без ручной установки.
-	a.safeGo(a.autoInstallExtension)
 	a.supervisedGo("server-ping", a.startServerPingLoop)
 	// График «Трафик»: скорости копятся в бэкенде с самого старта — при
 	// открытии монитора график уже с историей, а не с нуля.
@@ -536,10 +546,31 @@ func (a *App) Startup(ctx context.Context) {
 
 	// DNS персистентен в системе (netsh сохраняется между перезагрузками),
 	// поэтому автозапуска у него нет: активность определяется фактом —
-	// прописан ли наш DNS на первичном адаптере. Перезапуск приложения DNS
-	// всегда снимает (Shutdown), поэтому при включённом тумблере переприменяем
-	// сразу. Плюс починка артефактов старых версий и проверка живости:
-	// не отвечают — снимаем DNS и флаг.
+	// прописан ли наш DNS на первичном адаптере. Shutdown переводит DNS в
+	// plain-фолбэк (DNS работает и без приложения), поэтому при включённом
+	// тумблере переприменяем proxy-режим сразу. Плюс починка артефактов
+	// старых версий и проверка живости: не отвечают — снимаем DNS и флаг.
+	// Локальный резолвер создаётся до контура: апстримы обновляет
+	// dnsReconfigure при каждом изменении источников.
+	a.dnsProxy = dnsproxy.New(a.log)
+	a.dnsProxy.OnSwitch = func(from, to dnsproxy.Upstream, reason string) {
+		a.log.Info("dnsproxy", fmt.Sprintf("active upstream %s (%s) -> %s (%s): %s",
+			from.Addr, from.Type, to.Addr, to.Type, reason))
+		a.emitSafe("dns:proxy", map[string]interface{}{
+			"from":   from.Addr,
+			"to":     to.Addr,
+			"to_id":  to.ID,
+			"reason": reason,
+		})
+	}
+	// WARP (Cloudflare): ручной тумблер туннеля. Конфиг регистрации
+	// восстанавливаем из БД — регистрация однократна.
+	a.warp = warp.New(a.log)
+	a.warp.SetConfDir(filepath.Join(a.cfg.DataDir(), "warp"))
+	if raw, err := database.GetFlag("warp_cfg_json"); err == nil && raw != "" {
+		a.warp.SetSaved([]byte(raw))
+	}
+
 	a.supervisedGo("xboxdns", func() {
 		a.dnsStartupRepair()
 		if a.cfg.GetXboxDnsConfig().Enabled && !a.xboxDns.IsSetInSystem() {
@@ -584,6 +615,9 @@ func (a *App) Startup(ctx context.Context) {
 	// Авто-обновление ipset-списка (старт + раз в 24 часа); автоподбор при
 	// запуске делает стартовый экран (см. этап auto-select в StartupScreen).
 	a.supervisedGo("lists-auto", a.startListsAutoUpdate)
+	// Зеркала серверных списков: когда сервер недоступен — dns/исключения/
+	// автоподбор подтягиваются с Яндекс.Диска/GitHub (по селектору источника).
+	a.supervisedGo("lists-fallback", a.startListsFallbackLoop)
 	// Персистентные списки запрета: установщик/обновлятор/переустановка могут
 	// их снести — после ПОЛНОГО запуска возвращаем из копии (только отсутствующие
 	// и заглушки; правки пользователя свежее копии не перезаписываются) и
@@ -745,37 +779,39 @@ func (a *App) Shutdown(ctx context.Context) {
 		}
 		step("tgproxy + monitor + mcp stopped")
 
-		// Сначала восстанавливаем системный DNS через netsh/dnsapi (БЛОКИРУЮЩИЙ).
-		// netsh-настройки персистентны — если не восстановить, система
-		// останется с кастомным DNS после выхода.
+		// DNS переживает закрытие приложения: в адаптер пишутся plain-адреса
+		// включённых источников (локальный прокси вот-вот погаснет — loopback
+		// без него мёртв), служба ZPUI поддерживает набор до следующего
+		// запуска. Снимок остаётся в config.json для полного восстановления.
+		// (БЛОКИРУЮЩИЙ шаг: netsh-настройки персистентны.)
 		if a.xboxDns.IsEnabled() {
-			a.log.Info("app", "Restoring system DNS before shutdown...")
+			a.log.Info("app", "Switching system DNS to plain fallback before shutdown...")
 			done := make(chan struct{}, 1)
 			go func() {
-				if err := a.xboxDns.Disable(); err != nil {
-					a.log.Error("app", "xboxDns.Disable error: "+err.Error())
-				} else {
-					// Снимок устарел после восстановления — обновляем, иначе
-					// следующий Enable/restore откатит систему к старым адресам.
-					a.persistDnsPrevious()
+				if err := a.xboxDns.RepairPlain(); err != nil {
+					a.log.Error("app", "xboxDns.RepairPlain error: "+err.Error())
 				}
 				close(done)
 			}()
 			select {
 			case <-done:
-				a.log.Info("app", "System DNS restored")
+				a.log.Info("app", "System DNS switched to plain fallback")
 			case <-time.After(10 * time.Second):
-				a.log.Error("app", "xboxDns.Disable timed out after 10s — network may be broken")
+				a.log.Error("app", "xboxDns.RepairPlain timed out after 10s — network may be broken")
 			}
-			step("system DNS restored")
+			step("system DNS switched to plain fallback")
 		}
+		a.dnsProxyStop()
+		step("dns proxy stopped")
 
 		// «Закрыть приложение» из трея: в режиме службы движок самостоятелен —
 		// оставляем winws работать. Полный выход и процессный режим гасят движок.
 		if a.keepEngineOnQuit.Load() && a.HasSystemZapretService() {
 			a.log.Info("app", "Shutdown: keepEngine — zapret service stays running")
 		} else {
-			go executil.HiddenCmd("taskkill", "/IM", "winws.exe", "/F").Run()
+			for _, exe := range []string{"winws2.exe", "winws.exe"} {
+				go executil.HiddenCmd("taskkill", "/IM", exe, "/F").Run()
+			}
 		}
 
 		a.log.Info("app", fmt.Sprintf("Shutdown complete (total %s)", time.Since(total).Round(time.Millisecond)))
@@ -829,8 +865,6 @@ func (a *App) BeforeClose(ctx context.Context) bool {
 // после автозапуска и перезапуска окно разворачивалось само.
 
 // WindowShown — видно ли окно сейчас.
-
-// GetCachedUserPercent — процент доступности пользовательских ресурсов для tray.
 
 // startTrafficSnapshots — периодическое сохранение снапшотов трафика.
 

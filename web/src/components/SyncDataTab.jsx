@@ -237,41 +237,17 @@ export default function SyncDataTab() {
       </div>
 
       <div className="section">
-        <div className="section-title set-section-title">
-          <span>{t('syncd.reqTitle')}</span>
-        </div>
-        {/* Слева — живой список последних запросов, справа (меньшая часть) —
-            карточка «История» с переходом в журнал с фильтрами */}
-        <div className="syncd-req-panel">
-          <div className="syncd-req-live">
-            {(!info || !info.requests_log || info.requests_log.length === 0) ? (
-              <div className="syncd-empty">{t('syncd.reqEmpty')}</div>
-            ) : (
-              <div className="syncd-reqs">
-                {[...info.requests_log].reverse().map((e, i) => {
-                  const names = (e.sections || []).map((op) => t('syncd.sec.' + secName(op))).join(', ');
-                  return (
-                    <div key={i} className="syncd-req">
-                      <span className="syncd-req-time mono">{fmtTime(e.at) || '—'}</span>
-                      <span className="syncd-req-text">
-                        {names || '—'}
-                        {e.skips ? ` · ${t('syncd.reqSkips')}` : ''}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+        {/* «История запросов»: строка-открытие — данные запросов живут в
+            модалке, инлайн больше не дублируются */}
+        <div className="set-row">
+          <div className="set-row-info">
+            <span className="set-row-title">{t('syncd.hist.title')}</span>
+            <span className="set-row-desc">{t('syncd.hist.asideHint')}</span>
           </div>
-          <div className="syncd-hist-aside">
-            <span className="syncd-hist-icon"><History size={16} strokeWidth={2} /></span>
-            <span className="syncd-hist-name">{t('syncd.hist.title')}</span>
-            <span className="syncd-hist-hint">{t('syncd.hist.asideHint')}</span>
-            <button className="btn btn-sm syncd-hist-btn" onClick={() => setHistOpen(true)}>
-              <History size={13} strokeWidth={2.2} />
-              {t('syncd.hist.open')}
-            </button>
-          </div>
+          <button className="btn btn-sm" onClick={() => setHistOpen(true)}>
+            <History size={13} strokeWidth={2.2} />
+            {t('syncd.hist.open')}
+          </button>
         </div>
       </div>
 

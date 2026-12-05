@@ -118,6 +118,7 @@ type syncAccount struct {
 	Email          string `json:"email"`
 	SubscriptionID string `json:"subscription_id,omitempty"`
 	CreatedAt      string `json:"created_at"`
+	IsTester       bool   `json:"is_tester,omitempty"`
 }
 
 type syncSubscription struct {
@@ -130,6 +131,7 @@ type syncSubscription struct {
 	TrafficLimitGB int    `json:"traffic_limit_gb"`
 	SpeedTotalMbps int    `json:"speed_total_mbps"`
 	BoostyURL      string `json:"boosty_url,omitempty"`
+	IsTester       bool   `json:"is_tester,omitempty"`
 }
 
 func sessionMap(s *syncSession) map[string]interface{} {
@@ -140,7 +142,8 @@ func sessionMap(s *syncSession) map[string]interface{} {
 }
 
 // accountMap — профиль для фронта: в аккаунте только id подписки,
-// рядом карта subscription (название, цена, состав, срок).
+// рядом карта subscription (название, цена, состав, срок); is_tester —
+// серверные флаги аккаунта/тарифа (итоговый гейт считает V4AccountGet).
 func accountMap(acc *syncAccount, sub *syncSubscription) map[string]interface{} {
 	if acc == nil {
 		return nil
@@ -155,6 +158,7 @@ func accountMap(acc *syncAccount, sub *syncSubscription) map[string]interface{} 
 	if acc.SubscriptionID != "" {
 		m["subscription_id"] = acc.SubscriptionID
 	}
+	m["is_tester"] = acc.IsTester || (sub != nil && sub.IsTester)
 	m["subscription"] = subscriptionMap(sub)
 	return m
 }
@@ -188,13 +192,15 @@ func subscriptionMap(sub *syncSubscription) map[string]interface{} {
 	return sm
 }
 
-// cachedProfileOf — снимок профиля и подписки для локального конфига.
-func cachedProfileOf(acc *syncAccount, sub *syncSubscription) *config.CachedProfile {
+// cachedProfileOf — снимок профиля и подписки для локального конфига;
+// tester — итоговый признак тестировщика из ответа сервера.
+func cachedProfileOf(acc *syncAccount, sub *syncSubscription, tester bool) *config.CachedProfile {
 	cp := &config.CachedProfile{
 		Nick:        acc.Nick,
 		NickDisplay: acc.NickDisplay,
 		Email:       acc.Email,
 		CreatedAt:   acc.CreatedAt,
+		IsTester:    tester,
 	}
 	if sub != nil {
 		cp.Subscription = &config.CachedSubscription{
@@ -222,9 +228,73 @@ func parseAccountBlock(data map[string]any) (*syncAccount, *syncSubscription) {
 	return acc, sub
 }
 
+// testerFromPayload — признак «тестировщик» из ответа сервера. Канонический
+// путь — account.is_tester (bool); для совместимости со сборками сервера
+// читаются также флэт-поле верхнего уровня, account.roles (строка/массив
+// строк/массив объектов с name) и subscription.is_tester (опция тарифа).
+// Поля нет / неразборный формат — false (гейт закрыт, fail-closed).
+func testerFromPayload(data map[string]any) bool {
+	if data == nil {
+		return false
+	}
+	if flagTruthy(data["is_tester"]) || rolesHasTester(data["roles"]) {
+		return true
+	}
+	if acc, ok := data["account"].(map[string]any); ok {
+		if flagTruthy(acc["is_tester"]) || rolesHasTester(acc["roles"]) {
+			return true
+		}
+	}
+	if sub, ok := data["subscription"].(map[string]any); ok {
+		if flagTruthy(sub["is_tester"]) {
+			return true
+		}
+	}
+	return false
+}
+
+func flagTruthy(v any) bool {
+	switch t := v.(type) {
+	case bool:
+		return t
+	case string:
+		return t == "true" || t == "1"
+	case float64:
+		return t != 0
+	}
+	return false
+}
+
+func rolesHasTester(v any) bool {
+	switch t := v.(type) {
+	case string:
+		return strings.EqualFold(strings.TrimSpace(t), "tester")
+	case []any:
+		for _, item := range t {
+			switch r := item.(type) {
+			case string:
+				if strings.EqualFold(strings.TrimSpace(r), "tester") {
+					return true
+				}
+			case map[string]any:
+				if name, ok := r["name"].(string); ok && strings.EqualFold(strings.TrimSpace(name), "tester") {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// isTesterGate — эффективный признак тестировщика: сервер (по data ответа)
+// или ручной dev-флаг config.json.
+func (a *App) isTesterGate(data map[string]any) bool {
+	return testerFromPayload(data) || a.cfg.GetDevTester()
+}
+
 // saveSession — токен и почта аккаунта в конфиг; профиль с подпиской —
 // в локальный кеш (офлайн-работа).
-func (a *App) saveSession(acc *syncAccount, sub *syncSubscription, token string) {
+func (a *App) saveSession(acc *syncAccount, sub *syncSubscription, token string, tester bool) {
 	email := ""
 	if acc != nil {
 		email = acc.Email
@@ -235,18 +305,19 @@ func (a *App) saveSession(acc *syncAccount, sub *syncSubscription, token string)
 			s.AccountEmail = email
 		}
 		if acc != nil {
-			s.Profile = cachedProfileOf(acc, sub)
+			s.Profile = cachedProfileOf(acc, sub, tester)
 		}
 	})
 }
 
 // cacheProfile — обновляет локальный кеш профиля и подписки из свежего
-// ответа сервера (acc nil — не трогаем).
-func (a *App) cacheProfile(acc *syncAccount, sub *syncSubscription) {
+// ответа сервера (acc nil — не трогаем); tester — итоговый признак
+// тестировщика из ответа.
+func (a *App) cacheProfile(acc *syncAccount, sub *syncSubscription, tester bool) {
 	if acc == nil {
 		return
 	}
-	cp := cachedProfileOf(acc, sub)
+	cp := cachedProfileOf(acc, sub, tester)
 	_ = a.cfg.UpdateServerConfig(func(s *config.ServerConfig) { s.Profile = cp })
 }
 
@@ -272,6 +343,7 @@ func (a *App) cachedProfileMap() map[string]interface{} {
 		"nick_display": p.NickDisplay,
 		"email":        p.Email,
 		"created_at":   p.CreatedAt,
+		"is_tester":    p.IsTester || a.cfg.GetDevTester(),
 		"subscription": subscriptionMap(sub),
 		"cached":       true,
 	}
@@ -410,7 +482,7 @@ func (a *App) V4RegisterFinish(regToken, code string) map[string]interface{} {
 	if sess == nil {
 		return errResp("bad_response")
 	}
-	a.saveSession(acc, sub, sess.Token)
+	a.saveSession(acc, sub, sess.Token, testerFromPayload(data))
 	a.logAuthEvent("register", acc.Email)
 	out := okRespWithData(sessionMap(sess))
 	if raw, err := json.Marshal(data["registration_promo"]); err == nil && len(raw) > 0 && string(raw) != "null" {
@@ -484,7 +556,7 @@ func (a *App) V4Login(login, password, code string) map[string]interface{} {
 	if sess == nil {
 		return errResp("bad_response")
 	}
-	a.saveSession(acc, sub, sess.Token)
+	a.saveSession(acc, sub, sess.Token, testerFromPayload(data))
 	a.logAuthEvent("login", acc.Nick)
 	return okRespWithData(sessionMap(sess))
 }
@@ -546,7 +618,7 @@ func (a *App) V4LoginVerify(email, code, loginToken string) map[string]interface
 	if sess == nil || sess.Token == "" {
 		return errResp("bad_response")
 	}
-	a.saveSession(acc, sub, sess.Token)
+	a.saveSession(acc, sub, sess.Token, testerFromPayload(data))
 	a.logAuthEvent("login", acc.Nick)
 	return okRespWithData(sessionMap(sess))
 }
@@ -566,7 +638,7 @@ func (a *App) V4TotpConfirm(login, password, code string) map[string]interface{}
 	if sess == nil {
 		return errResp("bad_response")
 	}
-	a.saveSession(acc, sub, sess.Token)
+	a.saveSession(acc, sub, sess.Token, testerFromPayload(data))
 	a.logAuthEvent("login", acc.Nick)
 	return okRespWithData(sessionMap(sess))
 }
@@ -604,7 +676,9 @@ func (a *App) V4RecoveryFinish(resetToken, newPassword string) map[string]interf
 	return okResp()
 }
 
-// V4AccountGet — профиль: ник, почта, подписка (id + блок данных и срока).
+// V4AccountGet — профиль: ник, почта, подписка (id + блок данных и срока)
+// и is_tester — итоговый признак «тестировщик» (сервер || dev_tester из
+// config.json); гейт вкладки «Данные и диагностика» на фронте.
 // Сервер недоступен — отвечаем из локального кеша: приложение продолжает
 // работать на подписке офлайн; при возврате связи кеш обновится сам.
 func (a *App) V4AccountGet() map[string]interface{} {
@@ -627,8 +701,11 @@ func (a *App) V4AccountGet() map[string]interface{} {
 	if acc == nil {
 		return errResp("bad_response")
 	}
-	a.cacheProfile(acc, sub)
-	return okRespWithData(accountMap(acc, sub))
+	tester := a.isTesterGate(data)
+	a.cacheProfile(acc, sub, tester)
+	out := okRespWithData(accountMap(acc, sub))
+	out["is_tester"] = tester
+	return out
 }
 
 // V4NickChange — смена ника, требует код из аутентификатора.
@@ -646,7 +723,7 @@ func (a *App) V4NickChange(nick, code string) map[string]interface{} {
 	}
 	a.logAuthEvent("nick_change", strings.ToLower(strings.TrimSpace(nick)))
 	acc, sub := parseAccountBlock(data)
-	a.cacheProfile(acc, sub)
+	a.cacheProfile(acc, sub, testerFromPayload(data))
 	return okRespWithData(map[string]interface{}{"account": accountMap(acc, sub)})
 }
 
@@ -670,7 +747,7 @@ func (a *App) V4EmailChange(email, code string) map[string]interface{} {
 			s.AccountEmail = acc.Email
 		})
 	}
-	a.cacheProfile(acc, sub)
+	a.cacheProfile(acc, sub, testerFromPayload(data))
 	return okRespWithData(map[string]interface{}{"account": accountMap(acc, sub)})
 }
 

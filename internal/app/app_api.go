@@ -123,6 +123,7 @@ func (a *App) invalidateSysCaches() {
 	a.sysXboxAppliedAt = time.Time{}
 	a.sysAutostartAt = time.Time{}
 	a.sysNetAt = time.Time{}
+	a.trayThemeAt = time.Time{}
 }
 
 // GetStatus — агрегированный статус системы (замена GET /api/status).
@@ -194,12 +195,16 @@ func (a *App) GetStatus() map[string]interface{} {
 			"zapretDir":         a.cfg.GetZapretPath(),
 			"auto_test_running": a.zapret.IsAutoTestRunning(),
 			"service_installed": svcInstalled,
+			// Конструктор SMART: конфиг кратко, hash/applied, последний балл
+			// и результаты тестов (freeze/video/доступность) из БД подборов.
+			"smart": a.zapret.SmartSnapshot(),
 		},
 		"tg_proxy": map[string]interface{}{
-			"running": a.tgproxy.IsRunning(),
-			"version": tgproxy.Version,
-			"status":  a.tgproxy.GetStatus(),
-			"stats":   a.tgproxy.GetStats(),
+			"running":          a.tgproxy.IsRunning(),
+			"fallback_running": a.tgproxy.FallbackRunning(),
+			"version":          tgproxy.Version,
+			"status":           a.tgproxy.GetStatus(),
+			"stats":            a.tgproxy.GetStats(),
 		},
 		"xbox_dns": xboxInfo,
 		"monitor": map[string]interface{}{

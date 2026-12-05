@@ -338,10 +338,11 @@ func adapterDNSIPs(guid string) []string {
 }
 
 // tryDnsapiSetNameservers прописывает NameServer через dnsapi
-// (SetInterfaceDnsSettingsEx, Family=AF_INET) и проверяет результат в реестре.
-// Пустая строка снимает статические адреса (возврат к DHCP). Нет Ex-экспорта
-// (Win10 до 1709) — false, вызывающий уходит на netsh (он семьи-раздельный).
-func tryDnsapiSetNameservers(guid, joined string) bool {
+// (SetInterfaceDnsSettingsEx, семья раздельная: AF_INET или AF_INET6) и
+// проверяет результат в реестре соответствующей ветки. Пустая строка снимает
+// статические адреса (возврат к DHCP). Нет Ex-экспорта (Win10 до 1709) —
+// false, вызывающий уходит на netsh (он тоже семьи-раздельный).
+func tryDnsapiSetNameservers(guid string, family uint16, joined string) bool {
 	if err := procSetIfaceDnsSettsEx.Find(); err != nil {
 		return false
 	}
@@ -353,12 +354,16 @@ func tryDnsapiSetNameservers(guid, joined string) bool {
 	if err != nil {
 		return false
 	}
-	st := dnsInterfaceSettingsEx{Version: 2, Flags: dnsSettingNameserver, Family: familyAFInet, NameServer: nsPtr}
+	st := dnsInterfaceSettingsEx{Version: 2, Flags: dnsSettingNameserver, Family: family, NameServer: nsPtr}
 	r1, _, _ := procSetIfaceDnsSettsEx.Call(uintptr(unsafe.Pointer(&g)), uintptr(unsafe.Pointer(&st)))
 	if r1 != 0 {
 		return false
 	}
-	got, _ := registryDNSValues(tcpipKeyFmt, guid)
+	keyFmt := tcpipKeyFmt
+	if family == familyAFInet6 {
+		keyFmt = tcpip6Fmt
+	}
+	got, _ := registryDNSValues(keyFmt, guid)
 	if joined == "" {
 		return len(got) == 0
 	}
@@ -373,9 +378,10 @@ func tryDnsapiSetNameservers(guid, joined string) bool {
 	if !found {
 		return false
 	}
-	// Страховка (нормально недостижимо с Family): наши адреса в v6-ветке —
-	// снимаем v6 в DHCP тем же семья-раздельным вызовом.
-	if v6Leaked(guid, joined) && clearV6ViaDnsapi(&g) {
+	// Страховка (нормально недостижимо с Family): наши адреса протекли в
+	// v6-ветку при применении v4 — снимаем v6 в DHCP тем же семья-раздельным
+	// вызовом.
+	if family == familyAFInet && v6Leaked(guid, joined) && clearV6ViaDnsapi(&g) {
 		return !v6Leaked(guid, joined)
 	}
 	return found
@@ -417,13 +423,16 @@ func clearV6ViaDnsapi(g *windows.GUID) bool {
 	return r1 == 0
 }
 
-// setStaticDNS прописывает статические DNS на адаптер: dnsapi (Ex, только
-// IPv4-стек) — основной путь с проверкой в реестре, netsh — фолбэк. v6 всегда
-// через netsh.
+// setStaticDNS прописывает статические DNS на адаптер: dnsapi (Ex, семьи
+// раздельно) — основной путь с проверкой в реестре, netsh — фолбэк. Пустой
+// список семьи — она не трогается (что было на адаптере, то и остаётся).
 func setStaticDNS(name, guid string, v4, v6 []string) error {
+	if testNoSystem() {
+		return fmt.Errorf("setStaticDNS: тестовый режим — системные операции запрещены")
+	}
 	var errs []string
 	if len(v4) > 0 {
-		if !tryDnsapiSetNameservers(guid, strings.Join(v4, ",")) {
+		if !tryDnsapiSetNameservers(guid, familyAFInet, strings.Join(v4, ",")) {
 			if err := runNetsh("interface", "ip", "set", "dns", "name="+name, "static", v4[0]); err != nil {
 				errs = append(errs, fmt.Sprintf("v4: %v", err))
 			} else {
@@ -434,16 +443,16 @@ func setStaticDNS(name, guid string, v4, v6 []string) error {
 		}
 	}
 	if len(v6) > 0 {
-		if err := runNetsh("interface", "ipv6", "set", "dns", "name="+name, "static", v6[0]); err != nil {
-			errs = append(errs, fmt.Sprintf("v6: %v", err))
-		} else {
-			for i, srv := range v6[1:] {
-				_ = runNetsh("interface", "ipv6", "add", "dns", "name="+name, srv, fmt.Sprintf("index=%d", i+2))
+		if !tryDnsapiSetNameservers(guid, familyAFInet6, strings.Join(v6, ",")) {
+			if err := runNetsh("interface", "ipv6", "set", "dns", "name="+name, "static", v6[0]); err != nil {
+				errs = append(errs, fmt.Sprintf("v6: %v", err))
+			} else {
+				for i, srv := range v6[1:] {
+					_ = runNetsh("interface", "ipv6", "add", "dns", "name="+name, srv, fmt.Sprintf("index=%d", i+2))
+				}
 			}
 		}
 	}
-	// IPv6 при применении IPv4-адресов не трогаем (решение продукта):
-	// ни прописываем, ни снимаем в DHCP — что было на адаптере, то и остаётся.
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, "; "))
 	}
@@ -452,11 +461,17 @@ func setStaticDNS(name, guid string, v4, v6 []string) error {
 
 // clearStaticDNS снимает статические DNS одной семьи (возврат к DHCP).
 func clearStaticDNS(name, guid, family string) error {
+	if testNoSystem() {
+		return fmt.Errorf("clearStaticDNS: тестовый режим — системные операции запрещены")
+	}
 	if family == "4" {
-		if tryDnsapiSetNameservers(guid, "") {
+		if tryDnsapiSetNameservers(guid, familyAFInet, "") {
 			return nil
 		}
 		return runNetsh("interface", "ip", "set", "dns", "name="+name, "source=dhcp")
+	}
+	if tryDnsapiSetNameservers(guid, familyAFInet6, "") {
+		return nil
 	}
 	return runNetsh("interface", "ipv6", "set", "dns", "name="+name, "source=dhcp")
 }

@@ -958,7 +958,6 @@ func TestFreshDefaultsPowerAndDNS(t *testing.T) {
 	}
 }
 
-
 // --- ServerConfig: единственный писатель ---
 
 // Параллельные UpdateServerConfig не теряют записи: N горутин дописывают

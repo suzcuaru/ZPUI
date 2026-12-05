@@ -437,6 +437,14 @@ export default function ProxyPage({ status }) {
               <span className="pp-row-title" data-tooltip={t('tgproxy.fallbackCFDesc')} data-tooltip-pos="bottom">{t('tgproxy.fallbackCF')}</span>
               <Switch checked={tgConfig?.fallback_cf !== false} onChange={() => updateTgConfig({ fallback_cf: !(tgConfig?.fallback_cf !== false) })} />
             </div>
+            {/* Запасной порт моста: провайдер режет основной — супервизор
+                слушает этот (0 = выключено; поле аддитивное, биндинг тот же) */}
+            <div className="pp-row">
+              <span className="pp-row-title" data-tooltip={t('tgproxy.fallbackPortDesc')} data-tooltip-pos="bottom">{t('tgproxy.fallbackPort')}</span>
+              <input type="number" className="pp-input pp-input-num" min="0" max="65535" value={tgConfig?.fallback_port ?? 80}
+                onChange={e => { const n = parseInt(e.target.value, 10); if (n >= 0 && n <= 65535) updateTgConfig({ fallback_port: n }); }}
+                onBlur={e => { const n = parseInt(e.target.value, 10); if (!(n >= 0 && n <= 65535)) updateTgConfig({ fallback_port: 80 }); }} />
+            </div>
             <div className="pp-row">
               <span className="pp-row-title" data-tooltip={t('tgproxy.h2MediaDesc')} data-tooltip-pos="bottom">{t('tgproxy.h2Media')}</span>
               <Switch checked={tgConfig?.no_h2 !== true} onChange={() => updateTgConfig({ no_h2: !(tgConfig?.no_h2 === true) })} />

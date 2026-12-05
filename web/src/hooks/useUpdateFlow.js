@@ -170,9 +170,12 @@ export function initUpdateEvents() {
         checkZapretUpdate().catch(() => {});
         window.dispatchEvent(new CustomEvent('zpui:zapret-installed'));
       }
-      // Плагин браузера: модалка плагина и карточка в настройках перечитывают инфо.
+      // Плагин браузера: модалка плагина и карточка в настройках перечитывают
+      // инфо; обновлённый пакет оживает только после перезапуска браузеров —
+      // отдельный сигнал (слушатели сами разруливают, кто покажет диалог).
       if (d.component === 'extension') {
         window.dispatchEvent(new CustomEvent('zpui:extension-installed'));
+        if (d.ok) window.dispatchEvent(new CustomEvent('zpui:extension-restart-needed', { detail: { needRestart: true } }));
       }
     } else {
       set({ phase: 'error', error: d.error || '', noUpdate: false });

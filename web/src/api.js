@@ -92,6 +92,8 @@ const GET_ROUTES = {
   '/api/updates/check/zapret': (app) => app.CheckForUpdates(),
   '/api/updates/release-notes': (app, p) => app.GetReleaseNotes(p.version || ''),
   '/api/updates/source': (app) => app.GetUpdatesSource(),
+  '/api/updates/components': (app) => app.GetComponents(),
+  '/api/updates/component/status': (app, p) => app.GetComponentUpdateStatus(p.id || ''),
   '/api/zapret/local': (app) => app.HasLocalZapret(),
   '/api/zapret/system-service': (app) => app.HasSystemZapretService(),
   '/api/zapret/install-log': (app) => app.GetInstallLog(),
@@ -123,6 +125,8 @@ const GET_ROUTES = {
   '/api/dns/config': (app) => app.GetDnsConfig(),
   '/api/dns/remote': (app) => app.GetDnsRemoteProviders(),
   '/api/dns/current': (app) => app.GetCurrentDns(),
+  '/api/dns/proxy': (app) => app.GetDnsProxyStatus(),
+  '/api/warp/status': (app) => app.GetWarpStatus(),
   '/api/socks/status': (app) => app.GetSocksStatus(),
   '/api/mcp/info': (app) => app.GetMcpInfo(),
   '/api/extension/info': (app) => app.GetExtensionInfo(),
@@ -132,10 +136,13 @@ const GET_ROUTES = {
   '/api/zapret/strategy-content': (app, p) => app.GetStrategyContent((p && p.filename) || ''),
   '/api/zapret/strategy-lua': (app, p) => app.GetStrategyLuaToggles((p && p.filename) || ''),
   '/api/zapret/strategy-validate-live': (app, p) => app.ValidateStrategyLive((p && p.filename) || ''),
+  // ── SMART-конструктор (MCP smart_get): снимок конфига + applied-верификация ──
+  '/api/zapret/smart': (app) => app.SmartGet(),
   '/api/zapret/lua-scripts': (app) => app.GetLuaScripts(),
   '/api/zapret/lua-script': (app, p) => app.GetLuaScript((p && p.scope) || 'user', (p && p.name) || ''),
   '/api/service/panel': (app) => app.GetZsvcPanel(),
   '/api/startup/ready': (app) => app.GetStartupReady(),
+  '/api/startup/log': (app, p) => app.LogStartup((p && p.step) || '', (p && p.pct) || 0, (p && p.msg) || ''),
   '/api/zapret/service-autostart': (app) => app.GetZapretServiceAutostart(),
   '/api/resources/details': (app, p) => app.ResourceDetails((p && p.type) || 'standard'),
   '/api/cache/info': (app) => app.GetCacheInfo(),
@@ -162,6 +169,7 @@ const POST_ROUTES = {
   '/api/zapret/skip-resources/save': (app, b) => app.SaveSkipResources(b.content || ''),
   '/api/zapret/skip-resources/add': (app, b) => app.AddSkipResource(b.host || ''),
   '/api/lists/refresh': (app) => app.RefreshServerLists(),
+  '/api/warp/toggle': (app, b) => app.ToggleWarp(!!(b && b.on)),
   '/api/zapret/full-reinstall': (app) => app.FullReinstall(),
   '/api/tgproxy/config': (app, b) => app.SetTgProxyConfig(b || {}),
   '/api/tgproxy/start': (app) => app.TgProxyStart(),
@@ -177,7 +185,9 @@ const POST_ROUTES = {
   // ── Браузерный плагин: пакет из components\extension\ в Chromium-браузеры ──
   '/api/extension/install': (app, b) => app.InstallExtension((b && b.ids) || []),
   '/api/extension/uninstall': (app, b) => app.UninstallExtension((b && b.ids) || []),
+  '/api/extension/uninstall-full': (app, b) => app.UninstallExtensionFull((b && b.ids) || []),
   '/api/extension/open': (app, b) => app.OpenExtensionPage((b && b.id) || ''),
+  '/api/extension/restart': (app, b) => app.RestartExtensionBrowsers((b && b.ids) || []),
   '/api/extension/update': (app, b) => app.UpdateExtension(...((b && b.ids) || [])),
   '/api/system/fix-hvci': (app) => app.FixHvci(),
   '/api/zapret/install-engine': (app) => app.InstallZapretEngine(),
@@ -186,6 +196,10 @@ const POST_ROUTES = {
   '/api/zapret/save-strategy': (app, b) => app.SaveStrategyContent((b && b.filename) || '', (b && b.content) || ''),
   '/api/zapret/copy-strategy': (app, b) => app.CopyStrategy((b && b.filename) || '', (b && b.name) || ''),
   '/api/zapret/validate-strategy': (app, b) => app.ValidateStrategy((b && b.content) || ''),
+  // ── SMART-конструктор (MCP smart_set / smart_apply): whitelisted-конфиг →
+  // регенерация файла → установка через штатный SetStrategy/InstallService ──
+  '/api/zapret/smart/set': (app, b) => app.SmartSet((b && b.config) || {}),
+  '/api/zapret/smart/apply': (app) => app.SmartApply(),
   '/api/zapret/strategy-lua/toggle': (app, b) => app.SetStrategyLuaToggle((b && b.filename) || '', (b && b.fn) || '', !!(b && b.enabled)),
   '/api/zapret/lua-script/save': (app, b) => app.SaveLuaScript((b && b.scope) || 'user', (b && b.name) || '', (b && b.content) || ''),
   '/api/zapret/lua-script/create': (app, b) => app.CreateLuaScript((b && b.name) || ''),
@@ -207,7 +221,7 @@ const POST_ROUTES = {
   '/api/account/delete': (app, b) => app.V4DeleteAccount((b && b.code) || ''),
   '/api/account/devices/kill': (app, b) => app.V4SessionKill(Number(b && b.session_id) || 0),
   '/api/account/devices/unbind': (app, b) => app.V4DeviceUnbind((b && b.device_id) || ''),
-  '/api/feedback/send': (app, b) => app.V4FeedbackSend((b && b.topic) || '', (b && b.message) || ''),
+  '/api/feedback/send': (app, b) => app.V4FeedbackSend((b && b.topic) || '', (b && b.message) || '', (b && b.tag) || ''),
   // Баг-репорт из модалки ошибки: на сервер уходит обычное обращение (тема
   // bug), но в message — JSON с действием пользователя, кодом/текстом
   // ошибки, состоянием движка, диагностика́ми и хвостом журнала (собирает
@@ -224,6 +238,7 @@ const POST_ROUTES = {
   '/api/dns/custom/save': (app, b) => app.SaveDnsCustom(
     (b && b.id) || '',
     (b && b.name) || '',
+    (b && b.type) || '',
     (b && b.primary) || '',
     (b && b.secondary) || '',
     (b && b.doh) || '',
@@ -240,6 +255,9 @@ const POST_ROUTES = {
   '/api/resource-check-deep': (app, b) => app.CheckResourceDeep(b.url || ''),
   '/api/resource-add': (app, b) => app.AddHostToUserList(b.host || ''),
   '/api/resource-add-batch': (app, b) => app.AddHostsToUserList(b.hosts || []),
+  // ── DoH-суффикс (обход NXDOMAIN-подмены): биндинги MCP go-агента ──
+  '/api/dns/suffix/add': (app, b) => app.AddDnsPoisonSuffix((b && (b.domain || b.host)) || ''),
+  '/api/dns/suffix/remove': (app, b) => app.RemoveDnsPoisonSuffix((b && (b.domain || b.host)) || ''),
   '/api/strategy/test-single': (app, b) => app.TestSingleStrategy(b.filename || '', !!(b && b.game)),
   '/api/strategy/cancel': (app) => app.CancelAutoTest(),
   '/api/autostart/enable': (app) => app.EnableAutostart(),
@@ -266,6 +284,8 @@ const POST_ROUTES = {
   '/api/updates/apply': (app) => app.ApplyZPUISetup(),
   '/api/updates/download-zapret': (app) => app.DownloadZapretUpdate(),
   '/api/updates/source': (app, b) => app.SetUpdatesSource((b && b.source) || ''),
+  '/api/updates/component/update': (app, b) => app.UpdateComponent((b && b.id) || ''),
+  '/api/updates/component/mode': (app, b) => app.SetComponentUpdateMode((b && b.id) || '', (b && b.mode) || ''),
   '/api/updates/apply-zapret': (app) => app.ApplyZapretPackage(),
   '/api/zapret/auto-install': (app) => app.AutoInstallZapret(),
   '/api/zapret/install-service-logged': (app, b) => app.InstallServiceLogged(b.strategy || ''),

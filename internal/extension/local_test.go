@@ -39,8 +39,12 @@ func TestWritePackageToRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != File {
-		t.Fatalf("должен остаться только %s, найдено: %d записей", File, len(entries))
+	if len(entries) != 2 {
+		t.Fatalf("должны остаться только %s и version.txt, найдено: %d записей", File, len(entries))
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "version.txt"))
+	if err != nil || strings.TrimSpace(string(data)) != "3.0.0" {
+		t.Fatalf("version.txt = %q err=%v, want 3.0.0", string(data), err)
 	}
 }
 

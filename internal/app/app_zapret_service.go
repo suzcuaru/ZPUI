@@ -7,11 +7,9 @@ import (
 	"strings"
 	"time"
 
-
 	"zpui/internal/database"
 	"zpui/internal/executil"
 )
-
 
 // ============================================================
 // WINDOWS SERVICE
@@ -100,11 +98,13 @@ func (a *App) HasLocalZapret() bool {
 }
 
 func (a *App) HasSystemZapretService() bool {
-	output, err := executil.RunWithTimeout(5*time.Second, "sc", "query", "zapret")
-	if err != nil {
-		return false
+	for _, name := range []string{"winws2", "zapret"} {
+		output, err := executil.RunWithTimeout(5*time.Second, "sc", "query", name)
+		if err == nil && strings.Contains(output, name) {
+			return true
+		}
 	}
-	return strings.Contains(output, "zapret")
+	return false
 }
 
 func (a *App) RemoveSystemZapretService() map[string]interface{} {

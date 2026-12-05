@@ -9,7 +9,6 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-
 // ============================================================
 // EXTERNAL
 // ============================================================
@@ -79,7 +78,7 @@ func (a *App) HealthCheck() map[string]interface{} {
 
 	xdRunning := a.xboxDns.IsEnabled()
 	xdHealth := ComponentHealth{
-		Name:    "Xbox DNS",
+		Name:    "DNS",
 		Status:  "stopped",
 		Running: xdRunning,
 	}

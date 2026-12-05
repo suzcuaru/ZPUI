@@ -75,7 +75,7 @@ func main() {
 
 	err = wails.Run(&options.App{
 		Title:            "Обновление ZPUI " + version,
-		Width:            680,
+		Width:            760,
 		Height:           480,
 		DisableResize:    true,
 		Frameless:        true,
@@ -86,8 +86,12 @@ func main() {
 		OnStartup: app.Startup,
 		Bind:      []interface{}{app},
 		Windows: &windows.Options{
-			WebviewIsTransparent: false,
-			WindowIsTranslucent:  false,
+			// Настоящая альфа: Wails ставит окну WS_EX_NOREDIRECTIONBITMAP,
+			// BackdropType None (DWMSBT_NONE) убирает системную подложку
+			// (mica/blur) — углы, прозрачные в CSS, показывают рабочий стол.
+			WebviewIsTransparent: true,
+			WindowIsTranslucent:  true,
+			BackdropType:         windows.None,
 		},
 	})
 	if err != nil {

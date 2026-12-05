@@ -45,7 +45,7 @@ func GetSystemResources() SystemResources {
 	exePath, _ := os.Executable()
 	exeName := filepath.Base(exePath)
 
-	processes := []string{exeName, "winws.exe"}
+	processes := []string{exeName, "winws2.exe", "winws.exe"}
 	for _, name := range processes {
 		if info := getProcessInfo(name); info != nil {
 			if strings.EqualFold(name, exeName) {

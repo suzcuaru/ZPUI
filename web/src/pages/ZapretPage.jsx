@@ -8,6 +8,7 @@ import { useToast } from '../context/ToastContext';
 import AutoSwitchToggle from '../components/zapret/AutoSwitchToggle';
 import StrategiesTab from '../components/zapret/StrategiesTab';
 import ListsTab from '../components/zapret/ListsTab';
+import SmartPanel from '../components/zapret/SmartPanel';
 import FiltersPanel from '../components/zapret/FiltersPanel';
 
 export default function ZapretPage({ status, onOpenDiagnostics, zapretLoading, onZapretToggle }) {
@@ -110,12 +111,14 @@ export default function ZapretPage({ status, onOpenDiagnostics, zapretLoading, o
 
       <div className="subtabs">
         <button className={'subtab' + (subtab === 'strategies' ? ' active' : '')} onClick={() => setSubtab('strategies')}>{t('zapret.strategies')}</button>
+        <button className={'subtab' + (subtab === 'smart' ? ' active' : '')} onClick={() => setSubtab('smart')}>{t('zapret.smart.tab')}</button>
         <button className={'subtab' + (subtab === 'lists' ? ' active' : '')} onClick={() => setSubtab('lists')}>{t('zapret.lists')}</button>
         <span id="strat-hide-slot" className="subtabs-right" />
       </div>
 
       <div className="zp-tab-body">
         {subtab === 'strategies' && <StrategiesTab status={status} zRun={zRun} />}
+        {subtab === 'smart' && <SmartPanel status={status} zRun={zRun} />}
         {subtab === 'lists' && <ListsTab />}
       </div>
 

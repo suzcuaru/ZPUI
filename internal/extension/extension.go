@@ -1,16 +1,21 @@
 // Пакет браузерного расширения ZPUI: установка в Chromium-браузеры
-// (Chrome, Edge, Яндекс, Opera, Brave, Vivaldi) механизлом external extensions.
+// (Chrome, Edge, Яндекс, Opera, Brave, Vivaldi) через две точки.
 //
-// Как это работает (проверено на Chrome 158 и Edge 158): браузер при старте
-// читает HKCU\Software\<вендор>\<браузер>\Extensions\<ID> и ставит пакет из
-// значения `path`. Работает ТОЛЬКО подписанный CRX3: распакованная папка и
-// zip в `path` молча игнорируются. Пакета два: в установке приложения
-// (components\extension\) и standalone — %LOCALAPPDATA%\ZPUI\extension\,
-// его кладёт ZPUI-Extension-Setup (cmd\extsetup).
+// Внешняя регистрация (проверено на Chrome 158 и Edge 158): браузер при
+// старте читает HKCU\Software\<вендор>\<браузер>\Extensions\<ID> и ставит
+// пакет из значения `path`. Работает ТОЛЬКО подписанный CRX3: распакованная
+// папка и zip в `path` молча игнорируются. Пакет канонический — один:
+// standalone-каталог %LOCALAPPDATA%\ZPUI\extension (EnsureLocalPackage
+// держит там свежий CRX; регистрации ссылаются только на него — скачок пути
+// между каталогами браузер трактовал как новую установку и сбрасывал
+// включённость).
 //
-// Chromium не из магазина включает внешнее расширение в отключённом виде —
-// пользователь включает его один раз на странице расширений браузера
-// (OpenExtensionsPage открывает её прямо на карточке).
+// Forced-install (forcelist.go): политика ExtensionInstallForcelist —
+// браузер сам скачивает пакет с сервера управления и включает его;
+// пользователь выключить не может. Приоритет политики выше внешней записи,
+// записи не конфликтуют. External-путь остаётся запасным на случай, когда
+// сервер недоступен: плагин появится в выключенном виде, включится политикой
+// при первом же успешном старте браузера.
 //
 // Стабильный ID = хеш публичного ключа из manifest.json ("key"). Приватный
 // ключ живёт в ZPUI-Extension\build\key.pem (в дистрибутив не входит):
@@ -26,12 +31,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/sys/windows/registry"
 
+	"zpui/internal/components"
 	"zpui/internal/executil"
 )
 
@@ -53,30 +60,42 @@ type Browser struct {
 	// Profiles — каталоги профилей относительно ${LOCALAPPDATA}: внутри
 	// Profile* / Default с файлом Preferences, либо сам каталог (Opera).
 	Profiles []string
+	// Policies — ключ forced-install (ExtensionInstallForcelist) относительно
+	// HKCU\Software; "" — политика для браузера не заявлена, работает только
+	// внешний путь.
+	Policies string
 }
 
 var browsers = []Browser{
 	{ID: "chrome", Name: "Google Chrome", Key: `Software\Google\Chrome\Extensions`, Exe: "chrome.exe",
 		Paths:    []string{`Google\Chrome\Application\chrome.exe`},
-		Profiles: []string{`Google\Chrome\User Data`}, Scope: "chrome"},
+		Profiles: []string{`Google\Chrome\User Data`}, Scope: "chrome",
+		Policies: `Software\Policies\Google\Chrome\ExtensionInstallForcelist`},
 	{ID: "edge", Name: "Microsoft Edge", Key: `Software\Microsoft\Edge\Extensions`, Exe: "msedge.exe",
 		Paths:    []string{`Microsoft\Edge\Application\msedge.exe`},
-		Profiles: []string{`Microsoft\Edge\User Data`}, Scope: "edge"},
+		Profiles: []string{`Microsoft\Edge\User Data`}, Scope: "edge",
+		Policies: `Software\Policies\Microsoft\Edge\ExtensionInstallForcelist`},
 	{ID: "yandex", Name: "Яндекс Браузер", Key: `Software\Yandex\YandexBrowser\Extensions`, Exe: "browser.exe",
 		Paths:    []string{`Yandex\YandexBrowser\Application\browser.exe`},
-		Profiles: []string{`Yandex\YandexBrowser\User Data`}, Scope: "browser"},
+		Profiles: []string{`Yandex\YandexBrowser\User Data`}, Scope: "browser",
+		Policies: `Software\Policies\Yandex\YandexBrowser\ExtensionInstallForcelist`},
 	// Opera / Brave / Vivaldi: ветки по устройству Chromium и таблице вендоров
 	// Chromium; на живых браузерах не проверялись — если ветка не подхватится,
-	// пакет в этом браузере просто не появится (ошибки не будет).
+	// пакет в этом браузере просто не появится (ошибки не будет). Политики:
+	// путь у Brave и Vivaldi по ADMX-шаблонам вендоров, у Opera не
+	// гарантирован — там остаётся и внешний путь.
 	{ID: "opera", Name: "Opera", Key: `Software\Opera Software\Extensions`, Exe: "opera.exe",
 		Paths:    []string{`Programs\Opera\launcher.exe`, `Opera\Application\opera.exe`},
-		Profiles: []string{`Opera Software\Opera Stable`, `Programs\Opera`}, Scope: "opera"},
+		Profiles: []string{`Opera Software\Opera Stable`, `Programs\Opera`}, Scope: "opera",
+		Policies: `Software\Policies\Opera\Opera\ExtensionInstallForcelist`},
 	{ID: "brave", Name: "Brave", Key: `Software\BraveSoftware\Brave-Browser\Extensions`, Exe: "brave.exe",
 		Paths:    []string{`BraveSoftware\Brave-Browser\Application\brave.exe`},
-		Profiles: []string{`BraveSoftware\Brave-Browser\User Data`}, Scope: "brave"},
+		Profiles: []string{`BraveSoftware\Brave-Browser\User Data`}, Scope: "brave",
+		Policies: `Software\Policies\BraveSoftware\Brave\ExtensionInstallForcelist`},
 	{ID: "vivaldi", Name: "Vivaldi", Key: `Software\Vivaldi\Extensions`, Exe: "vivaldi.exe",
 		Paths:    []string{`Vivaldi\Application\vivaldi.exe`},
-		Profiles: []string{`Vivaldi\User Data`}, Scope: "vivaldi"},
+		Profiles: []string{`Vivaldi\User Data`}, Scope: "vivaldi",
+		Policies: `Software\Policies\Vivaldi\ExtensionInstallForcelist`},
 }
 
 // roots — где ищем браузеры. Пользовательские установки и HKCU не требуют
@@ -191,6 +210,22 @@ func LocalVersion() string {
 	return v
 }
 
+// RemoveLocalPackage — удалить standalone-каталог с пакетом
+// (%LOCALAPPDATA%\ZPUI\extension): часть семантики «удалить полностью»
+// в модалке (обычное Uninstall снимает только регистрацию и политику).
+// nil, когда каталога уже нет. Пакет в установке приложения
+// (components\extension) не трогается — он часть дистрибутива.
+func RemoveLocalPackage() error {
+	return removeLocalPackageIn(LocalDir())
+}
+
+func removeLocalPackageIn(dir string) error {
+	if _, err := os.Stat(dir); err != nil {
+		return nil
+	}
+	return os.RemoveAll(dir)
+}
+
 // ReadVersion — версия из manifest.json внутри CRX-пакета.
 func ReadVersion(path string) (string, error) {
 	data, err := os.ReadFile(path)
@@ -219,10 +254,30 @@ type Status struct {
 	Running          bool   `json:"running"` // запущен — нужен перезапуск
 	HasExtension     bool   `json:"has_extension"`
 	InstalledVersion string `json:"installed_version"`
+	// ProfileVersion — версия, реально распакованная в профиле браузера
+	// (то, что браузер запускает сейчас). InstalledVersion из реестра может
+	// обгонять её: браузер подтянет новую версию только после рестарта.
+	ProfileVersion string `json:"profile_version"`
+	// OutdatedInProfile — в профиле распакована более старая версия, чем
+	// записана в реестре / лежит в пакете: «в браузере стоит старая версия».
+	OutdatedInProfile bool `json:"outdated_in_profile"`
 	// State — состояние в самом браузере (по профилю): enabled | disabled |
 	// "" — браузер ещё не подхватил регистрацию.
-	State    string `json:"state"`
-	Selected bool   `json:"selected"`
+	State string `json:"state"`
+	// Forced — точка forced-install (политика) записана: браузер поставит и
+	// включит плагин сам, после перезапуска.
+	Forced   bool `json:"forced"`
+	Selected bool `json:"selected"`
+	// Enabled — достоверное «включён»: профиль показывает плагин включённым,
+	// либо записана политика (браузер принудительно держит его включённым).
+	Enabled bool `json:"enabled"`
+	// PendingRestart — регистрация/политика записаны, но профиль плагина ещё
+	// не показывает: браузер не перечитывал реестр — нужен его перезапуск.
+	PendingRestart bool `json:"pending_restart"`
+	// NeedsConfirmation — пакет стоит как внешний CRX и в профиле выключен,
+	// политики нет: Chromium в этом режиме включает плагин только по явному
+	// подтверждению пользователя (принудительного включения без политики нет).
+	NeedsConfirmation bool `json:"needs_confirmation"`
 }
 
 // Состояние плагина в самом браузере (из профиля, а не из реестра):
@@ -266,6 +321,55 @@ func Local(exeDir string) (path, ver, source string) {
 	return "", "", ""
 }
 
+// EnsureLocalPackage — канонический standalone-пакет в
+// %LOCALAPPDATA%\ZPUI\extension: если пакета приложения (components\extension)
+// нет или он новее — копирует его в standalone-каталог. Единый путь установки:
+// все внешние регистрации ссылаются только сюда, браузер не считает обновление
+// новой установкой по другому пути (сброс включённости).
+func EnsureLocalPackage(exeDir string) (path, ver string, err error) {
+	return ensureLocalPackage(exeDir, LocalDir())
+}
+
+func ensureLocalPackage(exeDir, dir string) (string, string, error) {
+	appPkg := PkgPath(exeDir)
+	appVer := ""
+	if appPkg != "" {
+		appVer, _ = ReadVersion(appPkg)
+	}
+	locPath := filepath.Join(dir, File)
+	locVer := ""
+	if _, statErr := os.Stat(locPath); statErr == nil {
+		locVer, _ = ReadVersion(locPath)
+	}
+	if locVer != "" && (appVer == "" || !newer(appVer, locVer)) {
+		return locPath, locVer, nil
+	}
+	if appPkg == "" {
+		if locVer != "" {
+			return locPath, locVer, nil
+		}
+		return "", "", errors.New("пакет расширения не найден")
+	}
+	data, err := os.ReadFile(appPkg)
+	if err != nil {
+		return "", "", err
+	}
+	if err := WritePackageTo(dir, data); err != nil {
+		return "", "", err
+	}
+	return locPath, appVer, nil
+}
+
+// UpdateURL — адрес Chromium update-манифеста для точки forced-install
+// (ExtensionInstallForcelist); "" — сервер управления не задан.
+func UpdateURL(server string) string {
+	server = strings.TrimRight(strings.TrimSpace(server), "/")
+	if server == "" {
+		return ""
+	}
+	return server + "/updates/extension/update.xml"
+}
+
 var stateCache = struct {
 	mu sync.Mutex
 	m  map[string]stateCacheItem
@@ -278,10 +382,11 @@ type stateCacheItem struct {
 }
 
 // profileState — сводка по одному файлу Preferences: есть ли в нём запись
-// о плагине и включён ли он.
+// о плагине, включён ли он и какая версия распакована (manifest.version).
 type profileState struct {
 	present int
 	enabled bool
+	version string
 }
 
 // readProfileState читает extensions.settings.<ID> из Preferences браузера.
@@ -307,14 +412,21 @@ func readProfileState(path string) profileState {
 				Settings map[string]struct {
 					State          *int  `json:"state"`
 					DisableReasons []int `json:"disable_reasons"`
+					Manifest       struct {
+						Version string `json:"version"`
+					} `json:"manifest"`
 				} `json:"settings"`
 			} `json:"extensions"`
 		}
 		if json.Unmarshal(data, &prefs) == nil {
 			if e, ok := prefs.Extensions.Settings[ID]; ok {
 				res.present++
-				// state 1 без причин отключения = включён.
-				if e.State != nil && *e.State == 1 && len(e.DisableReasons) == 0 {
+				res.version = e.Manifest.Version
+				// Современные Chromium ключ state вообще не пишут: включённость
+				// выражается только через disable_reasons (пусто/нет ключа =
+				// включён; [1] выключен пользователем, [256]/[8192] — внешний
+				// CRX без подтверждения). state==1 — только старые профили.
+				if (e.State == nil || *e.State == 1) && len(e.DisableReasons) == 0 {
 					res.enabled = true
 				}
 			}
@@ -327,41 +439,147 @@ func readProfileState(path string) profileState {
 	return res
 }
 
+// verGreater — строго ли версия a новее b; "" считается отсутствием версии.
+// Самодостаточное численное сравнение по сегментам: не зависит от инжекта
+// updater.CompareVersions (SetVersionCmp) и работает в тестах как есть.
+func verGreater(a, b string) bool {
+	if a == "" || a == b {
+		return false
+	}
+	if b == "" {
+		return true
+	}
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(pa) || i < len(pb); i++ {
+		x, y := 0, 0
+		if i < len(pa) {
+			x, _ = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			y, _ = strconv.Atoi(pb[i])
+		}
+		if x != y {
+			return x > y
+		}
+	}
+	return false
+}
+
+// profileSummary — состояние плагина по всем профилям браузера: StateEnabled /
+// StateDisabled / "" и наибольшая из распакованных в профилях версий.
+type profileSummary struct {
+	state   string
+	version string
+}
+
 // browserState — состояние плагина в профилях браузера: StateEnabled /
 // StateDisabled, либо "" (ни в одном профиле плагина нет).
 func (b Browser) browserState() string {
-	base := os.Getenv("LOCALAPPDATA")
+	return b.profileSummaryIn(os.Getenv("LOCALAPPDATA")).state
+}
+
+// profileSummary — состояние и версия плагина по реальным профилям браузера.
+func (b Browser) profileSummary() profileSummary {
+	return b.profileSummaryIn(os.Getenv("LOCALAPPDATA"))
+}
+
+// browserStateIn — browserState относительно заданного корня профилей
+// (вместо %LOCALAPPDATA% — для тестов на временных каталогах).
+func (b Browser) browserStateIn(base string) string {
+	return b.profileSummaryIn(base).state
+}
+
+// profileSummaryIn — состояние и версия плагина по профилям относительно
+// заданного корня. Запись о расширении Chromium на Windows хранит в
+// «Secure Preferences» (защищённые настройки), «Preferences» — запасной
+// источник; смотрим оба. Версию берём из manifest записи — это то, что
+// браузер реально распаковал (реестр может обгонять профиль до рестарта);
+// если manifest.version нет — фолбэк на распакованные каталоги
+// Extensions\<ID>\<версия>_0.
+func (b Browser) profileSummaryIn(base string) profileSummary {
 	if base == "" {
-		return ""
+		return profileSummary{}
 	}
 	present, enabled := 0, false
+	sum := profileSummary{}
 	for _, rel := range b.Profiles {
 		root := filepath.Join(base, filepath.FromSlash(rel))
 		if st, err := os.Stat(root); err != nil || !st.IsDir() {
 			continue
 		}
 		// Сам каталог — профиль (Opera), либо подкаталоги Default / Profile*.
-		prefs := []string{filepath.Join(root, "Preferences")}
+		dirs := []string{root}
 		if entries, err := os.ReadDir(root); err == nil {
 			for _, e := range entries {
 				if e.IsDir() {
-					prefs = append(prefs, filepath.Join(root, e.Name(), "Preferences"))
+					dirs = append(dirs, filepath.Join(root, e.Name()))
 				}
 			}
 		}
-		for _, p := range prefs {
-			ps := readProfileState(p)
-			present += ps.present
-			enabled = enabled || ps.enabled
+		for _, d := range dirs {
+			prefsVer, prefsPresent := "", false
+			for _, name := range []string{"Preferences", "Secure Preferences"} {
+				ps := readProfileState(filepath.Join(d, name))
+				if ps.present == 0 {
+					continue
+				}
+				prefsPresent = true
+				present += ps.present
+				enabled = enabled || ps.enabled
+				if verGreater(ps.version, prefsVer) {
+					prefsVer = ps.version
+				}
+			}
+			if !prefsPresent {
+				continue
+			}
+			// Запись в Preferences может не нести manifest.version, а каталог
+			// распакованной версии в профиле есть — верен он тоже. Версия
+			// учитывается только при записи о плагине (забытый каталог без
+			// записи версию «не установленного» плагина не даёт).
+			if dver := dirVersion(filepath.Join(d, "Extensions", ID)); verGreater(dver, prefsVer) {
+				prefsVer = dver
+			}
+			if verGreater(prefsVer, sum.version) {
+				sum.version = prefsVer
+			}
 		}
 	}
-	if enabled {
-		return StateEnabled
+	switch {
+	case enabled:
+		sum.state = StateEnabled
+	case present > 0:
+		sum.state = StateDisabled
 	}
-	if present > 0 {
-		return StateDisabled
+	return sum
+}
+
+// dirVersion — наибольшая версия из каталогов вида <версия>_0 в
+// Extensions\<ID>\ (то, что Chromium распаковал в профиль); "" — каталога нет.
+func dirVersion(extDir string) string {
+	entries, err := os.ReadDir(extDir)
+	if err != nil {
+		return ""
 	}
-	return ""
+	best := ""
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		v := e.Name()
+		if i := strings.LastIndexByte(v, '_'); i > 0 {
+			if _, serr := strconv.Atoi(v[i+1:]); serr != nil {
+				continue
+			}
+			v = v[:i]
+		} else {
+			continue
+		}
+		if verGreater(v, best) {
+			best = v
+		}
+	}
+	return best
 }
 
 // regPathExists — существует ли пакет, на который ссылается запись реестра.
@@ -379,34 +597,95 @@ func regPathExists(b Browser) bool {
 	return err == nil
 }
 
+// deriveStates — вычисление производных статусов из четырёх фактов:
+// стоит ли внешняя регистрация, записана ли политика, что показывает
+// профиль браузера (StateEnabled/StateDisabled/"") и отстаёт ли версия
+// в профиле от записанной в реестр/пакет (outdated).
+//   - enabled: профиль включён либо политика записана (браузер принудительно
+//     включит и не даст выключить);
+//   - pending_restart: регистрация/политика есть, но профиль ещё не
+//     показывает включённый плагин (записи нет или осталась старая
+//     «выключен») — браузер не перечитывал реестр, нужен перезапуск;
+//     либо профиль включён, но распакована старая версия, а рестарт
+//     доставит новую (реестр новее профиля, либо политика обновит с сервера);
+//   - needs_confirmation: в профиле выключен и политики нет — внешний CRX
+//     ждёт подтверждения пользователя (принудительного включения без
+//     политики Chromium не имеет).
+func deriveStates(registered, forced bool, state string, outdated bool) (enabled, pending, needsConfirmation bool) {
+	enabled = state == StateEnabled || forced
+	// Перезапуск нужен, когда браузер ещё не перечитывал реестр (записи в
+	// профиле нет) либо включение придёт политикой при его старте. Выключенный
+	// без политики плагин перезапуск не включает — там нужно подтверждение
+	// пользователя, не pending_restart (UI показывает его вместо «Включить»).
+	switch {
+	case state == "":
+		pending = registered || forced
+	case state == StateEnabled:
+		pending = outdated && (registered || forced)
+	default:
+		pending = forced
+	}
+	needsConfirmation = state == StateDisabled && !forced
+	return enabled, pending, needsConfirmation
+}
+
 // List — браузеры на этой машине и состояние расширения в каждом.
 // has_extension = расширение стоит в браузере: регистрация в реестре или
 // запись в профиле (выключенное тоже считается установленным).
 // state — состояние в профиле: enabled | disabled | "" (браузер ещё не
-// подхватил регистрацию — нужен его перезапуск).
+// подхватил регистрацию — нужен его перезапуск). installed_version — что
+// реально запускает браузер: версия из профиля, а без записи в профиле —
+// из реестра (зарегистрирована, но ещё не подхвачена).
 func List(exeDir string) []Status {
+	_, pkgVer, _ := Local(exeDir)
 	out := make([]Status, 0, len(browsers))
 	for _, b := range browsers {
 		exe := b.findExe()
 		ver, state := "", ""
+		registered := false
+		sum := profileSummary{}
 		if exe != "" {
 			// Регистрация есть, а пакета, на который она ссылается, уже нет —
 			// браузер снимет расширение при старте, считаем не установленным.
 			if v := regVersion(b); v != "" && regPathExists(b) {
 				ver = v
+				registered = true
 			}
-			state = b.browserState()
+			sum = b.profileSummary()
+			state = sum.state
 		}
+		forced := b.Policies != "" && forcelistSet(b)
+		// «В браузере стоит старая версия»: профиль распаковал более раннюю,
+		// чем записано в реестре / лежит в пакете. pending_restart из этого
+		// загорается, только если рестарт реально доставит новое: реестр
+		// новее профиля, либо политика обновит пакет с сервера.
+		outdated := sum.version != "" && (verGreater(ver, sum.version) || verGreater(pkgVer, sum.version))
+		pendingOutdated := sum.version != "" && (verGreater(ver, sum.version) ||
+			(forced && verGreater(pkgVer, sum.version)))
+		enabled, pending, needsConf := deriveStates(registered, forced, state, pendingOutdated)
 		has := ver != "" || state != ""
+		// installed_version — что реально запускает браузер: версия из профиля
+		// (запись есть), а без записи — из реестра (зарегистрирована, но ещё
+		// не подхвачена браузером).
+		installed := ver
+		if state != "" && sum.version != "" {
+			installed = sum.version
+		}
 		out = append(out, Status{
-			ID:               b.ID,
-			Name:             b.Name,
-			Found:            exe != "",
-			Running:          exe != "" && b.isRunning(),
-			HasExtension:     has,
-			InstalledVersion: ver,
-			State:            state,
-			Selected:         has,
+			ID:                b.ID,
+			Name:              b.Name,
+			Found:             exe != "",
+			Running:           exe != "" && b.isRunning(),
+			HasExtension:      has,
+			InstalledVersion:  installed,
+			ProfileVersion:    sum.version,
+			OutdatedInProfile: outdated,
+			State:             state,
+			Forced:            forced,
+			Selected:          has,
+			Enabled:           enabled,
+			PendingRestart:    pending,
+			NeedsConfirmation: needsConf,
 		})
 	}
 	return out
@@ -453,8 +732,12 @@ func write(b Browser, pkg, ver string) error {
 	return k.SetStringValue("version", ver)
 }
 
-// Uninstall — снимает регистрацию расширения в выбранных браузерах
-// (браузер уберёт его при следующем старте).
+// Uninstall — снимает регистрацию расширения в выбранных браузерах:
+// внешнюю запись реестра и точку forced-install (браузер уберёт его при
+// следующем старте). «Удалить полностью» (плюс standalone-пакет) —
+// app-биндинг UninstallExtensionFull поверх этого вызова. Записи при старте
+// ZPUI никто не восстанавливает: установка — только явное действие юзера
+// (решение владельца).
 func Uninstall(ids []string) map[string]string {
 	fails := map[string]string{}
 	for _, id := range ids {
@@ -466,8 +749,30 @@ func Uninstall(ids []string) map[string]string {
 		if err := registry.DeleteKey(registry.CURRENT_USER, regKey(b)); err != nil && !errors.Is(err, registry.ErrNotExist) {
 			fails[id] = err.Error()
 		}
+		if err := clearForcelist(b); err != nil {
+			fails[id] = err.Error()
+		}
 	}
 	return fails
+}
+
+// RegistrationPath — путь пакета в текущей внешней регистрации браузера
+// ("" — регистрации нет). Для контроля каноничности пути при старте.
+func RegistrationPath(id string) string {
+	b, ok := byID(id)
+	if !ok {
+		return ""
+	}
+	k, err := registry.OpenKey(registry.CURRENT_USER, regKey(b), registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	p, _, err := k.GetStringValue("path")
+	if err != nil {
+		return ""
+	}
+	return p
 }
 
 // OpenExtensionsPage — открывает в браузере страницу расширений на карточке
@@ -492,7 +797,8 @@ func WritePackage(exeDir string, data []byte) error {
 // WritePackageTo — атомарная замена пакета в произвольном каталоге
 // (standalone-установщик пишет его в %LOCALAPPDATA%\ZPUI\extension).
 func WritePackageTo(dir string, data []byte) error {
-	if v, err := ReadVersionBytes(data); err != nil || v == "" {
+	v, err := ReadVersionBytes(data)
+	if err != nil || v == "" {
 		return errors.New("скачанный файл — не CRX-пакет расширения")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -506,6 +812,7 @@ func WritePackageTo(dir string, data []byte) error {
 		os.Remove(tmp)
 		return err
 	}
+	_ = components.WriteVersionAt(dir, v)
 	return nil
 }
 

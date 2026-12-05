@@ -1,8 +1,6 @@
 package config
 
-import (
-)
-
+import ()
 
 func (c *Config) GetAutoSwitchEnabled() bool {
 	c.mu.RLock()

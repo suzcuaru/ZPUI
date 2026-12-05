@@ -6,9 +6,7 @@ import (
 	"strings"
 	"time"
 	"zpui/internal/blockcheck"
-
 )
-
 
 // ============================================================
 // RESOURCE CHECKER (Block Checker)
@@ -23,11 +21,16 @@ func (a *App) CheckResource(rawURL string) map[string]interface{} {
 	checker := blockcheck.NewChecker(bc2.CheckTCP, bc2.CheckTLS, bc2.CheckHTTP, bc2.TimeoutSec)
 
 	provider := checker.GetProviderInfo()
-	direct := checker.Check(rawURL)
+	direct, bypass, engine := a.dualProbe(checker, rawURL)
+	dual := blockcheck.DecideDual(direct, bypass)
 
-	blocked := direct.Verdict != blockcheck.VerdictOK
+	host := blockcheck.HostOfURL(rawURL)
+	blocked := dual.Blocked
+	inList := a.isHostInUserList(host)
 
-	inList := a.isHostInUserList(direct.Host)
+	a.log.Info("resource-check", "dual check "+host+": status="+dual.Status+
+		" engine="+boolLabel(engine.Running)+" covered="+boolLabel(engine.Covered)+
+		" direct="+engine.DirectMode+" bypass="+engine.BypassMode)
 
 	// Frontend ResourceChecker.jsx chitaet PascalCase-kljuchi
 	// (report.Direct.Verdict, report.Direct.TCP.Ok, ...), poetomu sobiraem
@@ -36,8 +39,16 @@ func (a *App) CheckResource(rawURL string) map[string]interface{} {
 	return map[string]interface{}{
 		"report": map[string]interface{}{
 			"URL":    rawURL,
-			"Host":   direct.Host,
-			"Direct": directToMap(direct),
+			"Host":   host,
+			"Direct": modeToMap(direct),
+			"Bypass": modeToMap(bypass),
+			"Engine": map[string]interface{}{
+				"Running":    engine.Running,
+				"Covered":    engine.Covered,
+				"CoverList":  engine.CoverList,
+				"DirectMode": engine.DirectMode,
+				"BypassMode": engine.BypassMode,
+			},
 			"Provider": map[string]interface{}{
 				"IP":      provider.IP,
 				"ISP":     provider.ISP,
@@ -46,12 +57,36 @@ func (a *App) CheckResource(rawURL string) map[string]interface{} {
 				"Org":     provider.Org,
 				"ASN":     provider.ASN,
 			},
-			"Blocked":    blocked,
-			"BlockType":  direct.Verdict,
-			"InUserList": inList,
-			"CheckedAt":  time.Now().Format("2006-01-02 15:04:05"),
+			"Blocked":     blocked,
+			"BlockType":   direct.Verdict,
+			"Status":      dual.Status,
+			"StatusNotes": dual.Notes,
+			"InUserList":  inList,
+			"CheckedAt":   time.Now().Format("2006-01-02 15:04:05"),
 		},
 	}
+}
+
+// modeToMap — результат пробы (прямой/через обход) для фронта: базовые поля
+// режима плюс те же PascalCase-ключи слоёв, что читает ResourceChecker.jsx.
+func modeToMap(r blockcheck.ModeResult) map[string]interface{} {
+	m := map[string]interface{}{
+		"Ok":      r.OK,
+		"Verdict": r.Verdict,
+		"Notes":   r.Notes,
+		"Skipped": r.Skipped,
+	}
+	for k, v := range directToMap(r.Check) {
+		m[k] = v
+	}
+	return m
+}
+
+func boolLabel(v bool) string {
+	if v {
+		return "yes"
+	}
+	return "no"
 }
 
 // CheckResourceDeep выполняет глубокий анализ ресурса: проверяет сам URL,

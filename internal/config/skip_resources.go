@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-
 // skipResourcesFile returns the path to skip-resources.txt next to the config file.
 // This file is shipped with the application and contains pre-defined hosts
 // that should never be checked (always-down CDN endpoints, dead subdomains, etc).

@@ -5,7 +5,6 @@ import (
 	"strings"
 )
 
-
 // DataDir — каталог данных приложения (рядом с config.json).
 func (c *Config) DataDir() string {
 	c.mu.RLock()

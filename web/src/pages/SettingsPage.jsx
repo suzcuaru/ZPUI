@@ -5,10 +5,10 @@ import Modal from '../components/ui/Modal';
 import ThemeGallery from '../components/ThemeGallery';
 import { api, apiCall, apiCacheGet, apiCachePut } from '../api';
 import { useT } from '../i18n';
-import { ArrowRight, Trash2, RefreshCw, Download, AlertTriangle, Power, HardDriveDownload, Palette, Layers, Volume2, Database } from 'lucide-react';
+import { ArrowRight, Trash2, RefreshCw, Download, AlertTriangle, Power, HardDriveDownload, Palette, Layers, Volume2, Database, Puzzle } from 'lucide-react';
 import { usePolling } from '../hooks/usePolling';
 import { useDebouncedSave } from '../hooks/useDebouncedSave';
-import { useUpdateCheck } from '../hooks/useUpdateCheck';
+import { useUpdateCheck, checkZpuiUpdate, checkZapretUpdate } from '../hooks/useUpdateCheck';
 import { openUpdateModal, showUpdateModal, startExtensionUpdate, useUpdateFlow } from '../hooks/useUpdateFlow';
 import ThemeEditorTab from '../components/ThemeEditorTab';
 import { useConfirm } from '../components/ui/ConfirmDialog';
@@ -111,7 +111,11 @@ export default function SettingsPage({ status, onOpenLogs }) {
   // Автозапуск службы запрета (тип запуска в SCM): null = ещё не загружено.
   const [svcAuto, setSvcAuto] = useState(null);
   const [svcAutoBusy, setSvcAutoBusy] = useState(false);
-  const [settingsTab, setSettingsTab] = useState('general'); // под-вкладки: «Общие» | «Тема»
+  const [settingsTab, setSettingsTab] = useState('general'); // под-вкладки: «Общие» | «Данные» | «Тема»
+  // Вкладка «Данные и диагностика» — только тестировщикам: is_tester из
+  // /api/account/me (серверная роль || config dev_tester, контракт go-аудита).
+  // Поля нет / не тестировщик → вкладки нет вовсе; graceful по умолчанию.
+  const [isTester, setIsTester] = useState(false);
   const [themes, setThemes] = useState([]);        // слоты сохранённых тем [{id,name,theme}]
   const [activeCustomId, setActiveCustomId] = useState(null);
   const [galleryOpen, setGalleryOpen] = useState(false); // модалка-галерея «Своя тема»
@@ -120,6 +124,22 @@ export default function SettingsPage({ status, onOpenLogs }) {
 
   const { zpuiCheck, zapretCheck } = useUpdateCheck();
   const flow = useUpdateFlow();
+
+  // ── Вкладка «Общие» ──
+  const [manualCheckBusy, setManualCheckBusy] = useState(false);
+
+  // Быстрое действие «Проверить обновления сейчас»: существующие маршруты
+  // проверки ZPUI и Zapret, результаты подхватывают карточки (useUpdateCheck).
+  const runManualUpdateCheck = useCallback(async () => {
+    if (manualCheckBusy) return;
+    setManualCheckBusy(true);
+    try {
+      await checkZpuiUpdate();
+      await checkZapretUpdate();
+    } finally {
+      setManualCheckBusy(false);
+    }
+  }, [manualCheckBusy]);
 
   const loadConfig = async () => {
     const d = await api('GET', '/api/config');
@@ -192,7 +212,15 @@ export default function SettingsPage({ status, onOpenLogs }) {
     api('GET', '/api/zapret/service-autostart').then((r) => {
       if (r && !r.error) setSvcAuto(!!r.autostart);
     });
+    api('GET', '/api/account/me').then((r) => {
+      if (r && !r.error) setIsTester(r.is_tester === true);
+    });
   }, []);
+
+  // Гейт снялся, пока пользователь сидел на вкладке — уводим на «Общие».
+  useEffect(() => {
+    if (!isTester && settingsTab === 'data') setSettingsTab('general');
+  }, [isTester, settingsTab]);
 
   // Слоты тем: загрузка при старте и по событию zpui:themes-changed (редактор
   // и галерея диспатчат его после сохранения/удаления).
@@ -449,6 +477,40 @@ export default function SettingsPage({ status, onOpenLogs }) {
     window.addEventListener('zpui:extension-installed', onInstalled);
     return () => window.removeEventListener('zpui:extension-installed', onInstalled);
   }, []);
+  // Обновлённый пакет плагина оживает только после перезапуска браузеров:
+  // страница и модалка слушают один сигнал, stopImmediatePropagation оставляет
+  // диалог тому, кто успел первым (обычно страница — она смонтирована раньше).
+  const extRestartBusyRef = useRef(false);
+  useEffect(() => {
+    const onExtRestartNeeded = async (e) => {
+      if (!e.detail || !e.detail.needRestart) return;
+      e.stopImmediatePropagation();
+      if (extRestartBusyRef.current) return;
+      extRestartBusyRef.current = true;
+      try {
+        const r = await api('GET', EXT_INFO_ROUTE);
+        if (!r || r.error) return;
+        const targets = (r.browsers || []).filter((b) => b.found && b.has_extension && b.running);
+        if (targets.length === 0) return;
+        const ok = await confirm({
+          message: t('extension.updateRestartConfirm', { browsers: targets.map((b) => b.name).join(', ') }),
+          confirmText: t('extension.restartBtn'),
+        });
+        if (!ok) {
+          showToast(t('extension.updateRestartHint'), 'info');
+          return;
+        }
+        const rr = await api('POST', '/api/extension/restart', { ids: targets.map((b) => b.id) });
+        if (rr && rr.error) showToast(rr.error, 'error');
+        else showToast(t('extension.restartSent'), 'success');
+        loadExtInfo();
+      } finally {
+        extRestartBusyRef.current = false;
+      }
+    };
+    window.addEventListener('zpui:extension-restart-needed', onExtRestartNeeded);
+    return () => window.removeEventListener('zpui:extension-restart-needed', onExtRestartNeeded);
+  }, []);
   const updateExtension = useCallback(() => {
     if (extUpdating) return;
     startExtensionUpdate([]);
@@ -486,87 +548,106 @@ export default function SettingsPage({ status, onOpenLogs }) {
 
   return (
     <div className="settings-page">
-      <div className="set-subtabs" role="tablist" aria-label={t('settings.subtabs')}>
-        <button
-          role="tab"
-          aria-selected={settingsTab === 'general'}
-          className={'btn btn-sm' + (settingsTab === 'general' ? ' active' : '')}
-          onClick={() => setSettingsTab('general')}
-        >
-          {t('settings.tabGeneral')}
-        </button>
-        <button
-          role="tab"
-          aria-selected={settingsTab === 'data'}
-          className={'btn btn-sm' + (settingsTab === 'data' ? ' active' : '')}
-          onClick={() => setSettingsTab('data')}
-        >
-          <Database size={12} strokeWidth={2} />
-          {t('settings.tabData')}
-        </button>
-        <button
-          role="tab"
-          aria-selected={settingsTab === 'theme'}
-          className={'btn btn-sm' + (settingsTab === 'theme' ? ' active' : '')}
-          onClick={openThemeTab}
-        >
-          <Palette size={12} strokeWidth={2} />
-          {t('settings.tabTheme')}
-        </button>
+      <div className="set-toolbar">
+        <div className="set-subtabs" role="tablist" aria-label={t('settings.subtabs')}>
+          <button
+            role="tab"
+            aria-selected={settingsTab === 'general'}
+            className={'btn btn-sm' + (settingsTab === 'general' ? ' active' : '')}
+            onClick={() => setSettingsTab('general')}
+          >
+            {t('settings.tabGeneral')}
+          </button>
+          {isTester && (
+            <button
+              role="tab"
+              aria-selected={settingsTab === 'data'}
+              className={'btn btn-sm' + (settingsTab === 'data' ? ' active' : '')}
+              onClick={() => setSettingsTab('data')}
+            >
+              <Database size={12} strokeWidth={2} />
+              {t('settings.tabData')}
+            </button>
+          )}
+          <button
+            role="tab"
+            aria-selected={settingsTab === 'theme'}
+            className={'btn btn-sm' + (settingsTab === 'theme' ? ' active' : '')}
+            onClick={openThemeTab}
+          >
+            <Palette size={12} strokeWidth={2} />
+            {t('settings.tabTheme')}
+          </button>
+        </div>
       </div>
 
       {settingsTab === 'general' && (
       <div className="set-columns stagger tab-fade">
 
         <div className="section set-main-section">
-          <div className="section-title">{t('settings.appearanceSettings')}</div>
-          <div className="set-row">
-            <div className="set-row-info"><span className="set-row-title">{t('settings.theme')}</span></div>
-            <div className="set-theme-row">
-              <button className={'btn btn-sm' + (config.theme === 'system' ? ' active' : '')} onClick={() => handleTheme('system')}>{t('settings.systemTheme')}</button>
-              <button className={'btn btn-sm' + (config.theme === 'light' ? ' active' : '')} onClick={() => handleTheme('light')}>{t('settings.lightTheme')}</button>
-              <button className={'btn btn-sm' + (config.theme === 'dark' ? ' active' : '')} onClick={() => handleTheme('dark')}>{t('settings.darkTheme')}</button>
-              <button className={'btn btn-sm' + (config.theme === 'custom' ? ' active' : '')} onClick={handleThemeCustom}>{t('settings.themeCustom')}</button>
+          <div className="set-sub">
+            <div className="set-sub-head"><span className="set-sub-title">{t('settings.groupAppearance')}</span></div>
+            <div className="set-row">
+              <div className="set-row-info"><span className="set-row-title">{t('settings.theme')}</span></div>
+              <div className="set-theme-row">
+                <button className={'btn btn-sm' + (config.theme === 'system' ? ' active' : '')} onClick={() => handleTheme('system')}>{t('settings.systemTheme')}</button>
+                <button className={'btn btn-sm' + (config.theme === 'light' ? ' active' : '')} onClick={() => handleTheme('light')}>{t('settings.lightTheme')}</button>
+                <button className={'btn btn-sm' + (config.theme === 'dark' ? ' active' : '')} onClick={() => handleTheme('dark')}>{t('settings.darkTheme')}</button>
+                <button className={'btn btn-sm' + (config.theme === 'custom' ? ' active' : '')} onClick={handleThemeCustom}>{t('settings.themeCustom')}</button>
+              </div>
+            </div>
+            <div className="set-row">
+              <div className="set-row-info"><span className="set-row-title">{t('settings.language')}</span></div>
+              <div className="set-lang-row">
+                <button className={'btn btn-sm' + (lang === 'ru' ? ' active' : '')} onClick={() => handleLanguage('ru')}>RU</button>
+                <button className={'btn btn-sm' + (lang === 'en' ? ' active' : '')} onClick={() => handleLanguage('en')}>EN</button>
+              </div>
+            </div>
+            <div className="set-row set-sounds">
+              <div className="set-row-info">
+                <span className="set-row-title">{t('settings.sounds')}</span>
+                {soundsMuted && <span className="set-row-desc">{t('settings.soundsDescPower')}</span>}
+              </div>
+              <div className="set-sounds-ctl">
+                <Volume2 size={14} strokeWidth={2} className="set-sounds-ic" aria-hidden="true" />
+                <input
+                  type="range" min="0" max="100" step="5"
+                  className="set-sounds-vol slider-ui"
+                  disabled={soundsMuted || soundsCfg.enabled === false}
+                  value={soundsCfg.volume != null ? soundsCfg.volume : 60}
+                  aria-label={t('settings.soundsVolume')}
+                  style={{ '--val': rangePct(soundsCfg.volume != null ? soundsCfg.volume : 60, 0, 100) + '%' }}
+                  onChange={(e) => patchSounds({ volume: +e.target.value })} />
+                <Switch checked={soundsCfg.enabled === false ? false : true} onChange={() => patchSounds({ enabled: !(soundsCfg.enabled === false ? false : true) })} />
+              </div>
             </div>
           </div>
-          <div className="set-row">
-            <div className="set-row-info"><span className="set-row-title">{t('settings.language')}</span></div>
-            <div className="set-lang-row">
-              <button className={'btn btn-sm' + (lang === 'ru' ? ' active' : '')} onClick={() => handleLanguage('ru')}>RU</button>
-              <button className={'btn btn-sm' + (lang === 'en' ? ' active' : '')} onClick={() => handleLanguage('en')}>EN</button>
-            </div>
-          </div>
-          <div className="set-row set-sounds">
-            <div className="set-row-info">
-              <span className="set-row-title">{t('settings.sounds')}</span>
-              {soundsMuted && <span className="set-row-desc">{t('settings.soundsDescPower')}</span>}
-            </div>
-            <div className="set-sounds-ctl">
-              <Volume2 size={14} strokeWidth={2} className="set-sounds-ic" aria-hidden="true" />
-              <input
-                type="range" min="0" max="100" step="5"
-                className="set-sounds-vol slider-ui"
-                disabled={soundsMuted || soundsCfg.enabled === false}
-                value={soundsCfg.volume != null ? soundsCfg.volume : 60}
-                aria-label={t('settings.soundsVolume')}
-                style={{ '--val': rangePct(soundsCfg.volume != null ? soundsCfg.volume : 60, 0, 100) + '%' }}
-                onChange={(e) => patchSounds({ volume: +e.target.value })} />
-              <Switch checked={soundsCfg.enabled === false ? false : true} onChange={() => patchSounds({ enabled: !(soundsCfg.enabled === false ? false : true) })} />
-            </div>
-          </div>
-          <MiniRow label={t('settings.autoStartWindows')}>
-            <Switch checked={autostartOn} onChange={() => handleAutostart(!autostartOn)} loading={autostartBusy} />
-          </MiniRow>
-          <MiniRow label={t('settings.startMinimized')}><Switch checked={config.start_minimized || false} onChange={() => update({ start_minimized: !config.start_minimized })} /></MiniRow>
-          <MiniRow label={t('settings.closeToTray')}><Switch checked={config.close_to_tray !== false} onChange={() => update({ close_to_tray: !config.close_to_tray })} /></MiniRow>
-          <MiniRow label={t('settings.updateCheck')}><Switch checked={config.auto_update_check !== false} onChange={() => update({ auto_update_check: !config.auto_update_check })} /></MiniRow>
-          {/* Автозапуск SOCKS5 = тот же флаг, что и тумблер на вкладке прокси;
-              живой сервер поднимает фоновый синхронизатор в течение 10 секунд */}
-          <MiniRow label={t('settings.autoStartSocksProxy')}><Switch checked={config.proxy_enabled === true} onChange={() => update({ proxy_enabled: config.proxy_enabled !== true })} /></MiniRow>
-          <MiniRow label={t('settings.autoStartTgProxy')}><Switch checked={!!config.auto_start_proxy} onChange={() => update({ auto_start_proxy: !config.auto_start_proxy })} /></MiniRow>
 
-          <div className="set-notif-sub">
-            <span className="section-title">{t('settings.powerSaving')}</span>
+          <div className="set-sub set-sub-line">
+            <div className="set-sub-head"><span className="set-sub-title">{t('settings.groupBehavior')}</span></div>
+            <MiniRow label={t('settings.autoStartWindows')}>
+              <Switch checked={autostartOn} onChange={() => handleAutostart(!autostartOn)} loading={autostartBusy} />
+            </MiniRow>
+            <MiniRow label={t('settings.startMinimized')}><Switch checked={config.start_minimized || false} onChange={() => update({ start_minimized: !config.start_minimized })} /></MiniRow>
+            <MiniRow label={t('settings.closeToTray')}><Switch checked={config.close_to_tray !== false} onChange={() => update({ close_to_tray: !config.close_to_tray })} /></MiniRow>
+            {/* Автоочистка кеша при запуске: тот же ключ, что и тумблер
+                в модалке очистки кешей (CacheModal) */}
+            <div className="set-row">
+              <div className="set-row-info">
+                <span className="set-row-title">{t('cache.autoclean')}</span>
+                <span className="set-row-desc">{t('cache.autocleanDesc')}</span>
+              </div>
+              <Switch checked={config.cache_autoclean === true} onChange={() => update({ cache_autoclean: !(config.cache_autoclean === true) })} />
+            </div>
+            <MiniRow label={t('settings.updateCheck')}><Switch checked={config.auto_update_check !== false} onChange={() => update({ auto_update_check: !config.auto_update_check })} /></MiniRow>
+            {/* Автозапуск SOCKS5 = тот же флаг, что и тумблер на вкладке прокси;
+                живой сервер поднимает фоновый синхронизатор в течение 10 секунд */}
+            <MiniRow label={t('settings.autoStartSocksProxy')}><Switch checked={config.proxy_enabled === true} onChange={() => update({ proxy_enabled: config.proxy_enabled !== true })} /></MiniRow>
+            <MiniRow label={t('settings.autoStartTgProxy')}><Switch checked={!!config.auto_start_proxy} onChange={() => update({ auto_start_proxy: !config.auto_start_proxy })} /></MiniRow>
+          </div>
+
+          <div className="set-sub set-sub-line">
+            <div className="set-sub-head"><span className="set-sub-title">{t('settings.powerSaving')}</span></div>
             <MiniRow label={t('settings.powerSavingEnable')}>
               <Switch checked={config.power_saving || false} onChange={() => update({ power_saving: !config.power_saving })} />
             </MiniRow>
@@ -596,34 +677,52 @@ export default function SettingsPage({ status, onOpenLogs }) {
             )}
           </div>
 
-          <div className="set-row set-row-bottom" style={{ padding: '3px 0', marginTop: 'auto' }}>
-            <div className="set-row-info">
-              <span className="set-row-title">{t('settings.checkInterval')}</span>
-              <span className="set-row-desc">{t('settings.checkIntervalDesc')}</span>
-            </div>
-            <div className="set-interval-row">
-              {[5, 10, 15, 30].map(m => (
-                <button key={m} className={'btn btn-sm' + ((config.resource_check_interval || 10) === m ? ' active' : '')}
-                  onClick={() => update({ resource_check_interval: m })}>{m}m</button>
-              ))}
+          <div className="set-sub set-sub-line" style={{ marginTop: 'auto' }}>
+            <div className="set-row" style={{ padding: '3px 0' }}>
+              <div className="set-row-info">
+                <span className="set-row-title">{t('settings.checkInterval')}</span>
+                <span className="set-row-desc">{t('settings.checkIntervalDesc')}</span>
+              </div>
+              <div className="set-interval-row">
+                {[5, 10, 15, 30].map(m => (
+                  <button key={m} className={'btn btn-sm' + ((config.resource_check_interval || 10) === m ? ' active' : '')}
+                    onClick={() => update({ resource_check_interval: m })}>{m}m</button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
 
         <div className="set-side-col">
         <div className="section">
-          <div className="section-title set-section-title">
-            <span>{t('settings.updates')}</span>
-            <span className="inline-row" style={{ gap: 8 }}>
-              <span className="ms muted">{t('settings.updSource')}</span>
-              <Select
-                className="upd-source-select"
-                align="right"
-                items={['auto', 'server', 'yandex', 'github', 'ghproxy'].map((id) => ({ id, label: t('settings.updSrc.' + id) }))}
-                value={updSource || 'auto'}
-                onChange={changeUpdSource}
-                ariaLabel={t('settings.updSource')}
-              />
+          <div className="section-title set-section-title upd-head">
+            <span className="upd-head-title">{t('settings.updates')}</span>
+            <span className="upd-head-actions">
+              <button
+                type="button"
+                className="btn btn-sm set-check-btn"
+                data-tooltip={t('settings.checkNowTip')}
+                data-tooltip-pos="bottom"
+                aria-label={t('settings.checkNow')}
+                disabled={manualCheckBusy}
+                onClick={runManualUpdateCheck}
+              >
+                {manualCheckBusy ? <Spinner size={12} /> : <RefreshCw size={12} strokeWidth={2} />}
+              </button>
+              <span
+                className="upd-source-wrap"
+                data-tooltip={t('settings.updSourceTip')}
+                data-tooltip-pos="bottom"
+              >
+                <Select
+                  className="upd-source-select"
+                  align="right"
+                  items={['auto', 'server', 'yandex', 'github', 'ghproxy'].map((id) => ({ id, label: t('settings.updSrc.' + id) }))}
+                  value={updSource || 'auto'}
+                  onChange={changeUpdSource}
+                  ariaLabel={t('settings.updSource')}
+                />
+              </span>
             </span>
           </div>
 
@@ -704,7 +803,7 @@ export default function SettingsPage({ status, onOpenLogs }) {
           </div>
 
           <div className="zpset-actions">
-            {svcInstalled ? (
+            {svcInstalled && (
               <button className="zpset-action danger" disabled={reinstalling} onClick={async () => {
                 if (!await confirm({ message: t('settings.removeServiceConfirm'), variant: 'danger', confirmText: t('settings.removeServiceBtn') })) return;
                 setReinstalling(true);
@@ -715,7 +814,8 @@ export default function SettingsPage({ status, onOpenLogs }) {
                 {reinstalling ? <Spinner size={13} /> : <Trash2 size={13} strokeWidth={2} />}
                 <span>{t('settings.removeServiceBtn')}</span>
               </button>
-            ) : (
+            )}
+            {!svcInstalled && (
               <button className="zpset-action accent" disabled={reinstalling} onClick={async () => {
                 setReinstalling(true);
                 const strategy = config.current_strategy || '';
@@ -794,7 +894,7 @@ export default function SettingsPage({ status, onOpenLogs }) {
       </div>
       )}
 
-      {settingsTab === 'data' && <SyncDataTab />}
+      {isTester && settingsTab === 'data' && <SyncDataTab />}
 
       <div className={'te-tab-scroll' + (settingsTab === 'theme' ? '' : ' off')} ref={teScrollRef}>
         {settingsTab === 'theme' && (
@@ -938,22 +1038,41 @@ function SimpleUpdateCard({ name, current, latest, checkState, updateNeeded, dow
 }
 
 // ExtensionUpdateCard — ряд «Плагин браузера» в панели обновлений: версия
-// пакета, пилюля «актуально», кнопка «Обновить»/«Установить» (POST
-// /api/extension/update — установщик с сервера ставится тихо в фоне),
-// приглушённая подсказка при недоступном сервере. Раскладка и стили —
-// те же, что у карточек ZPUI/ZAPRET выше (upd-card).
+// пакета (тултип — источник пакета: папка программы/пользователя), сводка
+// по браузерам той же шкалы, что в модалке (включено / ждут перезапуска /
+// ждут подтверждения), кнопка «Обновить»/«Установить» (POST
+// /api/extension/update — установщик с сервера ставится тихо в фоне) и
+// «Настроить» — открывает модалку плагина (сценарии установки, перезапуска
+// и удаления живут там). Раскладка и стили — те же, что у карточек
+// ZPUI/ZAPRET выше (upd-card).
 function ExtensionUpdateCard({ info, busy, onStart, t }) {
   const fmtVer = (v) => (v ? (v.startsWith('v') ? v : 'v' + v) : '—');
   const installed = !!(info && info.version);
   const updateReady = !!(info && info.update_ready);
   const serverOffline = !!(info && info.server_error && !info.latest);
+  const found = ((info && info.browsers) || []).filter((b) => b.found);
+  const summary = [
+    { key: 'extension.sumEnabled', n: found.filter((b) => b.enabled).length },
+    { key: 'extension.sumRestart', n: found.filter((b) => b.pending_restart).length },
+    { key: 'extension.sumConfirm', n: found.filter((b) => b.needs_confirmation).length },
+  ].filter((s) => s.n > 0);
+  const openManager = () => window.dispatchEvent(new CustomEvent('zpui:open-extension'));
+  const source = info && info.package_source === 'local' ? t('extension.sourceLocal') : t('extension.sourceApp');
 
   return (
     <div className="upd-card">
       <div className="upd-info">
         <div className="upd-simple-row">
           <span className="upd-name">{t('extension.title')}</span>
-          {installed && <span className="upd-cur-ver">{fmtVer(info.version)}</span>}
+          {installed && (
+            <span
+              className="upd-cur-ver"
+              data-tooltip={t('extension.packageAt', { version: fmtVer(info.version), source })}
+              data-tooltip-pos="bottom"
+            >
+              {fmtVer(info.version)}
+            </span>
+          )}
           {updateReady && installed && info.latest && (
             <>
               <ArrowRight size={11} strokeWidth={2.5} style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />
@@ -961,6 +1080,9 @@ function ExtensionUpdateCard({ info, busy, onStart, t }) {
             </>
           )}
         </div>
+        {summary.length > 0 && (
+          <span className="upd-ext-sub">{summary.map((s) => t(s.key, { n: s.n })).join(' · ')}</span>
+        )}
       </div>
       <div className="upd-actions">
         {!info ? (
@@ -973,19 +1095,34 @@ function ExtensionUpdateCard({ info, busy, onStart, t }) {
             <Spinner size={10} className="spin-inline" />
             {t('extension.updating')}
           </span>
-        ) : updateReady ? (
-          <button type="button" className="btn btn-sm upd-btn-check" onClick={onStart}>
-            {installed
-              ? <Download size={11} strokeWidth={2.2} />
-              : <HardDriveDownload size={11} strokeWidth={2.2} />}
-            {installed ? t('extension.update') : t('extension.install')}
-          </button>
-        ) : installed ? (
-          <span className="upd-status latest">{t('status.upToDate')}</span>
         ) : (
-          <span className="upd-status none">
-            {serverOffline ? t('settings.ext.serverOffline') : t('settings.ext.notInstalled')}
-          </span>
+          <>
+            {updateReady ? (
+              <button type="button" className="btn btn-sm upd-btn-check" onClick={onStart}>
+                {installed
+                  ? <Download size={11} strokeWidth={2.2} />
+                  : <HardDriveDownload size={11} strokeWidth={2.2} />}
+                {installed ? t('extension.update') : t('extension.install')}
+              </button>
+            ) : installed ? (
+              <span className="upd-status latest">{t('status.upToDate')}</span>
+            ) : (
+              <span className="upd-status none">
+                {serverOffline ? t('settings.ext.serverOffline') : t('settings.ext.notInstalled')}
+              </span>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm upd-btn-check"
+              data-tooltip={t('settings.ext.manage')}
+              data-tooltip-pos="bottom"
+              aria-label={t('settings.ext.manage')}
+              onClick={openManager}
+            >
+              <Puzzle size={11} strokeWidth={2.2} />
+              {t('settings.ext.manage')}
+            </button>
+          </>
         )}
       </div>
     </div>

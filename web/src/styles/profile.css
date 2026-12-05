@@ -105,42 +105,84 @@
 /* «N DNS» рядом со статусом в карточке DNS на Обзоре */
 .dns-count { color:var(--accent); }
 
-/* DNS-страница: фиксированная высота БЕЗ прокрутки страницы;
-   скролл допускается только внутри списков панелей */
-.dns-page { display:flex; flex-direction:column; gap:8px; height:100%; min-height:0; }
+/* DNS-страница: жёстко вписана в высоту окна (минимум 650px), сама страница
+   НЕ скроллится; скролл допускается только внутри списков панелей. */
+.dns-page { display:flex; flex-direction:column; gap:6px; height:100%; min-height:0; overflow:hidden; }
 
-/* Объединённая панель состояния: адреса системы | статический IP */
-.dns-status {
-  flex:none; display:grid; grid-template-columns:1fr 1fr; gap:14px;
-  padding:10px 12px; border-radius:var(--radius-lg);
-  background:var(--bg-card); box-shadow:var(--shadow-sm);
-  position:relative;
+/* Панель-сводка DNS: статус · режим · апстримы · применение + компактный
+   «хвост» («в системе» · статический IP). Геометрия общая с героями других
+   вкладок и баром службы Запрета — единый шаблон ниже; отличия панели
+   (перенос хвоста, компактные зазоры) — сразу после шаблона. */
+.dns-summary-icon {
+  width:22px; height:22px; border-radius:7px; flex:none;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--bg-inset); color:var(--text-tertiary);
 }
-/* Разделитель колонок — строго по центру, в одну линию с зазором
-   между панелями dns-cols ниже (у тех тоже центр на 50%). */
-.dns-status::before {
-  content:''; position:absolute; left:50%; top:10px; bottom:10px; width:1px;
-  background:var(--border);
+.dns-summary-icon.on { background:var(--success-bg); color:var(--success); }
+.dns-summary-title { font-size:13px; font-weight:700; color:var(--text-primary); white-space:nowrap; }
+.dns-summary-sep { width:1px; height:14px; background:var(--border); flex:none; }
+/* Воздух между чипом состояния и сегментом резолвера (главная группа дышит) */
+.dns-summary-gap { width:14px; flex:none; }
+/* Граница «главное | системное» — чуть выше обычного разделителя */
+.dns-summary-boundary { height:18px; }
+/* Компактный чип-сегмент «Резолвер · Апстримы …»: одна визуальная единица
+   вместо россыпи текстов; той же высоты, что чипы состояния (~21px) */
+.dns-summary-seg {
+  flex:none; display:inline-flex; align-items:center; gap:7px; min-width:0;
+  padding:3px 10px; border-radius:8px;
+  background:var(--bg-inset); font-size:10.5px; white-space:nowrap;
+  overflow:hidden; cursor:help;
 }
-.dns-status-col { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.dns-summary-seg-label { font-weight:600; color:var(--text-primary); }
+.dns-summary-seg-dot { width:3px; height:3px; border-radius:50%; background:var(--text-tertiary); flex:none; }
+.dns-summary-seg-val { color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; }
+/* Системная группа: приглушённая, целиком уезжает на вторую строку */
+.dns-summary-tail {
+  margin-left:auto; display:flex; align-items:center; gap:8px; row-gap:4px;
+  flex:0 1 auto; min-width:0; max-width:100%; flex-wrap:wrap; justify-content:flex-end;
+  color:var(--text-tertiary);
+}
+.dns-summary .dns-apply-chip { margin-left:0; }
+.dns-summary-tail .dns-current-addr { max-width:220px; color:var(--text-tertiary); }
+/* «Статический IP» + тумблер + адрес — неразрывная мини-группа */
+.dns-summary-static { display:inline-flex; align-items:center; gap:6px; min-width:0; }
+.dns-summary-static .dns-static-net { max-width:190px; }
+.dns-summary .dns-static-net { flex:0 1 auto; }
 
-/* Две рабочие панели в ряд: DNS слева, базовые провайдеры справа */
+/* Мини-метка «Статический IP» в хвосте сводки (9.5px caps, как было в
+   системной строке до объединения панелей) */
+.dns-status-label {
+  flex:none; font-size:9.5px; font-weight:700; letter-spacing:.06em;
+  text-transform:uppercase; color:var(--text-tertiary); white-space:nowrap;
+}
+
+/* Три равные колонки в ряд: резолвер · свои записи · провайдеры.
+   minmax(0,1fr) по колонке и строке: панели не распирает контентом,
+   списки внутри скроллятся. Минимум высоты защищает колонки от щели. */
 .dns-cols {
-  display:grid; grid-template-columns:1fr 1fr; gap:8px;
-  flex:1; min-height:0;
+  display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); grid-template-rows:minmax(0,1fr);
+  gap:8px; min-width:0;
+  flex:1; min-height:120px;
 }
-.dns-panel { min-height:0; }
+.dns-panel { min-height:0; padding:8px 12px; gap:5px; }
 .dns-panel-list { flex:1; overflow-y:auto; min-height:0; display:flex; flex-direction:column; gap:2px; }
-/* Единый шаблон статус-панелей: герои DNS/прокси и бар службы Запрета.
-   Одна высота на всех вкладках: герой с двухстрочным описанием задаёт
-   минимум 60px (контент 36 + паддинг 20 + рамка 4), бар подтягивается до него. */
-.dns-hero, .zp-service-bar {
+/* Единый шаблон статус-панелей: сводка DNS, герои DNS/прокси и бар службы
+   Запрета. Одна высота/радиус/рамка/паддинги на всех вкладках: минимум 56px
+   (контент 36 + паддинг 16 + рамка 4), остальное подтягивается до него. */
+.dns-hero, .zp-service-bar, .dns-summary {
   flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
-  min-height:60px; padding:10px 14px; border-radius:var(--radius-lg);
+  min-height:56px; padding:8px 14px; border-radius:var(--radius-lg);
   background:var(--bg-card); box-shadow:var(--shadow-sm);
   border:var(--border-w) solid transparent;
 }
-.dns-hero.on, .zp-service-bar.on { border-color:var(--success); box-shadow:inset 0 0 0 1px var(--success), var(--shadow-sm); }
+.dns-hero.on, .zp-service-bar.on, .dns-summary.on { border-color:var(--success); box-shadow:inset 0 0 0 1px var(--success), var(--shadow-sm); }
+/* Отличия сводки DNS от базового шаблона: контент прижат влево (хвост —
+   margin-left:auto), компактные зазоры; при нехватке ширины хвост переносится
+   на вторую строку ВНУТРИ панели. */
+.dns-summary {
+  justify-content:flex-start; gap:8px; row-gap:4px; flex-wrap:wrap;
+  min-width:0; overflow:hidden;
+}
 .dns-hero-left { display:flex; align-items:center; gap:10px; }
 .dns-hero-icon {
   width:32px; height:32px; border-radius:10px; flex:none;
@@ -179,73 +221,74 @@
 .refresh-icon-btn:hover:not(:disabled) { color:var(--accent); border-color:var(--accent); background:var(--accent-soft); }
 .refresh-icon-btn:disabled { opacity:0.5; cursor:default; }
 .dns-section-sub { font-size:10.5px; color:var(--text-tertiary); margin:0 0 2px; line-height:1.45; }
-.dns-switch-row {
-  display:flex; align-items:center; justify-content:space-between; gap:10px;
-  padding:6px 0;
-}
-.dns-switch-label { font-size:12px; font-weight:500; color:var(--text-primary); }
-.dns-switch-desc { font-size:10px; color:var(--text-tertiary); }
-.dns-current { display:flex; flex-wrap:wrap; gap:6px; min-height:24px; align-items:center; }
 .dns-current-addr {
-  font-size:11.5px; padding:4px 9px; border-radius:8px;
+  flex:none; font-size:11px; padding:2px 8px; border-radius:8px;
   background:var(--bg-inset); color:var(--text-primary);
   border:var(--border-w) solid var(--border-light);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;
 }
 /* Скелет чипа «Сейчас в системе»: повторяет размеры dns-current-addr,
-   чтобы при загрузке факта панель не прыгала */
+   чтобы при загрузке факта строка не прыгала */
 .dns-current-skel {
-  display:inline-block; height:23px; width:88px; border-radius:8px;
+  display:inline-block; height:21px; width:88px; border-radius:8px;
   background:linear-gradient(90deg, var(--border) 25%, var(--border-light) 50%, var(--border) 75%);
   background-size:200% 100%; animation:shimmer 1.5s infinite;
 }
-.dns-current-none { font-size:11px; color:var(--text-tertiary); }
+/* Статический IP: факт «адрес · подсеть» в одну строку с тумблером */
+.dns-static-net {
+  min-width:0; font-size:10.5px; color:var(--text-tertiary);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.dns-static-net.ok { color:var(--success); }
 .dns-add-btn { margin-left:auto; }
-.dns-empty { font-size:11.5px; color:var(--text-tertiary); padding:8px 0; }
+.dns-empty { font-size:11.5px; color:var(--text-tertiary); padding:6px 0; }
 .dns-row-del:hover { color:var(--danger); border-color:var(--danger); background:var(--danger-bg); }
 
-/* Панели в один столбец на всю ширину (страница скроллится) */
-.dns-panel { min-height:0; }
-.dns-panel-list { display:flex; flex-direction:column; gap:2px; }
+/* Строки списков: базовый вид — всё в одну строку (имя + адрес слева,
+   бейджи/RTT/тумблер справа); модификатор -wide — два этажа в колонках dns-cols */
 .dns-prow {
   display:flex; align-items:center; justify-content:space-between; gap:8px;
-  padding:6px 8px; border-radius:8px;
+  padding:4px 8px; border-radius:8px;
   transition:background-color var(--dur-fast) ease;
 }
 .dns-prow:hover { background:var(--bg-hover); }
 .dns-prow-main { display:flex; align-items:center; gap:7px; min-width:0; }
 /* Широкая строка: имя + адреса в два этажа */
-.dns-prow-wide { padding:8px 10px; }
+.dns-prow-wide { padding:4px 8px; }
 .dns-prow-wide .dns-prow-main {
   flex-direction:column; align-items:flex-start; gap:1px;
 }
+.dns-prow-wide .dns-prow-addr { max-width:100%; }
 .dns-prow-addr {
   font-size:10.5px; color:var(--text-tertiary); letter-spacing:.01em;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;
 }
 .dns-prow.on .dns-prow-addr { color:var(--text-secondary); }
-.dns-section-note {
-  margin-top:6px; font-size:10px; color:var(--text-tertiary);
+/* Строка апстрима резолвера: активный помечается тонкой акцентной кромкой,
+   моно-имя (адрес без известного имени) чуть мельче обычного имени */
+.dns-uprow.on { box-shadow:inset 2px 0 0 var(--accent); }
+.dns-uprow.on .dns-prow-name { color:var(--accent); }
+.dns-uprow .dns-prow-name.mono { font-family:var(--font-mono); font-size:10.5px; font-weight:500; }
+/* RTT апстрима — чип с моно-цифрами (не прыгают); зелёный у живого апстрима */
+.dns-prow-rtt {
+  font-size:10px; color:var(--text-tertiary); background:var(--bg-inset);
+  font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap;
+  padding:1px 7px; border-radius:8px;
 }
-/* Статика включена — строка «Текущий адрес · подсеть» зелёная */
-.dns-section-note.ok { color:var(--success); }
-/* Скелет строки статики: высота текста dns-section-note */
+.dns-prow-rtt.ok { color:var(--success); background:var(--success-bg); }
+/* Скелет строки статики: повторяет размеры dns-static-net */
 .dns-static-skel {
-  height:12px; margin-top:7px; border-radius:var(--radius-sm);
+  flex:1; min-width:0; height:12px; border-radius:var(--radius-sm);
   background:linear-gradient(90deg, var(--border) 25%, var(--border-light) 50%, var(--border) 75%);
   background-size:200% 100%; animation:shimmer 1.5s infinite;
 }
-/* Подпись группы внутри «Пользовательских DNS»: Готовые / Мои записи */
-.dns-group-label {
-  margin:6px 2px 2px; font-size:9.5px; font-weight:700; letter-spacing:.07em;
-  text-transform:uppercase; color:var(--text-tertiary);
-}
-.dns-panel-list .dns-group-label:first-child { margin-top:0; }
 /* Индикатор доступности DNS-серверов источника: имя светится зелёным,
    если серверы отвечают, и красным — если нет. */
 .dns-prow .dns-prow-name.ok { color:var(--success); text-shadow:0 0 7px var(--success-bg); }
 .dns-prow .dns-prow-name.dead { color:var(--danger); text-shadow:0 0 7px var(--danger-bg); }
 .dns-prow-name {
   font-size:12px; font-weight:500; color:var(--text-secondary);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;
 }
 .dns-prow.on .dns-prow-name { color:var(--text-primary); }
 .dns-prow-actions { display:flex; align-items:center; gap:5px; flex:none; }
@@ -265,6 +308,19 @@
 }
 .dns-apply-chip.ok { background:var(--success-bg); color:var(--success); }
 
+/* WARP — одна строка внизу страницы: название · статус-текст · чипы · тумблер.
+   Фиксированная минимальная высота — в остаток места не конкурирует со списками. */
+.dns-warp { flex:none; padding:5px 12px; }
+.dns-warp-row { display:flex; align-items:center; gap:8px; min-width:0; }
+.dns-warp-ico { flex:none; color:var(--text-secondary); }
+.dns-warp-title { font-size:12.5px; font-weight:600; color:var(--text-primary); white-space:nowrap; }
+.dns-warp-note {
+  flex:1; min-width:0; font-size:10.5px; color:var(--text-tertiary);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.dns-warp-actions { display:flex; align-items:center; gap:6px; flex:none; }
+.dns-warp .dns-apply-chip { margin-left:0; }
+
 /* Модалка пользовательской записи */
 .dns-form { display:flex; flex-direction:column; gap:12px; }
 .dns-form-field { display:flex; flex-direction:column; gap:5px; }
@@ -275,6 +331,59 @@
   padding:8px 10px; border-radius:8px; background:var(--bg-inset);
 }
 .form-input.invalid { border-color:var(--danger); }
+
+/* ── Антиподмена: строка-панель «Защита от подмены DNS» (спека 04.12 §3) ──
+   Одна строка в языке dns-warp: иконка · название · режим · суффикс-лист ·
+   счётчик-ссылка на подвкладку «Списки». Паддинги — как у панели-сводки
+   (единый ритм панелей вкладки). flex:none — остаток высоты забирает контент. */
+.dns-antipoison { flex:none; padding:8px 14px; }
+.dns-antipoison-row { display:flex; align-items:center; gap:8px; min-width:0; }
+.dns-antipoison-title {
+  font-size:12.5px; font-weight:600; color:var(--text-primary);
+  white-space:nowrap; cursor:help;
+}
+.dns-antipoison-mode { display:inline-flex; min-width:0; }
+.dns-antipoison-mode .ui-select-btn { height:auto; padding:3px 10px; font-size:11px; }
+.dns-antipoison-suffix { display:inline-flex; align-items:center; gap:6px; cursor:help; }
+.dns-antipoison-suffix-label { font-size:11px; color:var(--text-secondary); white-space:nowrap; }
+/* Счётчик-ссылка: выглядит чипом, ведёт на подвкладку «Списки» */
+.dns-antipoison-count {
+  margin-left:auto; flex-shrink:0;
+  font-size:10px; color:var(--text-tertiary); background:var(--bg-inset);
+  padding:3px 9px; border-radius:8px; white-space:nowrap;
+  border:none; cursor:pointer; font-family:var(--font-mono);
+  transition:color var(--dur-fast) ease, background var(--dur-fast) ease;
+}
+.dns-antipoison-count:hover { color:var(--accent); background:var(--accent-soft); }
+.dns-ap-note { font-size:10.5px; color:var(--text-tertiary); }
+.dns-ap-note.err { color:var(--danger); font-weight:600; }
+
+/* ── Подвкладка «Списки»: суффикс-лист антиподмены (бывшая модалка) ──
+   Панель занимает остаток высоты: шапка · подсказка · строка добавления ·
+   скроллящийся список доменов с источником каждого. */
+.dns-lists { flex:1; min-height:0; padding:8px 14px; }
+.dns-lists-count { font-size:10px; color:var(--text-tertiary); background:var(--bg-inset); padding:3px 9px; border-radius:8px; white-space:nowrap; }
+.dns-lists-add { display:flex; align-items:center; gap:8px; flex:none; }
+.dns-lists-input { flex:0 1 260px; min-width:140px; height:26px; padding:3px 9px; font-size:11.5px; }
+.dns-lists-note { white-space:nowrap; }
+.dns-lists-body {
+  flex:1; min-height:0; overflow-y:auto;
+  display:flex; flex-direction:column; gap:2px; margin-top:2px;
+}
+.dns-lists-row { padding:3px 8px; }
+.dns-lists-domain {
+  flex:1; min-width:0; font-size:11.5px; color:var(--text-primary);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.dns-lists-src {
+  flex:none; font-size:9px; font-weight:700; letter-spacing:.04em;
+  padding:2px 7px; border-radius:8px;
+  background:var(--bg-inset); color:var(--text-tertiary);
+}
+.dns-lists-src.server { background:var(--accent-soft); color:var(--accent); }
+.dns-lists-src.manual { background:var(--bg-inset); color:var(--text-secondary); }
+.dns-lists-row .dns-row-del:disabled { opacity:0.35; cursor:default; }
+.dns-lists-row .dns-row-del:disabled:hover { color:var(--text-tertiary); border-color:var(--border); background:transparent; }
 
 /* ── Вкладка «Подписки» ───────────────────── */
 .plans-page {

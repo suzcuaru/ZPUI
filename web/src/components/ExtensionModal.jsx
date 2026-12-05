@@ -1,57 +1,103 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import Modal from './ui/Modal';
+import Drawer from './ui/Drawer';
 import StatePill from './ui/StatePill';
+import Spinner from './ui/Spinner';
 import { api, apiCacheGet, apiCachePut } from '../api';
 import { useT } from '../i18n';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from './ui/ConfirmDialog';
 import { usePolling } from '../hooks/usePolling';
+import { useWailsEvent } from '../hooks/useWailsEvent';
 import { useUpdateFlow, startExtensionUpdate } from '../hooks/useUpdateFlow';
-import { MonitorCheck, Puzzle, RefreshCw } from 'lucide-react';
+import { CircleCheck, CircleOff, CircleSlash, Clock, MonitorCheck, Puzzle, RefreshCw } from 'lucide-react';
 
 const EXT_INFO_ROUTE = '/api/extension/info';
 
+// Ждёт перезапуска: регистрация/политика записаны, но профиль браузера ещё
+// не показывает плагин (pending_restart) и браузер сейчас запущен — перечитать
+// реестр он сможет только при перезапуске.
+const pendingRestart = (b) => b.pending_restart && b.running;
+
+// Шкала состояний строки — только поля, которые отдаёт GetExtensionInfo
+// (internal/extension deriveStates): enabled / pending_restart /
+// needs_confirmation, running различает «перезапустить» и «сам применится
+// при старте»:
+// enabled (зелёный) / restart, await, confirm (жёлтые) / none (нейтральный).
+const statusFor = (b) => {
+  if (!b.has_extension) return 'none';
+  if (b.pending_restart) return b.running ? 'restart' : 'await';
+  if (b.needs_confirmation) return 'confirm';
+  // Профиль браузера показывает старую версию пакета (обновили пакет, браузер
+  // не перезапускался) — переживает до его рестарта, как pending_restart.
+  if (b.outdated_in_profile) return 'stale';
+  if (b.enabled) return 'enabled';
+  return 'await';
+};
+
+// Чип строки — КОРОТКИЙ статус (длинные пояснения — в тултипе чипа и в
+// приглушённой подсказке под списком): на минимальной ширине модалки длинный
+// текст чипа сжимал имя браузера и наезжал на кнопку действия.
+const STATUS_VIEW = {
+  enabled: { Icon: CircleCheck, key: 'extension.stOn', tip: 'extension.stateEnabled', on: true },
+  restart: { Icon: RefreshCw, key: 'extension.stRestart', tip: 'extension.statePending', on: true, variant: 'warn' },
+  stale: { Icon: RefreshCw, key: 'extension.stStale', tip: '', on: true, variant: 'warn' },
+  confirm: { Icon: CircleOff, key: 'extension.stOff', tip: 'extension.stateConfirm', on: true, variant: 'warn' },
+  await: { Icon: Clock, key: 'extension.stAwait', tip: 'extension.stateAwait', on: true, variant: 'warn' },
+  none: { Icon: CircleSlash, key: 'extension.stNone', tip: 'extension.notInstalled', on: false },
+};
+
+const STATUS_ORDER = ['enabled', 'restart', 'stale', 'confirm', 'await', 'none'];
+
 // ExtensionModal — «Браузерный плагин»: регистрация расширения ZPUI в
-// Chromium-браузерах, обновление пакета с сервера и включение на карточке
-// (Chromium ставит внешние расширения выключенными — нужен заход юзера).
-// Каркас и поведение — McpModal: SWR-кэш + поллинг + тосты + confirm.
-// Скачивание и установка — через общую модалку прогресса (useUpdateFlow,
-// component "extension"), эта модалка остаётся под ней и досматривает итог.
+// Chromium-браузерах (forced-install через политику — браузер включает сам),
+// обновление пакета с сервера и ведение до рабочего состояния. У каждой
+// строки браузера — чекбокс выбора и индикатор состояния: выбор общий,
+// а сценарии берут из него свою часть — «Установить» (выбранные без плагина),
+// «Обновить» (выбор целиком) и «Удалить» (выбранные с плагином, confirm
+// перечисляет поимённо). Статусы считаются из полей бэка (enabled /
+// pending_restart / needs_confirmation, см. deriveStates). После обновления
+// пакета плагин в браузерах не оживает сам — приходит событие
+// zpui:extension-restart-needed и модалка предлагает перезапустить
+// запущенные браузеры с плагином (отказ — тост-подсказка). Каркас и
+// поведение — McpModal: SWR-кэш + поллинг + тосты + confirm. Скачивание и
+// установка — через общую модалку прогресса (useUpdateFlow, component
+// "extension"), эта модалка остаётся под ней и досматривает итог.
 export default function ExtensionModal({ open, onClose }) {
   const showToast = useToast();
   const { t } = useT();
   const confirm = useConfirm();
   const flow = useUpdateFlow();
   const [info, setInfo] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [selected, setSelected] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
-  const selectionInitRef = useRef(false);
+  const [restarting, setRestarting] = useState(false);
+  const [watching, setWatching] = useState(false);
+  const [restartPrompt, setRestartPrompt] = useState(false);
+  const restartPromptRef = useRef(false);
 
   const load = useCallback(async () => {
     const r = await api('GET', EXT_INFO_ROUTE);
-    if (!r || r.error) return;
+    if (!r || r.error) {
+      const msg = r ? (r.detail || (r.error !== 'client_exception' ? r.error : '')) : '';
+      setLoadError(msg);
+      return;
+    }
+    setLoadError('');
     apiCachePut(EXT_INFO_ROUTE, r);
     setInfo(r);
   }, []);
 
   useEffect(() => {
     if (!open) return;
-    selectionInitRef.current = false;
+    setSelected(new Set());
+    setRestarting(false);
     const cached = apiCacheGet(EXT_INFO_ROUTE);
     if (cached) setInfo(cached);
     load();
   }, [open, load]);
 
-  // Чекбоксы выставляются один раз за открытие, из ответа бэка
-  // (selected = расширение уже стоит), чтобы поллинг не перетирал выбор.
-  useEffect(() => {
-    if (!info || selectionInitRef.current) return;
-    selectionInitRef.current = true;
-    setSelected(new Set((info.browsers || []).filter((b) => b.selected).map((b) => b.id)));
-  }, [info]);
-
-  // Итог установки из модалки прогресса: перечитать инфо и показать подсказку
-  // про включение (пока модалка прогресса не закрыта — просто перечитать).
+  // Итог установки из модалки прогресса: перечитать инфо.
   useEffect(() => {
     if (!open) return;
     const onInstalled = () => load();
@@ -59,7 +105,31 @@ export default function ExtensionModal({ open, onClose }) {
     return () => window.removeEventListener('zpui:extension-installed', onInstalled);
   }, [open, load]);
 
-  usePolling(load, 10000, [load], open);
+  // После обновления пакета предложить перезапуск запущенных браузеров.
+  // stopImmediatePropagation: модалка и карточка настроек слушают тот же
+  // сигнал — диалог подтверждения должен прийти ровно один.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onRestartNeeded = (e) => {
+      if (!e.detail || !e.detail.needRestart) return;
+      e.stopImmediatePropagation();
+      restartPromptRef.current = false;
+      setRestartPrompt(true);
+    };
+    window.addEventListener('zpui:extension-restart-needed', onRestartNeeded);
+    return () => window.removeEventListener('zpui:extension-restart-needed', onRestartNeeded);
+  }, [open]);
+
+  // После перезапуска браузера поллинг сам проверяет живость плагина —
+  // на время «дежурства» интервал короче, до появления «включён».
+  usePolling(load, watching ? 3000 : 10000, [load], open);
+
+  // Дежурство заканчивается, когда перезапускать больше нечего.
+  useEffect(() => {
+    if (!watching || !info) return;
+    const waiting = (info.browsers || []).some(pendingRestart);
+    if (!waiting) setWatching(false);
+  }, [info, watching]);
 
   const toggle = useCallback((id) => {
     setSelected((prev) => {
@@ -77,29 +147,57 @@ export default function ExtensionModal({ open, onClose }) {
 
   const allBrowsers = info?.browsers || [];
   const browsers = allBrowsers.filter((b) => b.found);
-  const byId = Object.fromEntries(allBrowsers.map((b) => [b.id, b]));
-  const checkedIds = browsers.filter((b) => selected.has(b.id)).map((b) => b.id);
-  // «Актуально в браузере»: стоит ровно тот пакет, с которым работает приложение.
-  const isCurrent = (b) => b.has_extension && b.installed_version === info?.version;
-  const needInstall = checkedIds.filter((id) => !isCurrent(byId[id]));
-  const removableIds = checkedIds.filter((id) => byId[id]?.has_extension);
-  // Поставлено, но ещё не включено: браузер не перезапущен или плагин выключен.
-  const enableBrowsers = browsers.filter((b) => b.has_extension && b.state !== 'enabled');
+  const statuses = Object.fromEntries(browsers.map((b) => [b.id, statusFor(b)]));
+  // Сценарии берут из общего выбора свою часть:
+  // установка — выбранные без плагина, удаление — выбранные с плагином,
+  // обновление — весь выбор (ничего не выбрано — бэкенд сам берёт всех).
+  const installIds = browsers
+    .filter((b) => !b.has_extension && selected.has(b.id))
+    .map((b) => b.id);
+  const removeIds = browsers
+    .filter((b) => b.has_extension && selected.has(b.id))
+    .map((b) => b.id);
+  const nameOf = Object.fromEntries(browsers.map((b) => [b.id, b.name]));
+  // Ждут подтверждения (внешний CRX без политики) — включаются кнопкой на
+  // строке, открывающей страницу расширений браузера.
+  const confirmBrowsers = browsers.filter((b) => statuses[b.id] === 'confirm');
+  // Ждут перезапуска: браузер запущен, регистрацию/политику ещё не применил.
+  const restartList = browsers.filter(pendingRestart);
   const serverOffline = !!info?.server_error && !info?.latest;
+  // Сводка по всем браузерам — та же шкала, что на карточке в настройках:
+  // сколько включено / ждут перезапуска / ждут подтверждения.
+  const summary = [
+    { key: 'extension.sumEnabled', n: browsers.filter((b) => statuses[b.id] === 'enabled').length, cls: 'on' },
+    { key: 'extension.sumRestart', n: browsers.filter((b) => b.pending_restart).length, cls: 'warn' },
+    { key: 'extension.sumConfirm', n: confirmBrowsers.length, cls: 'warn' },
+  ].filter((s) => s.n > 0);
+
+  // Сводное состояние плагина для шапки: позитив отвечает на «включён ли
+  // плагин», жёлтые подсказывают, что до рабочего состояния ещё не доехал.
+  const overallState = !info ? null
+    : STATUS_ORDER.find((s) => Object.values(statuses).includes(s)) || 'none';
+  const overall = overallState ? STATUS_VIEW[overallState] : null;
 
   const doUpdate = async () => {
     if (working) return;
-    // Обновляем выбранные; ничего не выбрано — где уже стоит.
-    const ids = checkedIds.length > 0 ? checkedIds : [];
-    startExtensionUpdate(ids);
+    // Обновляем выбранные; ничего не выбрано — все найденные (бэкенд).
+    startExtensionUpdate([...selected]);
   };
 
   // В браузерах стоит не тот пакет, что есть сейчас (например, после
   // обновления программы) — предложить перерегистрировать.
   const outdated = browsers.filter((b) => b.has_extension && b.installed_version !== info?.version);
 
+  const clearSelection = (ids) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      ids.forEach((id) => next.delete(id));
+      return next;
+    });
+  };
+
   const doInstall = async (ids) => {
-    const want = ids || needInstall;
+    const want = ids || installIds;
     if (working || want.length === 0) return;
     // Пакета нет — качаем с сервера и ставим в выбранные той же модалкой.
     if (!info.available) {
@@ -113,23 +211,57 @@ export default function ExtensionModal({ open, onClose }) {
       showToast(r.error, 'error');
       return;
     }
-    showToast(t('extension.installDone'), 'success');
+    // Честный итог по режиму включения из ответа: политика — браузер включит
+    // сам после перезапуска; внешний CRX — ждёт подтверждения пользователя.
+    // server_error — регистрация удалась, но политика не записана (обычно
+    // сервер недоступен): предупреждение вместо «зелёного» успеха.
+    if (r && r.server_error) {
+      showToast(t('extension.installServerUnavailable'), 'warning');
+    } else {
+      showToast(t(r && r.enable_mode === 'external'
+        ? 'extension.installDoneExternal'
+        : 'extension.installDonePolicy'), 'success');
+    }
+    // Установленные строки выпадают из выбора: чекбокс теперь значил бы «удалить».
+    clearSelection(want);
     load();
   };
 
   const doUninstall = async () => {
-    if (working || removableIds.length === 0) return;
+    if (working || removeIds.length === 0) return;
+    const names = removeIds.map((id) => nameOf[id]).join(', ');
     const ok = await confirm({
-      message: t('extension.uninstallConfirm'),
+      message: t('extension.uninstallConfirm', { browsers: names }),
       variant: 'danger',
       confirmText: t('common.delete'),
     });
     if (!ok) return;
     setBusy(true);
-    const r = await api('POST', '/api/extension/uninstall', { ids: removableIds });
+    const r = await api('POST', '/api/extension/uninstall', { ids: removeIds });
     setBusy(false);
     if (r && r.error) showToast(r.error, 'error');
     else showToast(t('extension.uninstallDone'), 'success');
+    clearSelection(removeIds);
+    load();
+  };
+
+  // «Удалить полностью»: регистрация + пакет + запрет авто-переустановки —
+  // переживает перезапуск ZPUI (обычное удаление откатывается авто-установкой).
+  const doUninstallFull = async () => {
+    if (working || removeIds.length === 0) return;
+    const names = removeIds.map((id) => nameOf[id]).join(', ');
+    const ok = await confirm({
+      message: t('extension.uninstallFullConfirm', { browsers: names }),
+      variant: 'danger',
+      confirmText: t('common.delete'),
+    });
+    if (!ok) return;
+    setBusy(true);
+    const r = await api('POST', '/api/extension/uninstall-full', { ids: removeIds });
+    setBusy(false);
+    if (r && r.error) showToast(r.error, 'error');
+    else showToast(t('extension.uninstallFullDone'), 'success');
+    clearSelection(removeIds);
     load();
   };
 
@@ -138,94 +270,141 @@ export default function ExtensionModal({ open, onClose }) {
     if (r && r.error) showToast(r.error, 'error');
   };
 
-  // Пилюля состояния одного браузера: расширение видно, даже когда выключено.
-  const pillFor = (b) => {
-    if (b.state === 'enabled') {
-      return (
-        <StatePill on>
-          {t('extension.stateEnabled')}
-          {b.installed_version && <span className="mono">{` · ${b.installed_version}`}</span>}
-        </StatePill>
-      );
+  // Корректный перезапуск списка браузеров (WM_CLOSE на бэке без форса),
+  // дальше поллинг на коротком интервале досматривает итог.
+  const restartBrowsers = async (list) => {
+    const r = await api('POST', '/api/extension/restart', { ids: list });
+    if (r && r.error) {
+      showToast(r.error, 'error');
+      return false;
     }
-    if (b.state === 'disabled') {
-      return (
-        <StatePill on variant="warn">
-          {t('extension.stateDisabled')}
-          {b.installed_version && <span className="mono">{` · ${b.installed_version}`}</span>}
-        </StatePill>
-      );
-    }
-    if (b.has_extension) {
-      return (
-        <StatePill on variant="warn">
-          {t('extension.statePending')}
-          {b.installed_version && <span className="mono">{` · ${b.installed_version}`}</span>}
-        </StatePill>
-      );
-    }
-    return <StatePill on={false}>{t('extension.notInstalled')}</StatePill>;
+    setRestarting(true);
+    setWatching(true);
+    return true;
   };
 
-  // Напоминание: куда поставили и что плагин надо включить (или перезапустить браузер).
-  const reminder = () => {
-    const off = enableBrowsers.filter((b) => b.state === 'disabled');
-    const pending = enableBrowsers.filter((b) => b.state !== 'disabled');
-    if (off.length === 0 && pending.length === 0) return null;
+  const doRestart = async () => {
+    if (restarting || working) return;
+    const list = restartList.map((b) => b.id);
+    if (list.length === 0) return;
+    const names = restartList.map((b) => b.name).join(', ');
+    const okc = await confirm({
+      message: t('extension.restartConfirm', { browsers: names }),
+      confirmText: t('extension.restartBtn'),
+    });
+    if (!okc) return;
+    restartBrowsers(list);
+  };
+
+  useWailsEvent('extension:restart', (d) => {
+    if (d && d.ok === false && d.error) showToast(d.error, 'error');
+  });
+
+  // Перезапуск завершён — сразу проверить живость и наблюдать
+  // на коротком интервале, пока плагин не покажет «включён».
+  useWailsEvent('extension:restart-done', (d) => {
+    setRestarting(false);
+    setWatching(true);
+    load();
+    if (d && d.ok === false) showToast(t('extension.restartPartial'), 'error');
+    else showToast(t('extension.restartSent'), 'success');
+  });
+
+  // Диалог «перезапустить для применения обновления»: цель — браузеры
+  // с плагином, которые сейчас запущены (именно они не увидят новый пакет,
+  // пока не перечитают реестр). Отказ — тост-подсказка про перезапуск.
+  useEffect(() => {
+    if (!restartPrompt || !info || working || restartPromptRef.current) return;
+    restartPromptRef.current = true;
+    const targets = browsers.filter((b) => b.has_extension && b.running).map((b) => b.id);
+    setRestartPrompt(false);
+    if (targets.length === 0) return;
+    (async () => {
+      const names = targets.map((id) => nameOf[id]).join(', ');
+      const ok = await confirm({
+        message: t('extension.updateRestartConfirm', { browsers: names }),
+        confirmText: t('extension.restartBtn'),
+      });
+      if (!ok) {
+        showToast(t('extension.updateRestartHint'), 'info');
+        return;
+      }
+      restartBrowsers(targets);
+    })();
+  }, [restartPrompt, info, working]);
+
+  // Пилюля состояния строки — единый индикатор вместо чекбокса + чипа.
+  const pillFor = (st, b) => {
+    const v = STATUS_VIEW[st];
+    const tip = st === 'stale'
+      ? t('extension.staleTip', { profile: b.profile_version || '—', package: b.installed_version || '—' })
+      : t(v.tip);
     return (
-      <div className="ext-hint">
-        <span className="ext-hint-text">
-          {t('extension.installedWhere', { browsers: enableBrowsers.map((b) => b.name).join(', ') })}
-          {' '}
-          {pending.length > 0 && t('extension.restartHint')}
-          {' '}
-          {t('extension.enableHint')}
-        </span>
-        <div className="ext-enable-rows">
-          {enableBrowsers.map((b) => (
-            <div key={b.id} className="ext-enable-row">
-              <span className="ext-enable-name">{b.name}</span>
-              <span className="ext-enable-state">
-                {b.state === 'disabled' ? t('extension.rowDisabled') : t('extension.rowPending')}
-              </span>
-              <button className="btn btn-sm" onClick={() => openPage(b.id)}>
-                <MonitorCheck size={13} strokeWidth={2.2} />
-                {t('extension.enable')}
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
+      <span className="ext-pill-wrap" data-tooltip={tip}>
+        <StatePill on={v.on} variant={v.variant}>
+          <v.Icon size={11} strokeWidth={2.2} />
+          {t(v.key)}
+          {st !== 'none' && b.installed_version && <span className="mono">{` · ${b.installed_version}`}</span>}
+        </StatePill>
+      </span>
     );
   };
 
   return (
-    <Modal
+    <Drawer
       open={open}
       onClose={onClose}
       title={t('extension.title')}
       icon={<Puzzle size={18} strokeWidth={2} />}
-      tone={!info ? 'neutral' : enableBrowsers.length > 0 ? 'warning' : 'accent'}
-      className="sst-frame"
-      titleExtra={info?.version || null}
+      tone={!info ? 'neutral' : restartList.length > 0 || confirmBrowsers.length > 0 ? 'warning' : 'accent'}
+      width={480}
+      titleExtra={info && overall ? (
+        <span className="ext-head-extra" data-tooltip={t(overall.tip)}>
+          <StatePill on={overall.on} variant={overall.variant}>
+            <overall.Icon size={11} strokeWidth={2.2} />
+            {t(overall.key)}
+          </StatePill>
+        </span>
+      ) : null}
       footer={
         <>
           <button
             className="btn btn-accent"
             onClick={() => doInstall()}
-            disabled={working || needInstall.length === 0}
+            disabled={working || installIds.length === 0}
           >
+            {(busy || updating) && <Spinner size={12} />}
             {busy || updating ? t('extension.installing') : !info?.available ? t('extension.installDownload') : t('extension.install')}
           </button>
-          <button className="btn" onClick={doUninstall} disabled={working || removableIds.length === 0}>
+          {restartList.length > 0 && (
+            <button className="btn" onClick={doRestart} disabled={restarting || working}>
+              {restarting ? <Spinner size={12} /> : <RefreshCw size={13} strokeWidth={2.2} />}
+              {restarting ? t('extension.restarting') : t('extension.restartAction')}
+            </button>
+          )}
+          <button className="btn" onClick={doUninstall} disabled={working || removeIds.length === 0}>
             {t('common.delete')}
           </button>
+          {browsers.some((b) => b.has_extension) && (
+            <button className="btn btn-danger-ghost" onClick={doUninstallFull} disabled={working || removeIds.length === 0}>
+              {t('extension.uninstallFull')}
+            </button>
+          )}
         </>
       }
     >
       <div className="ext-body">
-        {!info ? (
-          <div className="ext-empty">{t('common.loading')}</div>
+        {!info && !loadError ? (
+          <div className="modal-loading">
+            <Spinner size={20} className="ext-spinner" />
+            {t('common.loading')}
+          </div>
+        ) : loadError && !info ? (
+          <div className="modal-loading" role="alert">
+            <span className="modal-error-text">{t('extension.loadError')}</span>
+            {loadError && <span className="ext-error-detail mono">{loadError}</span>}
+            <button className="btn btn-sm" onClick={load}>{t('common.retry')}</button>
+          </div>
         ) : (
           <>
             {!info.available && (
@@ -268,47 +447,63 @@ export default function ExtensionModal({ open, onClose }) {
               </div>
             )}
 
-            {reminder()}
-
             <div className="ext-section">
               <div className="section-title set-section-title">
                 <span>{t('extension.secBrowsers')}</span>
+                {summary.length > 0 && (
+                  <span className="ext-summary">
+                    {summary.map((s) => (
+                      <span key={s.key} className={'ext-sum-chip ' + s.cls}>{t(s.key, { n: s.n })}</span>
+                    ))}
+                  </span>
+                )}
               </div>
               {browsers.length > 0 ? (
                 <div className="ext-browsers">
-                  {browsers.map((b) => (
-                    <label key={b.id} className="ext-browser">
-                      <input
-                        type="checkbox"
-                        checked={selected.has(b.id)}
-                        onChange={() => toggle(b.id)}
-                      />
-                      <span className="ext-browser-name">{b.name}</span>
-                      {b.running && b.has_extension && b.state !== 'enabled' && (
-                        <span className="ext-browser-hint">
-                          <RefreshCw size={11} strokeWidth={2} />
-                          {t('extension.restartBrowser')}
-                        </span>
-                      )}
-                      {pillFor(b)}
-                    </label>
-                  ))}
+                  {browsers.map((b) => {
+                    const st = statuses[b.id];
+                    return (
+                      <div key={b.id} className="ext-browser selectable">
+                        <input
+                          id={'ext-b-' + b.id}
+                          type="checkbox"
+                          checked={selected.has(b.id)}
+                          onChange={() => toggle(b.id)}
+                          aria-label={t(b.has_extension ? 'extension.pickRemove' : 'extension.pickInstall')}
+                        />
+                        <label htmlFor={'ext-b-' + b.id} className="ext-browser-name">{b.name}</label>
+                        {pillFor(st, b)}
+                        {st === 'confirm' && (
+                          <button className="btn btn-sm" onClick={() => openPage(b.id)}>
+                            <MonitorCheck size={13} strokeWidth={2.2} />
+                            {t('extension.enable')}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="ext-empty">{t('extension.noBrowsers')}</div>
               )}
+              {confirmBrowsers.length > 0 && (
+                <div className="ext-note">{t('extension.enableHint')}</div>
+              )}
               {info.available && (
-                <div className="ext-meta">
+                <div className="ext-note ext-meta">
                   {t('extension.packageAt', {
                     version: info.version,
                     source: info.package_source === 'local' ? t('extension.sourceLocal') : t('extension.sourceApp'),
                   })}
                 </div>
               )}
+              {info.auto_install === false && (
+                <div className="ext-note">{t('extension.autoOff')}</div>
+              )}
             </div>
           </>
         )}
       </div>
-    </Modal>
+    </Drawer>
   );
 }

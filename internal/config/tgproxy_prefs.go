@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-
 // TelegramProxyConfig — локальный MTProto-прокси для Telegram Desktop
 // (мост трафика через WebSocket к Telegram DC).
 type TelegramProxyConfig struct {
@@ -15,6 +14,12 @@ type TelegramProxyConfig struct {
 	Port      int    `json:"port"`      // по умолчанию 1443
 	BindHost  string `json:"bind_host"` // по умолчанию 0.0.0.0 (доступ из домашней сети)
 	Secret    string `json:"secret"`    // 32 hex; генерируется при первом обращении
+
+	// FallbackPort — запасной порт моста (второй экземпляр компонента с тем
+	// же секретом). *int по образцу freeze_probe/smart: nil = ключа в
+	// config.json ещё не было → дефолт TgProxyFallbackPortDefault;
+	// 0 = выключен пользователем.
+	FallbackPort *int `json:"fallback_port,omitempty"`
 
 	// Фаза 2: резервные каналы и маскировка.
 	FakeTLSDomain   string   `json:"fake_tls_domain,omitempty"`   // ee-secret маскировка под TLS к домену
@@ -33,6 +38,13 @@ type TelegramProxyConfig struct {
 	Verbose     bool `json:"verbose,omitempty"`       // DEBUG-лог компонента
 }
 
+// TgProxyFallbackPortDefault — запасной порт моста по умолчанию (второй
+// экземпляр ZPUI-TgProxy.exe на :80 рядом с основным :1443).
+const TgProxyFallbackPortDefault = 80
+
+// intPtr — вспомогалка для указательных полей конфига.
+func intPtr(v int) *int { return &v }
+
 // GetTgProxyConfig возвращает конфиг MTProto-прокси, при необходимости
 // генерируя secret (32 hex) и сохраняя его.
 func (c *Config) GetTgProxyConfig() TelegramProxyConfig {
@@ -40,6 +52,13 @@ func (c *Config) GetTgProxyConfig() TelegramProxyConfig {
 	defer c.mu.Unlock()
 	if c.TgProxy.Secret == "" {
 		c.TgProxy.Secret = generateHexSecret(16)
+		_ = c.save()
+	}
+	if c.TgProxy.FallbackPort == nil {
+		// Материализуем дефолт один раз (как secret): после сохранения в
+		// config.json явный «0» от пользователя больше не путается с
+		// «ключа не было».
+		c.TgProxy.FallbackPort = intPtr(TgProxyFallbackPortDefault)
 		_ = c.save()
 	}
 	if c.TgProxy.Port == 0 {
@@ -70,6 +89,10 @@ func (c *Config) SetTgProxyConfig(p TelegramProxyConfig) error {
 	defer c.mu.Unlock()
 	if p.Port == 0 {
 		p.Port = 1443
+	}
+	// Запасной порт: не задан/мусор — дефолт; 0 = осознанное «выключено».
+	if p.FallbackPort == nil || *p.FallbackPort < 0 || *p.FallbackPort > 65535 {
+		p.FallbackPort = intPtr(TgProxyFallbackPortDefault)
 	}
 	if p.BindHost == "" {
 		p.BindHost = "0.0.0.0"

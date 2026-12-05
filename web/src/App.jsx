@@ -980,6 +980,13 @@ export default function App() {
   const closeMcp = useCallback(() => setMcpOpen(false), []);
   const openExtension = useCallback(() => setExtensionOpen(true), []);
   const closeExtension = useCallback(() => setExtensionOpen(false), []);
+  // Модалка плагина открывается и с карточки «Плагин браузера» в настройках
+  // (кнопка «Настроить» шлёт событие) — тот же паттерн, что zpui:config-changed.
+  useEffect(() => {
+    const onOpenExtension = () => setExtensionOpen(true);
+    window.addEventListener('zpui:open-extension', onOpenExtension);
+    return () => window.removeEventListener('zpui:open-extension', onOpenExtension);
+  }, []);
   const openHealth = useCallback(() => setHealthOpen(true), []);
   const openAutoSelect = useCallback(() => setAutoSelectOpen(true), []);
   const closeAutoSelect = useCallback(() => {
@@ -1130,7 +1137,6 @@ export default function App() {
           onOpenLogs={openLogs}
           onOpenCache={openCache}
           onOpenMcp={openMcp}
-          onOpenExtension={openExtension}
           powerSaving={powerSaving}
           powerLevel={powerLevel}
         />

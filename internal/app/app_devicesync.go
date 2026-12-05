@@ -40,10 +40,10 @@ type deviceSyncSnapshot struct {
 }
 
 type deviceSyncCfg struct {
-	Theme        string             `json:"theme"`
-	Language     string             `json:"language"`
-	AutoSwitch   deviceSyncAutoSw   `json:"auto_switch"`
-	DnsCustom    []config.CustomDns `json:"dns_custom"`
+	Theme      string             `json:"theme"`
+	Language   string             `json:"language"`
+	AutoSwitch deviceSyncAutoSw   `json:"auto_switch"`
+	DnsCustom  []config.CustomDns `json:"dns_custom"`
 }
 
 type deviceSyncAutoSw struct {
@@ -53,7 +53,7 @@ type deviceSyncAutoSw struct {
 }
 
 type deviceSyncTheme struct {
-	ActiveID string            `json:"active_id"`
+	ActiveID string             `json:"active_id"`
 	Slots    []themeSlotCompact `json:"slots"`
 }
 

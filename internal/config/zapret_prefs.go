@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-
 func (c *Config) GetZapretPath() string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -163,6 +162,21 @@ func (c *Config) SetGameFilterPorts(tcp, udp string) error {
 	defer c.mu.Unlock()
 	c.GameFilter.TCPPorts = strings.TrimSpace(tcp)
 	c.GameFilter.UDPPorts = strings.TrimSpace(udp)
+	return c.save()
+}
+
+// GetFreezeProbe — включена ли freeze-проба «замирание на 16–20 КБ» в
+// проверках стратегий. Не задано (nil) — включена (дефолт).
+func (c *Config) GetFreezeProbe() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.FreezeProbe == nil || *c.FreezeProbe
+}
+
+func (c *Config) SetFreezeProbe(on bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.FreezeProbe = &on
 	return c.save()
 }
 

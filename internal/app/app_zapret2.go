@@ -4,24 +4,66 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
 // Экспертные биндинги эпохи zapret2 (флаги nfqws2, lua-функции, dry-run).
-// Движок снова zapret1 (winws.exe, Flowseal) — этих возможностей у него нет.
-// Маршруты сохранены, чтобы фронт не ловил «undefined binding»; эксперт-панель
-// в UI скрывается (react-зона), биндинги отвечают честной ошибкой.
+// Движок снова zapret1 (winws.exe, Flowseal) — этих возможностей у него нет:
+// биндинги отвечают честной ошибкой, эксперт-панель в UI скрывается.
+// Когда в папке запрета движок zapret2-core (winws2.exe) — флаги применяются:
+// Get/SetZapret2Settings работают с config Zapret2 (debug/ipcache/ctrack/intercept-empty-ack),
+// остальные (валидация флагов, lua-тоглы, dry-run) остаются закрытыми до переноса
+// каталога флагов/функций в клиент (см. план: ZPUI/Документы/Задачи/2026-12-03-...).
 
 const errExpertNotSupported = "экспертные настройки доступны только для движка zapret2"
 
-// GetZapret2Settings — маршрут сохранён, движок zapret1 экспертных флагов не имеет.
+// GetZapret2Settings — маршрут сохранён. zapret1 не имеет экспертных флагов,
+// zapret2-core (winws2.exe) — читает config Zapret2.
 func (a *App) GetZapret2Settings() map[string]interface{} {
+	if a.zapret.EngineIsNext() {
+		return okRespWithData(map[string]interface{}{"engine": "zapret2-core", "settings": a.cfg.GetZapret2()})
+	}
 	return errResp(errExpertNotSupported)
 }
 
-// SetZapret2Settings — маршрут сохранён, флаги не применяются.
+// SetZapret2Settings — маршрут сохранён; флаги применяются только при движке zapret2-core.
 func (a *App) SetZapret2Settings(opts map[string]interface{}) map[string]interface{} {
-	return errResp(errExpertNotSupported)
+	if !a.zapret.EngineIsNext() {
+		return errResp(errExpertNotSupported)
+	}
+	cur := a.cfg.GetZapret2()
+	applyBool := func(name string, dst *bool) {
+		if v, ok := opts[name]; ok {
+			switch vv := v.(type) {
+			case bool:
+				*dst = vv
+			case float64:
+				*dst = vv != 0
+			case string:
+				*dst = vv == "1" || vv == "true"
+			}
+		}
+	}
+	applyBool("debug", &cur.Debug)
+	applyBool("ctrack_disable", &cur.CtrackDisable)
+	applyBool("intercept_empty_ack", &cur.InterceptEmptyAck)
+	if v, ok := opts["ipcache_lifetime"]; ok {
+		switch vv := v.(type) {
+		case float64:
+			cur.IPCacheLifetime = int(vv)
+		case string:
+			if n, err := strconv.Atoi(vv); err == nil {
+				cur.IPCacheLifetime = n
+			}
+		case int:
+			cur.IPCacheLifetime = vv
+		}
+	}
+	if err := a.cfg.SetZapret2(cur); err != nil {
+		return errResp("zapret2 settings: " + err.Error())
+	}
+	return okRespWithData(map[string]interface{}{"engine": "zapret2-core", "settings": a.cfg.GetZapret2()})
 }
 
 // validStrategyFilename — имя пресета только в корне папки zapret:

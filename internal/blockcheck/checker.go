@@ -479,6 +479,12 @@ func parseMyIP(body []byte, info *ProviderInfo) bool {
 	return true
 }
 
+// HostOfURL — хост из сырой строки URL ("" если разобрать не удалось).
+func HostOfURL(raw string) string {
+	_, host, _ := parseURL(raw)
+	return host
+}
+
 func parseURL(raw string) (parsed *url.URL, host, full string) {
 	raw = strings.TrimSpace(raw)
 	// Префикс ^ из hostlist zapret («без поддоменов») к проверке не относится.

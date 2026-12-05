@@ -1,17 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { api } from '../api';
 import { useT } from '../i18n';
-import useDialogA11y from '../hooks/useDialogA11y';
 import { usePolling } from '../hooks/usePolling';
-import { OverlayPortal } from './ui/Modal';
-import { History, X } from 'lucide-react';
+import Modal from './ui/Modal';
+import { History } from 'lucide-react';
 
-// SyncHistoryDrawer — боковая панель истории запросов канала ZPUI Sync
-// (каркас лог-панели: lg-*). Периоды сегодня/7/30 дней — старше в БД не
-// хранится (internal/database, sync_history). Панель absolutely-позиционна
-// (lg-*), поэтому монтируется порталом в «окно приложения» — как LogDrawer
-// в корне App; иначе якорится к скроллящемуся контенту вкладки и ездит
-// вместе с ним (то под панелями, то над ними).
+// SyncHistoryDrawer — история запросов канала ZPUI Sync, окно в стиле
+// приложения (Modal): фильтры периодов (сегодня/7/30 дней — старше в БД не
+// хранится, internal/database sync_history) и источник (сервер/устройство),
+// список просьб с итогом. Раньше была absolutely-позиционной плашкой (lg-*)
+// поверх вкладки — владелец попросил нормальное окно.
 
 const PERIODS = [
   { id: 'today', labelKey: 'syncd.hist.today' },
@@ -43,13 +41,11 @@ function fmtTime(iso) {
 
 export default function SyncHistoryDrawer({ open, onClose }) {
   const { t } = useT();
-  // Фокус после слайда (260мс) — как в LogDrawer: панель ещё за translateX(100%).
-  const dialogRef = useDialogA11y({ open, onClose, closable: true, focusDelay: 280 });
   const [period, setPeriod] = useState('today');
   const [who, setWho] = useState('all');
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
-  const bodyRef = useRef(null);
+  const listRef = useRef(null);
 
   const load = useCallback(async () => {
     const d = await api('GET', `/api/sync/history?period=${period}`);
@@ -66,32 +62,21 @@ export default function SyncHistoryDrawer({ open, onClose }) {
     if (open) setLoading(true);
   }, [open, period]);
 
-  // Смена периода — прокрутка наверх (как смена таба в LogDrawer).
+  // Смена периода — прокрутка списка наверх.
   useEffect(() => {
-    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    if (listRef.current) listRef.current.scrollTop = 0;
   }, [period]);
 
   return (
-    <OverlayPortal>
-      <div className={'lg-overlay' + (open ? ' open' : '')} onClick={onClose} />
-      <div
-        ref={dialogRef}
-        className={'lg-drawer' + (open ? ' open' : '')}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('syncd.hist.title')}
-        aria-hidden={!open}
-        tabIndex={-1}
-      >
-        <div className="lg-head">
-          <span className="lg-head-icon"><History size={18} strokeWidth={2} /></span>
-          <span className="lg-head-title">{t('syncd.hist.title')}</span>
-          <div className="lg-spacer" />
-          <button className="modal-close" data-sound="off" onClick={onClose} aria-label={t('common.close')}>
-            <X size={16} strokeWidth={1.5} />
-          </button>
-        </div>
-
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t('syncd.hist.title')}
+      icon={<History size={18} strokeWidth={2} />}
+      tone="accent"
+      size="wide"
+    >
+      <div className="sh-modal">
         <div className="lg-toolbar">
           <div className="lg-toolbar-row">
             <div className="lg-seg" role="group" aria-label={t('syncd.hist.period')}>
@@ -123,55 +108,53 @@ export default function SyncHistoryDrawer({ open, onClose }) {
           </div>
         </div>
 
-        <div className="lg-body">
-          <div className="lg-table-wrap">
-            <div className="lg-table-header sh-grid">
-              <span className="lg-th">{t('syncd.hist.date')}</span>
-              <span className="lg-th">{t('syncd.hist.time')}</span>
-              <span className="lg-th">{t('syncd.hist.who')}</span>
-              <span className="lg-th">{t('syncd.hist.what')}</span>
-            </div>
-            <div className="lg-table-body" ref={bodyRef}>
-              {loading && rows.length === 0 ? (
-                <div className="lg-skeleton" aria-hidden="true">
-                  {Array.from({ length: 12 }).map((_, i) => (
-                    <div key={i} className="lg-skel-row">
-                      <span className="skeleton skeleton-pulse lg-skel-time" />
-                      <span className="skeleton skeleton-pulse lg-skel-msg" style={{ width: `${58 - (i % 3) * 12}%` }} />
-                    </div>
-                  ))}
-                </div>
-              ) : visible.length > 0 ? (
-                visible.map((r, i) => (
-                  <div key={i} className={'lg-tr sh-grid' + (r.result ? ' error' : '')}>
-                    <span className="lg-td mono">{fmtDate(r.ts)}</span>
-                    <span className="lg-td mono">{fmtTime(r.ts)}</span>
-                    <span className="lg-td">
-                      <span className={'sh-who-badge' + (r.who === 'server' ? ' server' : '')}>
-                        {r.who === 'server' ? t('syncd.hist.whoServer') : t('syncd.hist.whoDevice')}
-                      </span>
-                    </span>
-                    <span className="lg-td">
-                      {r.who === 'server' ? t('syncd.hist.asked', { what: opLabel(r.op, t) }) : opLabel(r.op, t)}
-                      {r.result ? <span className="sh-err"> — {t('syncd.hist.fail', { code: r.result })}</span> : ''}
-                    </span>
+        <div className="sh-list" ref={listRef}>
+          <div className="lg-table-header sh-grid">
+            <span className="lg-th">{t('syncd.hist.date')}</span>
+            <span className="lg-th">{t('syncd.hist.time')}</span>
+            <span className="lg-th">{t('syncd.hist.who')}</span>
+            <span className="lg-th">{t('syncd.hist.what')}</span>
+          </div>
+          <div className="lg-table-body">
+            {loading && rows.length === 0 ? (
+              <div className="lg-skeleton" aria-hidden="true">
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <div key={i} className="lg-skel-row">
+                    <span className="skeleton skeleton-pulse lg-skel-time" />
+                    <span className="skeleton skeleton-pulse lg-skel-msg" style={{ width: `${58 - (i % 3) * 12}%` }} />
                   </div>
-                ))
-              ) : rows.length > 0 ? (
-                <div className="lg-empty">
-                  <span className="lg-empty-hint">{t('syncd.hist.filterEmpty')}</span>
+                ))}
+              </div>
+            ) : visible.length > 0 ? (
+              visible.map((r, i) => (
+                <div key={i} className={'lg-tr sh-grid' + (r.result ? ' error' : '')}>
+                  <span className="lg-td mono">{fmtDate(r.ts)}</span>
+                  <span className="lg-td mono">{fmtTime(r.ts)}</span>
+                  <span className="lg-td">
+                    <span className={'sh-who-badge' + (r.who === 'server' ? ' server' : '')}>
+                      {r.who === 'server' ? t('syncd.hist.whoServer') : t('syncd.hist.whoDevice')}
+                    </span>
+                  </span>
+                  <span className="lg-td">
+                    {r.who === 'server' ? t('syncd.hist.asked', { what: opLabel(r.op, t) }) : opLabel(r.op, t)}
+                    {r.result ? <span className="sh-err"> — {t('syncd.hist.fail', { code: r.result })}</span> : ''}
+                  </span>
                 </div>
-              ) : (
-                <div className="lg-empty">
-                  <span className="lg-empty-icon"><History size={20} strokeWidth={1.6} /></span>
-                  <span className="lg-empty-title">{t('syncd.hist.empty')}</span>
-                  <span className="lg-empty-hint">{t('syncd.hist.emptyHint')}</span>
-                </div>
-              )}
-            </div>
+              ))
+            ) : rows.length > 0 ? (
+              <div className="lg-empty">
+                <span className="lg-empty-hint">{t('syncd.hist.filterEmpty')}</span>
+              </div>
+            ) : (
+              <div className="lg-empty">
+                <span className="lg-empty-icon"><History size={20} strokeWidth={1.6} /></span>
+                <span className="lg-empty-title">{t('syncd.hist.empty')}</span>
+                <span className="lg-empty-hint">{t('syncd.hist.emptyHint')}</span>
+              </div>
+            )}
           </div>
         </div>
       </div>
-    </OverlayPortal>
+    </Modal>
   );
 }

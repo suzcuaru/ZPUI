@@ -141,5 +141,9 @@ func (a *App) runUpdateCheck() {
 	// Канал обновления запрета единый: CheckForUpdates (сервер → Яндекс →
 	// GitHub Flowseal), скачивание/установка — DownloadAndInstall менеджера.
 
+	// --- Каталог компонентов --- (Ф4/R7: auto — ставить сразу, manual —
+	// флаг «доступно»; zapret выше по своему каналу, в общий такт не входит).
+	a.componentsCatalogTick()
+
 	a.syncVersionsToDB()
 }

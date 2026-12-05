@@ -121,17 +121,15 @@ func (a *App) ApplyPull(data json.RawMessage) {
 			Items     []string `json:"items"`
 		} `json:"exclusions"`
 		DNSProviders *struct {
-			Version   int64 `json:"version"`
-			Unchanged bool  `json:"unchanged"`
-			Items     []struct {
-				ID      string   `json:"id"`
-				Name    string   `json:"name"`
-				DoH     string   `json:"doh"`
-				Blocked bool     `json:"blocked"`
-				Reason  string   `json:"reason"`
-				IPv4    []string `json:"ipv4"`
-			} `json:"items"`
+			Version   int64              `json:"version"`
+			Unchanged bool               `json:"unchanged"`
+			Items     []dnsProviderEntry `json:"items"`
 		} `json:"dns_providers"`
+		DNSPoisonSuffixes *struct {
+			Version   int64    `json:"version"`
+			Unchanged bool     `json:"unchanged"`
+			Items     []string `json:"items"`
+		} `json:"dns_antipoison_suffixes"`
 		Autoselect *struct {
 			Version   int64           `json:"version"`
 			Unchanged bool            `json:"unchanged"`
@@ -166,33 +164,15 @@ func (a *App) ApplyPull(data json.RawMessage) {
 	// (удаление провайдера на сервере доезжает до клиента).
 	if pd.DNSProviders != nil && pd.DNSProviders.Version > 0 && !pd.DNSProviders.Unchanged &&
 		pd.DNSProviders.Version != dnsSystemLocalVersion() {
-		entries := make([]config.DnsProvider, 0, len(pd.DNSProviders.Items))
-		known := make(map[string]bool, len(pd.DNSProviders.Items))
-		for _, p := range pd.DNSProviders.Items {
-			// Контракт сервера: выключенный/заблокированный провайдер остаётся
-			// в списке с blocked=true (виден, включить нельзя), удалённый —
-			// отсутствует. Флаги заблокированных снимаются (known — без них).
-			if p.ID == "" || len(p.IPv4) == 0 {
-				continue
-			}
-			entries = append(entries, config.DnsProvider{
-				ID: p.ID, Name: p.Name, IPv4: p.IPv4, DoH: p.DoH,
-				Blocked: p.Blocked, Reason: p.Reason,
-			})
-			if !p.Blocked {
-				known[p.ID] = true
-			}
-		}
-		if len(entries) > 0 {
-			if err := config.SetSystemProviders(entries); err != nil {
-				a.log.Warn("dns", "write system list: "+err.Error())
-			} else {
-				_ = database.SetFlag("dns_system_version", fmt.Sprintf("%d", pd.DNSProviders.Version))
-				a.log.Info("dns", fmt.Sprintf("system DNS list replaced from server (v%d): %d providers", pd.DNSProviders.Version, len(entries)))
-				a.dnsReconfigure()
-				a.disableDnsOrphans(known)
-			}
-		}
+		a.applyDNSProviderEntries(pd.DNSProviders.Version, pd.DNSProviders.Items)
+		changed = true
+	}
+
+	// Суффикс-лист DNS-антиподмена: подменяемые домены с сервера
+	// (merge с builtin и пользовательскими записями — в dnsAntipoisonApply).
+	if pd.DNSPoisonSuffixes != nil && pd.DNSPoisonSuffixes.Version > 0 && !pd.DNSPoisonSuffixes.Unchanged &&
+		pd.DNSPoisonSuffixes.Version != dnsPoisonSuffixesLocalVersion() {
+		a.applyDNSPoisonSuffixes(pd.DNSPoisonSuffixes.Version, pd.DNSPoisonSuffixes.Items)
 	}
 
 	// Алгоритм подбора стратегий: CRM ведёт набор (вкладка «Подбор»),

@@ -284,7 +284,7 @@ func (a *App) DownloadZPUISetup() map[string]interface{} {
 		// в «обновлений нет» (спека 2026-11-20-update-download-fix-212).
 		if a.zpuiManifestCacheNewer(a.version) {
 			v, u, s := a.zpuiServerManifestCached()
-			a.log.Info("updater", "live sources inconclusive — using cached server manifest from startup check (v" + v + ")")
+			a.log.Info("updater", "live sources inconclusive — using cached server manifest from startup check (v"+v+")")
 			name := updater.ZPUISetupFileName(v)
 			dest := filepath.Join(os.TempDir(), name)
 			m := &serverZPUIManifest{Version: v, URL: u, SHA256: s, File: name}

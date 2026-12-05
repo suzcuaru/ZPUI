@@ -477,3 +477,10 @@
 .asm2-r-pct.pct-yellow { color:var(--warning); }
 .asm2-r-pct.pct-red { color:var(--danger); }
 .asm2-r-n { font-family:var(--font-mono); font-size:10px; color:var(--text-tertiary); }
+
+/* ── История запросов как окно (Modal): панель фильтров + скролл-список ── */
+.sh-modal { display:flex; flex-direction:column; gap:8px; }
+.sh-list {
+  max-height:360px; overflow-y:auto; padding-right:2px;
+  border:var(--border-w) solid var(--border-light); border-radius:var(--radius-md);
+}

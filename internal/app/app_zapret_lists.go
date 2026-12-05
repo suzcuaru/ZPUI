@@ -7,11 +7,9 @@ import (
 	"strings"
 	"time"
 
-
 	"zpui/internal/database"
 	"zpui/internal/zapret"
 )
-
 
 // ============================================================
 // IPSET
@@ -120,8 +118,6 @@ func (a *App) ToggleIpset(mode string) map[string]interface{} {
 // ============================================================
 // AUTO UPDATE FLAG
 // ============================================================
-
-
 
 // ============================================================
 // UPDATE IPSET / HOSTS

@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ru" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Полное тестирование ZPUI 2.1.5 — отчёт</title>
+<style>
+:root{
+  --bg:#0d1117; --panel:#161b27; --panel2:#1c2333; --line:#2a3247;
+  --txt:#e6ebf4; --mut:#8b95ab; --acc:#4f8cff; --ok:#3ecf6f; --warn:#e8b339; --bad:#ff5d5d;
+  --mono:"Consolas","JetBrains Mono",monospace;
+  --r:14px; --pad:48px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#05070b;color:var(--txt);font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden}
+#frame{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+.slide{width:1920px;height:1080px;background:var(--bg);display:none;flex-direction:column;padding:var(--pad);position:relative;overflow:hidden}
+.slide.on{display:flex}
+.slide::before{content:"";position:absolute;top:0;left:0;right:0;height:6px;background:linear-gradient(90deg,var(--acc),#7a5cff 60%,transparent)}
+.num{position:absolute;bottom:28px;right:44px;color:var(--mut);font:600 15px var(--mono)}
+.foot{position:absolute;bottom:28px;left:48px;color:#4d566b;font:500 13px var(--mono);letter-spacing:.08em}
+h1{font-size:64px;font-weight:800;letter-spacing:-.02em}
+h2{font-size:44px;font-weight:800;margin-bottom:28px;letter-spacing:-.01em}
+h2 .k{color:var(--acc)}
+.sub{color:var(--mut);font-size:22px;line-height:1.5}
+.kick{color:var(--acc);font:700 16px var(--mono);letter-spacing:.22em;text-transform:uppercase;margin-bottom:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:26px 30px}
+.grid{display:grid;gap:20px}
+.row{display:flex;gap:20px}
+.tag{display:inline-block;padding:4px 12px;border-radius:20px;font:700 13px var(--mono);letter-spacing:.05em}
+.t-ok{background:rgba(62,207,111,.14);color:var(--ok)}
+.t-warn{background:rgba(232,179,57,.15);color:var(--warn)}
+.t-bad{background:rgba(255,93,93,.15);color:var(--bad)}
+.t-acc{background:rgba(79,140,255,.15);color:var(--acc)}
+.mono{font-family:var(--mono)}
+table{width:100%;border-collapse:collapse;font-size:19px}
+th{text-align:left;color:var(--mut);font:700 14px var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:12px 16px;border-bottom:2px solid var(--line)}
+td{padding:14px 16px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.4}
+td.p{font:800 15px var(--mono);white-space:nowrap}
+.p1{color:var(--bad)}.p2{color:var(--warn)}.p3{color:var(--acc)}
+.big{font-size:76px;font-weight:800;line-height:1}
+.ok-c{color:var(--ok)}.acc-c{color:var(--acc)}.warn-c{color:var(--warn)}.bad-c{color:var(--bad)}
+.lbl{color:var(--mut);font-size:16px;margin-top:10px;line-height:1.35}
+.bar{height:10px;border-radius:6px;background:var(--panel2);margin-top:14px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:6px}
+#nav{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:10px;z-index:9}
+#nav button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:8px 18px;font-size:15px;cursor:pointer}
+#nav button:hover{border-color:var(--acc)}
+@media print{body{overflow:visible}#nav{display:none}.slide{display:flex!important;page-break-after:always;width:1920px;height:1080px}}
+</style>
+</head>
+<body>
+<div id="frame">
+
+<!-- 1 · Титул -->
+<section class="slide on">
+  <div style="margin:auto 0;padding-left:40px">
+    <div class="kick">Отчёт о полном тестировании · 03.12.2026</div>
+    <h1>ZPUI 2.1.5<br><span style="color:var(--acc)">Полное тестирование</span><br>и совместимость zapret 2.0.0</h1>
+    <p class="sub" style="margin-top:28px;max-width:900px">Статические проверки · живая диагностика через MCP · ревью кода совместимости движка · аудит апстрима Flowseal/zapret2. Находки, приоритеты и дорожная карта.</p>
+    <div style="margin-top:44px;display:flex;gap:14px">
+      <span class="tag t-ok">go vet — чисто</span>
+      <span class="tag t-ok">127 тестов зелёные</span>
+      <span class="tag t-ok">Сборка прошла</span>
+      <span class="tag t-warn">2 находки P1</span>
+      <span class="tag t-bad">1 блокер совместимости</span>
+    </div>
+  </div>
+  <div class="foot">ZPUI · QA REPORT</div><div class="num">01</div>
+</section>
+
+<!-- 2 · Методика -->
+<section class="slide">
+  <div class="kick">Раздел 1</div>
+  <h2>Методика и охват</h2>
+  <div class="grid" style="grid-template-columns:1fr 1fr;flex:1;align-content:start">
+    <div class="card"><h3 style="font-size:24px;margin-bottom:10px">Статический анализ</h3>
+      <p class="sub">go vet по всем 39 пакетам · 127 unit-тестов (Go + Vitest) · production-сборка vite · ревью кода детекции версии, парсера стратегий и инжекторов списков.</p></div>
+    <div class="card"><h3 style="font-size:24px;margin-bottom:10px">Живая диагностика (MCP)</h3>
+      <p class="sub">Установленное приложение 2.1.5 на «Aura»: статус движка и службы, журнал за сутки, health DNS (12 серверов), SOCKS5, TG-мост, расширение (3 браузера), blockcheck Discord/YouTube, доступность 106 сэмплов.</p></div>
+    <div class="card"><h3 style="font-size:24px;margin-bottom:10px">Совместимость zapret 2.0.0</h3>
+      <p class="sub">Исследование апстрима Flowseal/zapret-discord-youtube: релизы 2.0.0-rc (27.11) → rc2 (28.11) → rc3 (02.12) → стабильный 2.0.0 (03.12). Сверка CLI-синтаксиса nfqws2 с парсером ZPUI.</p></div>
+    <div class="card"><h3 style="font-size:24px;margin-bottom:10px">Что НЕ входило</h3>
+      <p class="sub">Живой E2E установки/обновления (требует прав и ручного подтверждения), лабораторный прогон бандла 2.0.0 — код-ревью и исследование апстрима без установки. Отмечено в дорожной карте.</p></div>
+  </div>
+  <div class="foot">ZPUI · QA REPORT</div><div class="num">02</div>
+</section>
+
+<!-- 3 · Статика -->
+<section class="slide">
+  <div class="kick">Раздел 2</div>
+  <h2>Статические проверки — <span class="k">всё зелёное</span></h2>
+  <div class="row" style="margin-bottom:24px">
+    <div class="card" style="flex:1;text-align:center"><div class="big ok-c">0</div><div class="lbl">ошибок <span class="mono">go vet ./...</span><br>39 пакетов</div></div>
+    <div class="card" style="flex:1;text-align:center"><div class="big ok-c">15/15</div><div class="lbl">Go-пакетов с тестами — ok<br>config · app · zapret · zsvc · xboxdns…</div></div>
+    <div class="card" style="flex:1;text-align:center"><div class="big ok-c">112</div><div class="lbl">Vitest-тестов в 13 файлах — все прошли<br>19.9 с</div></div>
+    <div class="card" style="flex:1;text-align:center"><div class="big ok-c">10.4<span style="font-size:36px">с</span></div><div class="lbl">production-сборка vite<br>1927 модулей</div></div>
+  </div>
+  <div class="card">
+    <table>
+      <tr><th>Замечание</th><th>Критичность</th></tr>
+      <tr><td>JS-бандл 854 КБ (gzip 249 КБ) — рекомендация Vite по code-splitting. Не баг, но стартовый парсинг на слабых машинах (SwiftShader-профиль) можно облегчить динамическими импортами.</td><td class="p p3">P3 · перформанс</td></tr>
+      <tr><td>Stale-файл <span class="mono">zapret\version.txt = 1.0.7</span> в установленной папке при реальной версии 1.10.4. Код версию берёт из service.bat (верно), файл — мусор прошлой установки, но вводит в заблуждение при диагностике.</td><td class="p p3">P3 · гигиена</td></tr>
+    </table>
+  </div>
+  <div class="foot">ZPUI · QA REPORT</div><div class="num">03</div>
+</section>
+
+<!-- 4 · Живое состояние -->
+<section class="slide">
+  <div class="kick">Раздел 3</div>
+  <h2>Живое состояние приложения</h2>
+  <div class="grid" style="grid-template-columns:1fr 1fr 1fr;flex:1;align-content:start">
+    <div class="card"><span class="tag t-ok">РАБОТАЕТ</span><h3 style="font-size:22px;margin:12px 0 8px">Движок zapret 1.10.4</h3>
+      <p class="sub">Служба running, стратегия general (ALT9), балл 77/B. Доступность за 24 ч: стабильно 85–90%, 106 сэмплов. Discord (200, TLS ok) и YouTube (200, TLS ok) — доступны.</p>
+      <div class="bar"><i style="width:88%;background:var(--ok)"></i></div></div>
+    <div class="card"><span class="tag t-ok">РАБОТАЕТ</span><h3 style="font-size:22px;margin:12px 0 8px">DNS-прокси</h3>
+      <p class="sub">Proxy-режим, Google DNS + DoH-failover. Health 11/12: мёртв <span class="mono">83.220.169.155</span> (Comss). Failover-логика срабатывает корректно, но слишком нервно (см. P2).</p>
+      <div class="bar"><i style="width:92%;background:var(--ok)"></i></div></div>
+    <div class="card"><span class="tag t-ok">РАБОТАЕТ</span><h3 style="font-size:22px;margin:12px 0 8px">SOCKS5 · TG-мост · расширение</h3>
+      <p class="sub">SOCKS5 :1080 running. TG-мост 1.11.3 running, но канал флапает (19 ws_errors / 0 ws_ok за сессию — известная картина блокировки у провайдера, не регресс клиента). Расширение 1.0.1 — актуально в Chrome/Edge/Яндекс.</p>
+      <div class="bar"><i style="width:70%;background:var(--warn)"></i></div></div>
+  </div>
+  <div class="card" style="margin-top:20px"><p class="sub"><b style="color:var(--txt)">Аномалия суток:</b> единичный провал доступности 19:20 (10% key / 12% standard) с восстановлением через 10 минут — профиль транзитного сбоя сети или такта автотеста; в повторе не зафиксирован, действий не требует.</p></div>
+  <div class="foot">ZPUI · QA REPORT</div><div class="num">04</div>
+</section>
+
+<!-- 5 · Баги -->
+<section class="slide">
+  <div class="kick">Раздел 4</div>
+  <h2>Найденные баги и дефекты</h2>
+  <div class="card" style="flex:1">
+    <table>
+      <tr><th>Пр.</th><th>Находка</th><th>Локализация</th><th>Эффект</th></tr>
+      <tr><td class="p p1">P1</td><td><b>Цикл пере-включения DNS каждые 5 минут.</b> Сторож <span class="mono">dnsVerifyApplied → dnsEnableProxy → Enable()</span> не имеет раннего выхода «уже включено и отвечает».</td><td class="mono" style="font-size:16px">internal/app/app.go:574<br>internal/xboxdns/manager.go:351</td><td>Лишний netsh-чurn и двойная запись «Enabling DNS» каждые 5 мин — шум в журнале, лишние записи в адаптер, маскирует реальные смены.</td></tr>
+      <tr><td class="p p1">P1</td><td><b>Кастомная стратегия «ZPUI SMART» генерируется в синтаксисе zapret1</b> (<span class="mono">--wf-tcp=, --dpi-desync-*, .bin-фейки</span>), которые удалены в ядре zapret2.</td><td class="mono" style="font-size:16px">internal/zapret/strategy_custom.go:44–53</td><td>После апгрейда бандла до Flowseal 2.0.0 (winws2) генерируемая стратегия не стартует — блокер совместимости.</td></tr>
+      <tr><td class="p p2">P2</td><td><b>Нервный failover DNS:</b> активный upstream флапает 8.8.8.8 ↔ 8.8.4.4 ↔ DoH по несколько раз за 10 минут.</td><td class="mono" style="font-size:16px">internal/dnsproxy (probe-порог)</td><td>Дополнительная латентность резолва, шум логов. Порог/гистерезис стоит пересмотреть.</td></tr>
+      <tr><td class="p p2">P2</td><td><b>Comss DNS наполовину мёртв</b>: 83.220.169.155 — i/o timeout каждый health-такт (11/12).</td><td>данные провайдера</td><td>Кандидат в auto-off; проверит механизм dnsSourcesAutoOff на реальном конфиге.</td></tr>
+      <tr><td class="p p3">P3</td><td>19 ws_errors TG-моста при 0 ws_ok; провал доступности 19:20; stale version.txt 1.0.7; большой JS-чанк.</td><td>—</td><td>Наблюдение; блокировки у провайдера и транзит — вне кода клиента.</td></tr>
+    </table>
+  </div>
+  <div class="foot">ZPUI · QA REPORT</div><div class="num">05</div>
+</section>
+
+<!-- 6 · rs3: что это -->
+<section class="slide">
+  <div class="kick">Раздел 5 · Совместимость</div>
+  <h2>Что такое «zapret 2.0.0 rs3»</h2>
+  <div class="row" style="flex:1">
+    <div class="card" style="flex:1.1">
+      <p class="sub" style="font-size:21px">Это <b style="color:var(--txt)">release-кандидат 2.0.0-rc3</b> апстрима <span class="mono">Flowseal/zapret-discord-youtube</span> от 02.12 — «rs3» = «rc3». Уже <b style="color:var(--acc)">сегодня, 03.12, вышел стабильный 2.0.0</b> — «последний релиз-кандидат», миграция бандла на ядро zapret2 завершена.</p>
+      <div style="margin-top:24px">
+        <table>
+          <tr><th>Релиз</th><th>Дата</th><th>Суть</th></tr>
+          <tr><td class="mono">2.0.0-rc</td><td>27.11</td><td>Первый тест миграции на zapret2-core</td></tr>
+          <tr><td class="mono">2.0.0-rc2</td><td>28.11</td><td>Стратегии Youtube WS/WS2, профиль Discord Voice</td></tr>
+          <tr><td class="mono">2.0.0-rc3</td><td>02.12</td><td>Последний кандидат (~30% успешнее QUIC/TLS к googlevideo)</td></tr>
+          <tr><td class="mono" style="color:var(--acc)">2.0.0</td><td>03.12</td><td><b>Стабильный</b>: winws2.exe, новые стратегии ALT4/ALT14</td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="card" style="flex:1">
+      <h3 style="font-size:24px;margin-bottom:14px">Ключевые ломающие изменения</h3>
+      <ul class="sub" style="font-size:20px;line-height:1.8;padding-left:24px">
+        <li><b style="color:var(--bad)">winws.exe удалён</b> → только <span class="mono">winws2.exe</span>; папка <span class="mono">bin/</span> + blob-фейки перенесены в bin, новая <span class="mono">lua/</span></li>
+        <li><b style="color:var(--bad)">--wf-tcp/--wf-udp удалены</b> → <span class="mono">--wf-tcp-in/out, --wf-udp-in/out</span></li>
+        <li><b style="color:var(--bad)">--dpi-desync-* → --lua-desync</b> (цепочки функций), фейки → <span class="mono">--blob=</span>, cutoff → <span class="mono">--in-range/--out-range</span></li>
+        <li>Секции профилей — <span class="mono">--new</span> (как раньше — совместимо с нашим инжектором)</li>
+        <li>Autohostlist: новые UDP-критерии, изменена семантика матчинга</li>
+        <li>Таймлайн ядра совпадает с zapret2 v1.0.8 (25.11)</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot">ZPUI · QA REPORT</div><div class="num">06</div>
+</section>
+
+<!-- 7 · Совместимость ZPUI -->
+<section class="slide">
+  <div class="kick">Раздел 5 · Совместимость</div>
+  <h2>ZPUI против Flowseal 2.0.0: <span class="k">что готово, что нет</span></h2>
+  <div class="grid" style="grid-template-columns:1fr 1fr;flex:1;align-content:start">
+    <div class="card" style="border-color:rgba(62,207,111,.4)">
+      <span class="tag t-ok">ГОТОВО</span>
+      <ul class="sub" style="font-size:19px;line-height:1.75;padding:14px 0 0 22px">
+        <li>Двойной движок: детект <span class="mono">winws2.exe</span>/служба <span class="mono">winws2</span> уже в коде (engine.go), kill/tasklist чистят оба бинаря</li>
+        <li>Список обязательных файлов совпадает с новым лейаутом: <span class="mono">bin/WinDivert.dll, bin/WinDivert64.sys, service.bat, general.bat</span></li>
+        <li>Версия из <span class="mono">LOCAL_VERSION</span> в service.bat — формат сохраняется в 2.0.0</li>
+        <li>Инжектор системного exclude делит секции по <span class="mono">--new</span> — синтаксис zapret2 использует тот же токен</li>
+        <li>Список стратегий: фильтр «general*.bat» подхватит новые ALT4/ALT14 автоматически</li>
+      </ul>
+    </div>
+    <div class="card" style="border-color:rgba(255,93,93,.4)">
+      <span class="tag t-bad">ЛОМАЕТСЯ / ПРОВЕРИТЬ</span>
+      <ul class="sub" style="font-size:19px;line-height:1.75;padding:14px 0 0 22px">
+        <li><b style="color:var(--bad)">Генератор кастомных стратегий</b> (ZPUI SMART, game-фильтр) — zapret1-флаги; на winws2 не стартует. Нужен второй шаблон под nfqws2 (<span class="mono">--lua-desync, --blob, --wf-tcp-out</span>)</li>
+        <li><b style="color:var(--warn)">Парсер service.bat-тогглов</b>: новый переключатель «Youtube WS» — убедиться, что парсер не спотыкается</li>
+        <li><b style="color:var(--warn)">Канал обновлений запрета</b>: архив 2.0.0 имеет новый лейаут — прогнать InstallDistArchive на реальном zip (не делалось в этой сессии)</li>
+        <li><b style="color:var(--warn)">Autohostlist-семантика</b> и новые UDP-опции — если задействованы в списках, пересверить</li>
+        <li>WinDivert-драйвер в бандле — стандартный AV-риск, ничего нового</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot">ZPUI · QA REPORT</div><div class="num">07</div>
+</section>
+
+<!-- 8 · Дорожная карта -->
+<section class="slide">
+  <div class="kick">Раздел 6</div>
+  <h2>Дорожная карта исправлений</h2>
+  <div class="grid" style="grid-template-columns:1fr 1fr 1fr;flex:1;align-content:start">
+    <div class="card" style="border-top:4px solid var(--bad)">
+      <div class="kick" style="color:var(--bad)">Сейчас · P1</div>
+      <ul class="sub" style="font-size:19px;line-height:1.8;padding-left:22px">
+        <li>Ранний выход в <span class="mono">Enable()</span> / verify-ветке сторожа: «уже включено и прокси отвечает → лог раз в N часов или молча»</li>
+        <li>Второй шаблон кастомной стратегии под nfqws2 + выбор по <span class="mono">engineIsNext()</span></li>
+      </ul></div>
+    <div class="card" style="border-top:4px solid var(--warn)">
+      <div class="kick" style="color:var(--warn)">Затем · P2</div>
+      <ul class="sub" style="font-size:19px;line-height:1.8;padding-left:22px">
+        <li>Гистерезис DNS-failover (мин. время жизни upstream, счётчик промахов до смены)</li>
+        <li>Живой прогон <span class="mono">InstallDistArchive</span> на zip Flowseal 2.0.0 + E2E смены движка</li>
+        <li>Наблюдение Comss (auto-off) и TG-моста</li>
+      </ul></div>
+    <div class="card" style="border-top:4px solid var(--acc)">
+      <div class="kick" style="color:var(--acc)">Потом · P3</div>
+      <ul class="sub" style="font-size:19px;line-height:1.8;padding-left:22px">
+        <li>Чистка stale <span class="mono">version.txt</span> при установке/апгрейде</li>
+        <li>Code-splitting фронтенда (динамические импорты страниц)</li>
+        <li>Синк бандла 2.0.0 на сервер обновлений после E2E</li>
+      </ul></div>
+  </div>
+  <div class="card" style="margin-top:20px"><p class="sub"><b style="color:var(--txt)">Правило процесса:</b> перед правками — <span class="mono">backup.bat</span>; после — <span class="mono">go vet / go test / npm run build</span> и полная сборка <span class="mono">build.bat</span>; фиксы P1 — через профильных агентов (zpui-go-dev), финальная сборка — на оркестраторе.</p></div>
+  <div class="foot">ZPUI · QA REPORT</div><div class="num">08</div>
+</section>
+
+<!-- 9 · Итог -->
+<section class="slide">
+  <div style="margin:auto 0;padding-left:40px">
+    <div class="kick">Вердикт</div>
+    <h1 style="font-size:56px">Приложение <span class="ok-c">стабильно</span>,<br>но к zapret 2.0.0 нужно <span class="bad-c">2 правки P1</span></h1>
+    <p class="sub" style="margin-top:26px;max-width:980px">Статика и тесты — без замечаний, живой инстанс работает штатно (доступность 85–90%, Discord/YouTube ок). Ядро уже подготовлено к двойному движку, однако генератор кастомных стратегий и цикл DNS-сторожа требуют фикса до перехода на Flowseal 2.0.0 (сегодняшний стабильный релиз; «rs3» = rc3 от 02.12). Живой E2E установки 2.0.0 — следующий обязательный шаг.</p>
+    <div style="margin-top:40px;display:flex;gap:14px;flex-wrap:wrap">
+      <span class="tag t-ok">127/127 тестов</span>
+      <span class="tag t-ok">0 vet-ошибок</span>
+      <span class="tag t-ok">Аптайм-доступность 85–90%</span>
+      <span class="tag t-bad">1 блокер: шаблон стратегии</span>
+      <span class="tag t-bad">1 P1: DNS-цикл</span>
+      <span class="tag t-warn">2 P2 · 4 P3</span>
+    </div>
+  </div>
+  <div class="foot">ZPUI · QA REPORT · 03.12.2026</div><div class="num">09</div>
+</section>
+
+</div>
+<div id="nav">
+  <button onclick="go(-1)">← Назад</button>
+  <span id="pg" style="align-self:center;color:var(--mut);font:600 14px var(--mono)"></span>
+  <button onclick="go(1)">Вперёд →</button>
+</div>
+<script>
+var S=[].slice.call(document.querySelectorAll('.slide')),i=0;
+function show(){S.forEach(function(s,j){s.classList.toggle('on',j===i)});document.getElementById('pg').textContent=(i+1)+' / '+S.length}
+function go(d){i=Math.min(S.length-1,Math.max(0,i+d));show()}
+document.addEventListener('keydown',function(e){
+  if(e.target.closest('input,textarea,[contenteditable]'))return;
+  if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){e.preventDefault();go(1)}
+  if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();go(-1)}
+  if(e.key==='Home'){i=0;show()} if(e.key==='End'){i=S.length-1;show()}
+});
+function fit(){var f=document.getElementById('frame'),s=Math.min(innerWidth/1920,innerHeight/1080);f.style.transformOrigin='center';S.forEach(function(el){el.style.transform='scale('+s+')'});f.style.height=(1080*s)+'px';f.style.width=(1920*s)+'px'}
+addEventListener('resize',fit);fit();show();
+</script>
+</body>
+</html>

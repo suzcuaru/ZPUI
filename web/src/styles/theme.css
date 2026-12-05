@@ -42,6 +42,8 @@
 /* ── Под-вкладки страницы настроек («Общие» | «Тема») ──── */
 .set-subtabs { display:flex; gap:4px; flex-shrink:0; }
 .set-subtabs .btn svg { display:block; flex:none; }
+.set-subtabs .btn { font-weight:600; }
+.set-subtabs .btn:active { transform:none; }
 
 /* ── Редактор темы (ThemeEditorTab — под-вкладка Настроек) ──
    Упрощённая вёрстка: одна колонка карточек-панелей («Палитра» с под-группами
@@ -87,10 +89,9 @@
 .te-tab-actions { display:flex; align-items:center; gap:6px; margin-left:auto; flex-wrap:nowrap; flex-shrink:0; }
 .te-activate { color:var(--accent); border-color:color-mix(in srgb, var(--accent) 45%, transparent); }
 .te-activate:hover { border-color:var(--accent); }
-/* Сетка: колонка карточек + sticky-панель предпросмотра */
-.te-tab-grid { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:12px; align-items:start; }
+/* Колонка карточек редактора (панель предпросмотра убрана — решение
+   владельца: черновик применяется сразу к стенду) */
 .te-tab-main { display:flex; flex-direction:column; gap:12px; min-width:0; }
-.te-tab-side { position:sticky; top:0; display:flex; flex-direction:column; gap:8px; }
 /* Карточка-секция редактора: приподнятая панель */
 .te-card {
   background:var(--bg-card); border:none; border-radius:var(--radius-lg);
@@ -160,32 +161,17 @@
 .te-img-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:0 18px; }
 .te-img-grid .te-fit-row { grid-column:1 / -1; }
 
-/* ── Живая панель предпросмотра: собрана из реальных контролов, красится
-   переменными темы (движок применяет черновик к :root[data-theme="custom"]) ── */
-.te-pv-card { position:static; }
-.te-pv-tip { cursor:help; }
-.te-pv { display:flex; flex-direction:column; gap:8px; padding:10px; border-radius:var(--radius-md); background:var(--bg-page); }
-.te-pv-bar { display:flex; align-items:center; gap:4px; }
-.te-pv-dot { width:7px; height:7px; border-radius:50%; flex:none; }
-.te-pv-panel {
-  background:var(--bg-card); border-radius:var(--radius-lg);
-  box-shadow:var(--shadow-md); padding:10px 12px;
-  display:flex; flex-direction:column; gap:6px;
+/* Готовые палитры: кнопки-свотчи из четырёх цветов + «Случайная палитра» */
+.te-sec-title .btn { margin-left:auto; }
+.te-presets-row { display:flex; align-items:center; gap:8px; }
+.te-presets { display:flex; gap:5px; flex-wrap:wrap; }
+.te-preset {
+  display:inline-flex; gap:2px; padding:3px; border-radius:var(--radius-sm);
+  border:var(--border-w) solid var(--border); background:var(--bg-inset);
+  cursor:pointer; transition:border-color var(--dur-fast) var(--ease-out);
 }
-.te-pv-heading { font-size:13px; font-weight:var(--fw-heading); color:var(--text-primary); letter-spacing:var(--ls-adj); }
-.te-pv-line { font-size:var(--fs-sm); color:var(--text-primary); line-height:1.4; }
-.te-pv-line.t2 { color:var(--text-secondary); }
-.te-pv-line.t3 { color:var(--text-tertiary); }
-.te-pv-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-.te-pv-range { flex:1; min-width:60px; }
-.te-pv-input { height:26px; font-size:var(--fs-sm); }
-.te-pv-swrow { display:flex; align-items:center; gap:6px; }
-.te-pv-sw {
-  width:22px; height:16px; border-radius:var(--radius-sm); flex:none;
-  box-shadow:inset 0 0 0 var(--border-w) var(--border);
-}
-.te-pv-sw-rad { border-radius:var(--radius-md); background:var(--accent-soft); box-shadow:inset 0 0 0 var(--border-w) var(--accent); }
-.te-pv-sw-cap { font-size:10px; color:var(--text-tertiary); margin-left:auto; }
+.te-preset:hover { border-color:var(--accent); }
+.te-preset span { width:10px; height:12px; border-radius:3px; }
 
 /* Лента картинок библиотеки (папка bg): одна строка, горизонтальный скролл.
    Миниатюра 96×60 (object-fit cover), выбранная — акцентная рамка; на каждой
@@ -233,7 +219,6 @@
   vertical-align:-3px; cursor:help;
 }
 .te-lock svg { width:11px; height:11px; }
-.te-footnote { font-size:11px; color:var(--text-tertiary); line-height:1.5; padding:2px 0; }
 
 /* ── Галерея сохранённых тем (модалка «Своя тема» + секция под редактором) ──
    Карточка: мини-превью темы (фон bgPage темы, мини-панель, 5 свотчей;
@@ -322,8 +307,6 @@
   .tg-card, .tg-ibtn, .tg-card-add { transition:none; }
 }
 @media (max-width: 959px) {
-  .te-tab-grid { grid-template-columns:1fr; }
-  .te-tab-side { order:-1; position:static; }
   .te-img-grid { grid-template-columns:1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -376,3 +359,54 @@
   .pb-striped .pb-fill, .pb-indet .pb-fill { animation:none; }
 }
 :is(body.power-save, body.render-lite) .pb-striped .pb-fill, :is(body.power-save, body.render-lite) .pb-indet .pb-fill { animation:none; }
+
+/* ── Кастомная тема: липкие заголовки — фрост-стекло ──
+   Решение владельца: липкие панели в custom должны РАБОТАТЬ, а не отключаться.
+   Один слой вместо двойного тинта: полупрозрачная подложка (bg-card,
+   разбавленный color-mix — второй полный тинт поверх панели читался тёмной
+   плашкой) + backdrop-blur силой из «Размытия липких панелей» — контент под
+   шапкой размывается и не просвечивает текстом. Радиус на самой шапке —
+   не теряется при прокрутке. Отрицательные поля кладут шапку на всю ширину
+   панели (компенсируются внутренним паддингом). Пресеты light/dark — без
+   изменений (правило только под :root[data-theme="custom"]). */
+:root[data-theme="custom"] .set-sub-head,
+:root[data-theme="custom"] .set-side-col .set-section-title,
+:root[data-theme="custom"] .set-side-col .zsvc-head,
+:root[data-theme="custom"] .set-side-col .zpset-head {
+  position: sticky; top: -1px; z-index: 5;
+  background: transparent;
+  backdrop-filter: blur(var(--custom-sticky-blur, 8px)) saturate(1.1);
+  -webkit-backdrop-filter: blur(var(--custom-sticky-blur, 8px)) saturate(1.1);
+}
+/* Шапка редактора тем («Своя тема») — тот же принцип: без плашки */
+:root[data-theme="custom"] .te-head {
+  background: transparent;
+  backdrop-filter: blur(var(--custom-sticky-blur, 8px)) saturate(1.1);
+  -webkit-backdrop-filter: blur(var(--custom-sticky-blur, 8px)) saturate(1.1);
+}
+
+/* ── Фрост выезжающих панелей и карточек (custom) ──
+   «Размытие за панелями» (--custom-panel-blur) — фрост у боковых
+   выезжающих панелей (журнал, кеши, MCP, плагин); «Размытие за
+   карточками» (--custom-card-blur) — фон ПОД карточками контента.
+   cardBlur переменная выставляется только при значении > 0 (см.
+   themeCustom.js), чтобы blur(0) не создавал backdrop-контекст впустую. */
+:root[data-theme="custom"] .stand-win .lg-drawer {
+  backdrop-filter: blur(var(--custom-panel-blur, 8px)) saturate(1.05);
+  -webkit-backdrop-filter: blur(var(--custom-panel-blur, 8px)) saturate(1.05);
+}
+:root[data-theme="custom"] .stand-win.has-custom-bg .section {
+  backdrop-filter: blur(var(--custom-card-blur, 0px));
+  -webkit-backdrop-filter: blur(var(--custom-card-blur, 0px));
+}
+
+/* ── Подложка панелей (scrim) ──
+   При фоновой картинке полупрозрачный тинт панели слаб против ярких обоев —
+   текст проседает. --panel-scrim (генерит themeCustom.js: rgba от базы,
+   сила = «Подложка панелей» в редакторе) кладётся СВЕРХУ фона панели
+   (background-image поверх background-color), под контентом. Пресеты
+   light/dark переменную не используют — поведение нейтральное. */
+:root[data-theme="custom"] .stand-win.has-custom-bg .section,
+:root[data-theme="custom"] .stand-win.has-custom-bg .modal {
+  background-image: linear-gradient(var(--panel-scrim, transparent), var(--panel-scrim, transparent));
+}

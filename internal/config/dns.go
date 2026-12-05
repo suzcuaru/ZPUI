@@ -10,11 +10,17 @@ import (
 	"time"
 )
 
-
 // LegacyDnsServiceIPv4 — прежние IPv4-адреса сервиса: остаются на виртуальных
 // адаптерах от старых версий ZPUI и вычищаются при старте наравне с текущим
 // пресетом (см. xboxdns.CleanupForeignAdapters).
 var LegacyDnsServiceIPv4 = []string{"111.88.96.50", "111.88.96.51"}
+
+// Типы DNS-серверов (config.DnsServer.Type, CustomDns.Type, DnsProvider).
+const (
+	DnsServerTypePlain = "plain"
+	DnsServerTypeDot   = "dot"
+	DnsServerTypeDoh   = "doh"
+)
 
 // DnsServer — одна запись таблицы DNS-серверов.
 type DnsServer struct {
@@ -41,6 +47,28 @@ type XboxDnsConfig struct {
 	Custom     []CustomDns     `json:"custom"`
 	LastActive []string        `json:"last_active,omitempty"` // источники, включённые до полного выключения
 
+	// SingleUpstream — легаси-режим резолвера «один активный апстрим +
+	// failover». Дефолт (false) — мультиапстрим: запрос уходит всем живым
+	// параллельно, у DoH приоритет, переключений нет.
+	SingleUpstream bool `json:"single_upstream,omitempty"`
+
+	// DnsAntipoison — режим DNS-антиподмена (TSPU подменяет ответы UDP 53
+	// на лету): off | nxdomain_wait | suffix_doh | warm_grace. Пустое поле =
+	// nxdomain_wait (дефолт спеки 04.12.2026): NXDOMAIN от plain при живом
+	// DoH не выигрывает гонку. suffix_doh — то же +suffix-лист (тумблер ниже).
+	// warm_grace — то же +прогрев DoH-соединений и удвоенное окно ожидания.
+	DnsAntipoison string `json:"dns_antipoison,omitempty"`
+
+	// DnsAntipoisonSuffixes — редактируемый суффикс-лист подменяемых доменов
+	// (эти имена резолвятся только через DoH). Пусто = встроенный список
+	// (youtube.com, googlevideo.com, youtubei.googleapis.com,
+	// youtube-nocookie.com).
+	DnsAntipoisonSuffixes []string `json:"dns_antipoison_suffixes,omitempty"`
+
+	// DnsAntipoisonSuffixesEnabled — тумблер суффикс-фильтра (независим от
+	// режима селектора). *bool: nil = включён (дефолт контракта фронта).
+	DnsAntipoisonSuffixesEnabled *bool `json:"dns_antipoison_suffixes_enabled,omitempty"`
+
 	// ProvidersBeforeCustom — снимок включённых базовых провайдеров на время
 	// статики: включение пользовательской записи глушит провайдеров, при
 	// выключении статики они восстанавливаются по снимку. Пустая карта =
@@ -57,13 +85,16 @@ type XboxDnsConfig struct {
 	SecondaryDNS string `json:"secondary_dns,omitempty"`
 }
 
-// CustomDns — пользовательская запись DNS: имя, основной и запасной адрес
-// (IPv4). DoH — необязательный шаблон шифрования: пара «IP + шаблон»
-// регистрируется в Windows как DoH-сервер. System — предустановленная запись
-// приложения: включается тумблером, но не редактируется и не удаляется.
+// CustomDns — пользовательская запись DNS: имя, основной и запасной адрес.
+// Type — тип соединения: plain (IPv4-адреса, легаси-умолчание), dot (адрес —
+// host[:port], обслуживается локальным прокси) или doh (адрес — шаблон URL).
+// DoH — необязательный шаблон шифрования поверх plain/dot-записи (у doh-записи
+// сам Primary и есть шаблон). System — предустановленная запись приложения:
+// включается тумблером, но не редактируется и не удаляется.
 type CustomDns struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
+	Type      string `json:"type,omitempty"` // plain (умолчание) | dot | doh
 	Primary   string `json:"primary"`
 	Secondary string `json:"secondary,omitempty"`
 	DoH       string `json:"doh,omitempty"`
@@ -72,14 +103,16 @@ type CustomDns struct {
 }
 
 // DnsProvider — базовый провайдер: оба адреса включаются одним тумблером.
-// DoH — необязательный шаблон шифрования: при включении провайдера пара
-// «IP + шаблон» регистрируется в Windows как DoH-сервер (как у записей).
+// DoH — необязательный шаблон шифрования: локальный прокси использует его
+// как зашифрованный апстрим этого провайдера. IPv6 — необязательный список
+// v6-адресов (серверный список может передавать; прокси обслуживает v6).
 // Blocked/Reason — провайдер временно отключён сервером (не отвечает):
 // включить его нельзя, UI показывает подсказку (DNS 2.0).
 type DnsProvider struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name,omitempty"`
 	IPv4    []string `json:"ipv4"`
+	IPv6    []string `json:"ipv6,omitempty"`
 	DoH     string   `json:"doh,omitempty"`
 	Sort    int      `json:"sort,omitempty"`
 	Blocked bool     `json:"blocked,omitempty"`
@@ -120,6 +153,26 @@ func ValidDnsIP(addr string) bool {
 func ValidDohTemplate(s string) bool {
 	u, err := url.Parse(strings.TrimSpace(s))
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+}
+
+// validCustomDnsEntry — запись пригодна для своего типа соединения:
+// plain — IP-адреса; dot — host[:port] в каждом адресе; doh — шаблон URL
+// в Primary (Secondary у doh-записи не используется).
+func validCustomDnsEntry(e CustomDns) bool {
+	switch e.Type {
+	case DnsServerTypeDot:
+		if !ValidServerAddr(DnsServerTypeDot, e.Primary) {
+			return false
+		}
+		return e.Secondary == "" || ValidServerAddr(DnsServerTypeDot, e.Secondary)
+	case DnsServerTypeDoh:
+		return ValidServerAddr(DnsServerTypeDoh, e.Primary)
+	default:
+		if !ValidDnsIP(e.Primary) {
+			return false
+		}
+		return e.Secondary == "" || ValidDnsIP(e.Secondary)
+	}
 }
 
 // EnabledSourceIDs — идентификаторы всех включённых источников
@@ -339,13 +392,17 @@ func (c *Config) SetXboxDnsConfig(x XboxDnsConfig) error {
 	custom := make([]CustomDns, 0, len(x.Custom))
 	for _, e := range x.Custom {
 		e.Name = strings.TrimSpace(e.Name)
+		e.Type = strings.TrimSpace(e.Type)
 		e.Primary = strings.TrimSpace(e.Primary)
 		e.Secondary = strings.TrimSpace(e.Secondary)
 		e.DoH = strings.TrimSpace(e.DoH)
 		if e.ID == "" {
 			e.ID = NewCustomDnsID()
 		}
-		if e.Name == "" || !ValidDnsIP(e.Primary) || (e.Secondary != "" && !ValidDnsIP(e.Secondary)) {
+		if e.Type == "" {
+			e.Type = DnsServerTypePlain
+		}
+		if e.Name == "" || !validCustomDnsEntry(e) {
 			continue
 		}
 		if e.DoH != "" && !ValidDohTemplate(e.DoH) {
@@ -367,6 +424,112 @@ func (c *Config) SetXboxDnsEnabled(enabled bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.XboxDns.Enabled = enabled
+	return c.save()
+}
+
+// Режимы DNS-антиподмена (XboxDns.DnsAntipoison).
+const (
+	DnsAntipoisonOff       = "off"
+	DnsAntipoisonNXWait    = "nxdomain_wait"
+	DnsAntipoisonSuffixDoh = "suffix_doh"
+	DnsAntipoisonWarmGrace = "warm_grace"
+	DnsAntipoisonNXWaitDef = DnsAntipoisonNXWait // дефолт спеки 04.12.2026
+)
+
+// PoisonSuffixesDefault — встроенный суффикс-лист доменов, чьи ответы по
+// UDP 53 подменяются (замер 04.12.2026): youtube-web и googlevideo-кластеры.
+// Редактируемый список (config) перекрывает встроенный целиком.
+var PoisonSuffixesDefault = []string{
+	"youtube.com",
+	"googlevideo.com",
+	"youtubei.googleapis.com",
+	"youtube-nocookie.com",
+}
+
+// ValidDnsAntipoisonMode — режим относится к поддерживаемым.
+func ValidDnsAntipoisonMode(m string) bool {
+	switch m {
+	case DnsAntipoisonOff, DnsAntipoisonNXWait, DnsAntipoisonSuffixDoh, DnsAntipoisonWarmGrace:
+		return true
+	}
+	return false
+}
+
+// GetDnsAntipoison — режим антиподмена; пустое/неизвестное значение — дефолт.
+func (c *Config) GetDnsAntipoison() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if ValidDnsAntipoisonMode(c.XboxDns.DnsAntipoison) {
+		return c.XboxDns.DnsAntipoison
+	}
+	return DnsAntipoisonNXWaitDef
+}
+
+// GetDnsAntipoisonSuffixes — суффикс-лист антиподмена: пользовательский
+// (если задан) или встроенный. Список не мутируется вызывающими.
+func (c *Config) GetDnsAntipoisonSuffixes() []string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if len(c.XboxDns.DnsAntipoisonSuffixes) > 0 {
+		out := make([]string, len(c.XboxDns.DnsAntipoisonSuffixes))
+		copy(out, c.XboxDns.DnsAntipoisonSuffixes)
+		return out
+	}
+	return append([]string(nil), PoisonSuffixesDefault...)
+}
+
+// GetDnsAntipoisonSuffixesEnabled — тумблер суффикс-фильтра; не задано
+// (nil) — включён (дефолт контракта фронта 04.12.2026).
+func (c *Config) GetDnsAntipoisonSuffixesEnabled() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.XboxDns.DnsAntipoisonSuffixesEnabled == nil || *c.XboxDns.DnsAntipoisonSuffixesEnabled
+}
+
+// SetDnsAntipoison — режим и суффикс-лист одним сохранением. suffixes nil —
+// не менять список; пустой слайс — сброс на встроенный.
+func (c *Config) SetDnsAntipoison(mode string, suffixes []string) error {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if !ValidDnsAntipoisonMode(mode) {
+		return fmt.Errorf("dns_antipoison: допустимо off | nxdomain_wait | suffix_doh | warm_grace, получено %q", mode)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.XboxDns.DnsAntipoison = mode
+	if suffixes != nil {
+		clean := make([]string, 0, len(suffixes))
+		for _, s := range suffixes {
+			s = strings.ToLower(strings.TrimSpace(s))
+			if s != "" {
+				clean = append(clean, s)
+			}
+		}
+		c.XboxDns.DnsAntipoisonSuffixes = clean
+	}
+	return c.save()
+}
+
+// SetDnsAntipoisonSuffixesEnabled — тумблер суффикс-фильтра.
+func (c *Config) SetDnsAntipoisonSuffixesEnabled(on bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.XboxDns.DnsAntipoisonSuffixesEnabled = &on
+	return c.save()
+}
+
+// SetDnsAntipoisonSuffixes — заменить суффикс-лист (пустой слайс — сброс на
+// встроенный: геттер отдаёт PoisonSuffixesDefault).
+func (c *Config) SetDnsAntipoisonSuffixes(list []string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clean := make([]string, 0, len(list))
+	for _, s := range list {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s != "" {
+			clean = append(clean, s)
+		}
+	}
+	c.XboxDns.DnsAntipoisonSuffixes = clean
 	return c.save()
 }
 

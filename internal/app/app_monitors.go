@@ -174,6 +174,7 @@ func (a *App) startDnsWatchCycle() {
 	if err := a.xboxDns.Disable(); err != nil {
 		a.log.Warn("dns", "auto-disable restore: "+err.Error())
 	}
+	a.dnsProxyStop()
 	a.persistDnsPrevious()
 	if err := a.cfg.SetXboxDnsEnabled(false); err != nil {
 		a.log.Warn("dns", "auto-disable flag: "+err.Error())
@@ -625,72 +626,133 @@ func (a *App) startZapretHealthMonitor() {
 }
 
 func (a *App) startISPMonitor() {
-	a.ispMonitor = isp.NewMonitor(a.log.Info, 60*time.Second, func(change isp.OperatorChange) {
-		if change.OldKey != "" {
-			ev := map[string]interface{}{
-				"old_key":  change.OldKey,
-				"old_name": change.OldName,
-				"new_key":  change.NewKey,
-				"new_name": change.NewName,
-			}
-			if change.Op != nil {
-				ev["asn"] = change.Op.ASN
-			}
-			runtime.EventsEmit(a.ctx, "operator:changed", ev)
-		}
-
-		saved, _ := database.GetOperatorStrategy(change.NewKey)
-		// Старые записи БД (эра zapret2) хранят имена с припиской «ZP2 »:
-		// движку нужен чистый имя файла, иначе автосмена падает на stat.
-		saved = strings.TrimPrefix(saved, "ZP2 ")
-
-		// Движок остановлен пользователем вручную: автосмена стратегии и
-		// авто-подбор не запускаем — они переустанавливают/запускают службу
-		// и молча поднимали остановленный движок. Только фиксируем оператора.
-		if !a.zapretExpected.Load() {
-			a.log.Info("isp", "engine stopped manually — recording operator without strategy switch")
-			if change.OldKey != "" {
-				database.SetCurrentOperator(change.NewKey, change.NewName, saved)
-			}
-			a.syncStrategiesForOperator()
-			return
-		}
-
-		if saved != "" && !a.zapret.IsAutoTestRunning() && !a.selectionRunning.Load() {
-			if saved == a.cfg.GetCurrentStrategy() {
-				// Для «нового» оператора сохранена та же стратегия, что уже
-				// работает: внешние сервисы часто называют одну и ту же сеть
-				// по-разному, и смена «оператора» без смены стратегии
-				// переустанавливала службу — движок пропадал на 5–15 секунд.
-				// Не дёргаем службу, только фиксируем оператора.
-				a.log.Info("isp", "operator changed but strategy is the same ("+saved+") — keeping service")
-				database.SetCurrentOperator(change.NewKey, change.NewName, saved)
-			} else {
-				// Во время проверки/подбора стратегий переключение запрещено.
-				a.log.Info("isp", "auto-switching strategy for new operator: "+saved)
-				if err := a.zapret.SetStrategy(saved); err != nil {
-					a.log.Error("isp", "auto-switch strategy failed: "+err.Error())
-				} else {
-					database.SetCurrentOperator(change.NewKey, change.NewName, saved)
-					runtime.EventsEmit(a.ctx, "strategy:changed", map[string]interface{}{
-						"strategy": saved,
-						"operator": change.NewName,
-					})
-					a.operatorChangedNotify(change.NewKey, "operator_changed_applied", change.NewName, strings.TrimSuffix(saved, ".bat"))
-				}
-			}
-		} else if change.OldKey != "" {
-			a.log.Info("isp", "no saved strategy for operator: "+change.NewName+", auto-select needed")
-			runtime.EventsEmit(a.ctx, "operator:auto_select_needed", map[string]interface{}{
-				"operator_key":  change.NewKey,
-				"operator_name": change.NewName,
-			})
-			a.startOperatorAutoSelect(change.NewKey, change.NewName)
-		}
-
-		a.syncStrategiesForOperator()
-	})
+	a.ispMonitor = isp.NewMonitor(a.log.Info, 60*time.Second, a.onOperatorChange)
 	a.supervisedGo("isp", a.ispMonitor.Start)
+}
+
+// ispEventSink — тест-шов: перехват событий ISP-обработчика (nil в проде).
+var ispEventSink func(name string, data interface{})
+
+func (a *App) emitISPEvent(name string, data interface{}) {
+	if ispEventSink != nil {
+		ispEventSink(name, data)
+		return
+	}
+	a.emitSafe(name, data)
+}
+
+// autoSelectStartFn — тест-шов: подмена запуска фонового автоподбора.
+var autoSelectStartFn = (*App).startOperatorAutoSelect
+
+// opRealGate — последний известный РЕАЛЬНЫЙ ключ оператора (только память).
+// Unknown в БД — «не смогли определить», и он не должен превращать возврат
+// к прежнему оператору в «смену» с тостом и автоподбором.
+type opRealGate struct {
+	mu  sync.Mutex
+	key string
+}
+
+func (g *opRealGate) get() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.key
+}
+
+func (g *opRealGate) set(key string) {
+	g.mu.Lock()
+	g.key = key
+	g.mu.Unlock()
+}
+
+// onOperatorChange — реакция на смену оператора из isp.Monitor.
+// Unknown-переходы (NewKey=="unknown"; OldKey=="unknown" при возврате к тому
+// же реальному оператору) — не смена: без событий, тостов и автоподбора,
+// только тихая фиксация. Иначе — прежняя логика: сохранённая стратегия или
+// фоновый автоподбор.
+func (a *App) onOperatorChange(change isp.OperatorChange) {
+	if change.NewKey == "unknown" {
+		a.log.Info("isp", "operator undetermined — not a change, keeping previous state")
+		return
+	}
+
+	prev := a.lastRealOp.get()
+	if prev == "" {
+		if cur, _ := database.GetCurrentOperator(); cur != nil && cur.OperatorKey != "" && cur.OperatorKey != "unknown" {
+			prev = cur.OperatorKey
+			a.lastRealOp.set(prev)
+		}
+	}
+	if prev != "" && prev == change.NewKey && (change.OldKey == "unknown" || change.OldKey == "") {
+		// real→unknown→real: оператор не менялся, только детект мигал.
+		a.log.Info("isp", "operator re-confirmed after unknown: "+change.NewName+" — no change events")
+		a.syncStrategiesForOperator()
+		return
+	}
+	a.lastRealOp.set(change.NewKey)
+
+	if change.OldKey != "" {
+		ev := map[string]interface{}{
+			"old_key":  change.OldKey,
+			"old_name": change.OldName,
+			"new_key":  change.NewKey,
+			"new_name": change.NewName,
+		}
+		if change.Op != nil {
+			ev["asn"] = change.Op.ASN
+		}
+		a.emitISPEvent("operator:changed", ev)
+	}
+
+	saved, _ := database.GetOperatorStrategy(change.NewKey)
+	// Старые записи БД (эра zapret2) хранят имена с припиской «ZP2 »:
+	// движку нужен чистый имя файла, иначе автосмена падает на stat.
+	saved = strings.TrimPrefix(saved, "ZP2 ")
+
+	// Движок остановлен пользователем вручную: автосмена стратегии и
+	// авто-подбор не запускаем — они переустанавливают/запускают службу
+	// и молча поднимали остановленный движок. Только фиксируем оператора.
+	if !a.zapretExpected.Load() {
+		a.log.Info("isp", "engine stopped manually — recording operator without strategy switch")
+		if change.OldKey != "" {
+			database.SetCurrentOperator(change.NewKey, change.NewName, saved)
+		}
+		a.syncStrategiesForOperator()
+		return
+	}
+
+	if saved != "" && !a.zapret.IsAutoTestRunning() && !a.selectionRunning.Load() {
+		if saved == a.cfg.GetCurrentStrategy() {
+			// Для «нового» оператора сохранена та же стратегия, что уже
+			// работает: внешние сервисы часто называют одну и ту же сеть
+			// по-разному, и смена «оператора» без смены стратегии
+			// переустанавливала службу — движок пропадал на 5–15 секунд.
+			// Не дёргаем службу, только фиксируем оператора.
+			a.log.Info("isp", "operator changed but strategy is the same ("+saved+") — keeping service")
+			database.SetCurrentOperator(change.NewKey, change.NewName, saved)
+		} else {
+			// Во время проверки/подбора стратегий переключение запрещено.
+			a.log.Info("isp", "auto-switching strategy for new operator: "+saved)
+			if err := a.zapret.SetStrategy(saved); err != nil {
+				a.log.Error("isp", "auto-switch strategy failed: "+err.Error())
+			} else {
+				database.SetCurrentOperator(change.NewKey, change.NewName, saved)
+				a.emitISPEvent("strategy:changed", map[string]interface{}{
+					"strategy": saved,
+					"operator": change.NewName,
+				})
+				a.operatorChangedNotify(change.NewKey, "operator_changed_applied", change.NewName, strings.TrimSuffix(saved, ".bat"))
+			}
+		}
+	} else if change.OldKey != "" {
+		a.log.Info("isp", "no saved strategy for operator: "+change.NewName+", auto-select needed")
+		a.emitISPEvent("operator:auto_select_needed", map[string]interface{}{
+			"operator_key":  change.NewKey,
+			"operator_name": change.NewName,
+		})
+		autoSelectStartFn(a, change.NewKey, change.NewName)
+	}
+
+	a.syncStrategiesForOperator()
 }
 
 // operatorAutoSelectTTL — анти-дребезг автоматических реакций на смену

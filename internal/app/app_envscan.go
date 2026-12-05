@@ -112,10 +112,12 @@ func (a *App) scanForeignZapret() []string {
 		ourDir = strings.ToLower(filepath.Clean(p)) + string(filepath.Separator)
 	}
 
-	if bin, ok := serviceBinaryPath("zapret"); ok {
-		binLower := cleanServiceBin(bin)
-		if binLower != "" && (ourDir == "" || !strings.HasPrefix(binLower, ourDir)) {
-			found = append(found, bin)
+	for _, svc := range []string{"winws2", "zapret"} {
+		if bin, ok := serviceBinaryPath(svc); ok {
+			binLower := cleanServiceBin(bin)
+			if binLower != "" && (ourDir == "" || !strings.HasPrefix(binLower, ourDir)) {
+				found = append(found, bin)
+			}
 		}
 	}
 	for _, p := range runningWinwsPaths() {
@@ -168,7 +170,7 @@ func serviceBinaryPath(name string) (string, bool) {
 func runningWinwsPaths() []string {
 	var paths []string
 	for _, p := range processSnapshot() {
-		if p.name == "winws.exe" && p.path != "" {
+		if (p.name == "winws.exe" || p.name == "winws2.exe") && p.path != "" {
 			paths = append(paths, p.path)
 		}
 	}

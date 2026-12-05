@@ -25,6 +25,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"zpui/internal/components"
 	"zpui/internal/extension"
 	"zpui/internal/updater"
 	"zpui/internal/zapret"
@@ -148,7 +149,7 @@ func isUserPath(rel string) bool {
 
 // KillApps гасит приложение, движок и мост Telegram (без вопросов, как NSI-обновлятор).
 func KillApps() {
-	for _, img := range []string{"ZPUI.exe", "winws.exe", "ZPUI-TgProxy.exe"} {
+	for _, img := range []string{"ZPUI.exe", "winws2.exe", "winws.exe", "ZPUI-TgProxy.exe"} {
 		cmd := exec.Command("taskkill", "/IM", img, "/F")
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 		_ = cmd.Run()
@@ -307,6 +308,43 @@ func relPath(f *zip.File, archPrefix string) string {
 	return rel
 }
 
+// payloadHasFile — есть ли в списке записей архива файл с таким путём
+// относительно префикса битности.
+func payloadHasFile(files []*zip.File, archPrefix, rel string) bool {
+	for _, f := range files {
+		if relPath(f, archPrefix) == rel {
+			return true
+		}
+	}
+	return false
+}
+
+// payloadComponentDirs — какие подпапки components/ есть в пакете: сносим
+// и перезаписываем только их; tgproxy-группа смешанная (там же extension).
+func payloadComponentDirs(archPrefix string, wintun, service, tgproxy []*zip.File) []string {
+	seen := map[string]bool{}
+	for range wintun {
+		seen["wintun"] = true
+	}
+	for range service {
+		seen["service"] = true
+	}
+	for _, f := range tgproxy {
+		if strings.HasPrefix(relPath(f, archPrefix), "components/extension/") {
+			seen["extension"] = true
+			continue
+		}
+		seen["tgproxy"] = true
+	}
+	var out []string
+	for _, name := range []string{"extension", "service", "tgproxy", "wintun"} {
+		if seen[name] {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // hostArchPrefix — дерево пакета под реальную битность СИСТЕМЫ, а не процесса:
 // Setup/Update собираются 32-битными (запуск на любой Windows), поэтому
 // runtime.GOARCH у них всегда 386, и на 64-битном Windows без этой проверки
@@ -351,12 +389,6 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 		zapret = nil
 	}
 
-	// Анти-даунгрейд защищает только более новый Flowseal; zapret2-поколение
-	// (и битый без версии) подлежит замене комплектным дистрибутивом.
-	if len(zapret) > 0 {
-		migrateZapretGeneration(dir, step)
-	}
-
 	total := len(mainFiles) + len(wintun) + len(tgproxyFiles) + len(zapret) + 1
 	done := 0
 	report := func(base, from, to float64) {
@@ -378,8 +410,12 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 		report(0.10, float64(done), 0.72)
 	}
 
-	// legacy components/ сносится, wintun и служба кладутся заново (как в NSI)
-	_ = os.RemoveAll(filepath.Join(dir, "components"))
+	// Снос только известных компонентов payload'а (Ф2): пользовательские и
+	// неизвестные подпапки components/ переживают установку, а установленные
+	// компоненты, которых в пакете нет (сборка моста не удалась), сохраняются.
+	for _, name := range payloadComponentDirs(prefix, wintun, serviceFiles, tgproxyFiles) {
+		_ = os.RemoveAll(filepath.Join(dir, "components", name))
+	}
 	for _, f := range wintun {
 		rel := relPath(f, prefix)
 		if rel == "" {
@@ -409,6 +445,10 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 	if svcSkip > 0 && step != nil {
 		step("", -1, "файл службы занят, пропущен — обновит приложение")
 	}
+	// R13: установщик оставляет version.txt в папке компонента (если его
+	// не было в пакете — из VERSIONINFO exe). Best-effort.
+	_ = components.EnsureFromVersionInfo(filepath.Join(dir, "components", "service"), "ZPUI-Service.exe")
+	_ = components.EnsureFromVersionInfo(filepath.Join(dir, "components", "tgproxy"), "ZPUI-TgProxy.exe")
 
 	// Мост Telegram и браузерный плагин: обычно не запущены в момент
 	// установки (KillApps), но если файл занят — не ломаем установку,
@@ -456,6 +496,13 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 		}
 		done++
 		report(0.10, float64(done), 0.72)
+	}
+
+	// Накатенный из пакета движок не должен остаться с чужой версией:
+	// version.txt в payload нет — сбрасываем оставшийся от прошлой установки,
+	// приложение перепишет его из service.bat/ENGINE_VERSION (R13).
+	if !payloadHasFile(zapret, prefix, "zapret/version.txt") {
+		_ = os.Remove(filepath.Join(dir, "zapret", "version.txt"))
 	}
 
 	for _, f := range root {
@@ -520,14 +567,10 @@ func UpdateExisting(p *Payload, dir, newVer string, step Step) error {
 	if step != nil {
 		step("Замена файлов приложения…", 0.10, "")
 	}
-	// Zapret2-остатки заменяются комплектным Flowseal только если пакет его
-	// несёт (Setup — да, обновлятор — нет): без замены каталог лучше оставить
-	// восстановлению при старте приложения.
-	genReplaced := false
-	if payloadHasZapret(p) {
-		genReplaced = migrateZapretGeneration(dir, step)
-	}
-	if err := extractTree(p, dir, step, false, genReplaced, ""); err != nil {
+	// Запрет при обновлении приложения не трогаем: версию и целостность ведёт
+	// само приложение (анти-даунгрейд по версии), а комплектный архив может быть
+	// старее установленного.
+	if err := extractTree(p, dir, step, false, false, ""); err != nil {
 		return err
 	}
 	if step != nil {
@@ -582,11 +625,6 @@ func InstallFresh(p *Payload, dir, ver string, clean, desktop, startMenu bool, s
 	}()
 
 	keepVer := zapretVersionFromDir(dir)
-	if zapret2Installed(dir) {
-		// zapret2-поколение не «переживает» установку как более новый Flowseal:
-		// версия из его service.bat не должна блокировать замену на комплектный.
-		keepVer = ""
-	}
 	var keptDir string
 	if clean {
 		if payVer, _ := payloadZapretVersion(p); keepVer != "" && payVer != "" && !updater.IsNewer(payVer, keepVer) {
@@ -1009,57 +1047,6 @@ var zapretUserLists = []string{
 	"lists/list-exclude-user.txt",
 	"lists/ipset-exclude-user.txt",
 	"lists/list-exclude-system.txt",
-}
-
-// zapret2Installed — установленный zapret не является Flowseal-дистрибутивом:
-// bin/winws2.exe от zapret2, либо service.bat отсутствует/без версии
-// (поколение не распознать — замене подлежит).
-func zapret2Installed(dir string) bool {
-	zapretDir := filepath.Join(dir, "zapret")
-	if fi, err := os.Stat(zapretDir); err != nil || !fi.IsDir() {
-		return false
-	}
-	if _, err := os.Stat(filepath.Join(zapretDir, "bin", "winws2.exe")); err == nil {
-		return true
-	}
-	data, err := os.ReadFile(filepath.Join(zapretDir, "service.bat"))
-	if err != nil {
-		return true
-	}
-	return parseZapretVersion(string(data)) == ""
-}
-
-// migrateZapretGeneration сносит каталог zapret zapret2-поколения перед
-// распаковкой Flowseal из пакета, сохранив пользовательские списки.
-// Возвращает true, если каталог был удалён.
-func migrateZapretGeneration(dir string, step Step) bool {
-	zapretDir := filepath.Join(dir, "zapret")
-	if !zapret2Installed(dir) {
-		return false
-	}
-	if step != nil {
-		step("", -1, "обнаружен дистрибутив zapret2 — замена на комплектный zapret")
-	}
-	saved := make(map[string][]byte, len(zapretUserLists))
-	for _, rel := range zapretUserLists {
-		if data, err := os.ReadFile(filepath.Join(zapretDir, filepath.FromSlash(rel))); err == nil {
-			saved[rel] = data
-		}
-	}
-	if err := os.RemoveAll(zapretDir); err != nil {
-		if step != nil {
-			step("", -1, "не удалось удалить старый каталог zapret: "+err.Error())
-		}
-		return false
-	}
-	for rel, data := range saved {
-		dst := filepath.Join(zapretDir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			continue
-		}
-		_ = os.WriteFile(dst, data, 0o644)
-	}
-	return true
 }
 
 // payloadHasZapret — пакет содержит дерево zapret (Setup несёт, обновлятор нет).

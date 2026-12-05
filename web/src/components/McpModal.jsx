@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import Modal from './ui/Modal';
+import Drawer from './ui/Drawer';
 import { api, apiCacheGet, apiCachePut } from '../api';
 import { useT } from '../i18n';
 import { useToast } from '../context/ToastContext';
@@ -103,14 +103,12 @@ export default function McpModal({ open, onClose }) {
   const sessions = info?.sessions || [];
 
   return (
-    <Modal
+    <Drawer
       open={open}
       onClose={onClose}
       title={t('mcp.title')}
       icon={<Waypoints size={18} strokeWidth={2} />}
       tone={!info ? 'neutral' : info.last_error ? 'danger' : running ? 'success' : 'neutral'}
-      className="sst-frame"
-      footer={<button className="btn btn-sm" onClick={onClose}>{t('common.close')}</button>}
     >
       <div className="mcp-body">
         <div className="mcp-section">
@@ -241,6 +239,6 @@ export default function McpModal({ open, onClose }) {
           </div>
         )}
       </div>
-    </Modal>
+    </Drawer>
   );
 }

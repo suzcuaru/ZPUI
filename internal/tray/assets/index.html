@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZPUI menu</title>
+<style>
+  /* Классические палитры приложения — копия пресетов web/src/styles/base.css
+     (:root light / [data-theme="dark"]). График — порт AvailChart
+     (DashboardPage), список стратегий — стиль asm2-live-item
+     (AutoSelectModal/zapret-grades.css): токены те же, размеры компактнее. */
+  :root {
+    --bg-page: #e9edf3;
+    --bg-card: #f5f7fa;
+    --bg-inset: #e7ebf1;
+    --bg-hover: rgba(0,0,0,0.04);
+    --bg-active: rgba(43,103,212,0.08);
+    --border: #dde1e9;
+    --border-light: #e7eaf0;
+    --text-primary: #1a1a22;
+    --text-secondary: #5b606e;
+    --text-tertiary: #6b7080;
+    --accent: #2b67d4;
+    --accent-hover: #2258c2;
+    --accent-soft: rgba(43,103,212,0.10);
+    --success: #127544;
+    --success-bg: rgba(18,117,68,0.10);
+    --danger: #c02b2b;
+    --danger-bg: rgba(192,43,43,0.08);
+    --warning: #8f6400;
+    --warning-bg: rgba(255,184,0,0.12);
+    --radius-lg: 14px;
+    --radius-md: 10px;
+    --radius-sm: 6px;
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
+    --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+    --dur-base: 180ms;
+  }
+  html[data-theme="dark"] {
+    --bg-page: #141418;
+    --bg-card: #20202a;
+    --bg-inset: #16161e;
+    --bg-hover: rgba(255,255,255,0.06);
+    --bg-active: rgba(107,163,255,0.10);
+    --border: #2e2e38;
+    --border-light: #262630;
+    --text-primary: #e5e5ed;
+    --text-secondary: #9ea3b3;
+    --text-tertiary: #8a8fa0;
+    --accent: #6ba3ff;
+    --accent-hover: #82b3ff;
+    --accent-soft: rgba(107,163,255,0.12);
+    --success: #34d058;
+    --success-bg: rgba(52,208,88,0.12);
+    --danger: #f55e5e;
+    --danger-bg: rgba(245,94,94,0.10);
+    --warning: #ffcc33;
+    --warning-bg: rgba(255,204,51,0.12);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  .hidden { display: none !important; }
+  html, body { height:100%; overflow:hidden; }
+  body {
+    background: var(--bg-page);
+    color: var(--text-primary);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.4;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+    /* Панель появляется/уходит fade+slide: Go рисует контент из кэша ДО
+       показа окна и снимает класс только после layoutPanel; закрытие —
+       обратная анимация, окно прячется после её завершения (160 мс > 140 мс). */
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 140ms var(--ease-soft), transform 140ms var(--ease-soft);
+  }
+  body.shown { opacity: 1; transform: none; }
+  button { font-family: inherit; cursor: pointer; background: none; border: none; color: inherit; }
+
+  /* ── Виды: меню / подменю ───────────────── */
+  /* Главное меню — авто-высота (окно подгоняется, кап menuHMax); подменю
+     (стратегии, Запрет, Управление) — фиксированное окно: высоту не
+     сообщают, контент скроллится. */
+  .view { display: none; flex-direction: column; padding: 8px; gap: 1px; }
+  .view.menu-view { max-height: 620px; }
+  body[data-mode="menu"] .menu-view { display: flex; }
+  body[data-mode="menu"][data-view="strategies"] .menu-view,
+  body[data-mode="menu"][data-view="zapret"] .menu-view,
+  body[data-mode="menu"][data-view="manage"] .menu-view { display: none; }
+  body[data-mode="menu"][data-view="strategies"] .strategies,
+  body[data-mode="menu"][data-view="zapret"] .zapret,
+  body[data-mode="menu"][data-view="manage"] .manage { display: flex; height: 100%; }
+  body[data-mode="menu"] .minirow { display: none; }
+  /* Смена вида: подменю въезжает справа, «Назад» — слева (retrigger при
+     возврате display:none → flex). */
+  body[data-view="strategies"] .strategies,
+  body[data-view="zapret"] .zapret,
+  body[data-view="manage"] .manage { animation: viewNext 160ms var(--ease-soft); }
+  body[data-view="menu"] .menu-view { animation: viewPrev 160ms var(--ease-soft); }
+  @keyframes viewNext {
+    from { opacity: 0; transform: translateX(18px); }
+    to   { opacity: 1; transform: none; }
+  }
+  @keyframes viewPrev {
+    from { opacity: 0; transform: translateX(-18px); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  .head { display: flex; align-items: center; gap: 8px; padding: 2px 8px 4px; }
+  .title { font-size: 14px; font-weight: 700; letter-spacing: 0.2px; }
+  .ver { color: var(--text-tertiary); font-weight: 500; font-size: 11px; margin-left: 4px; }
+  .head-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+  .dot { flex-shrink: 0; transition: background-color var(--dur-base) var(--ease-soft); }
+  .pctchip { font-size: 12px; font-weight: 600; color: var(--text-tertiary); transition: color var(--dur-base) var(--ease-soft); }
+  .pctchip.good { color: var(--success); }
+  .pctchip.mid { color: var(--warning); }
+  .pctchip.bad { color: var(--danger); }
+
+  .cap {
+    font-size: 10.5px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.6px; color: var(--text-tertiary);
+    padding: 5px 8px 2px;
+  }
+  .sep { height: 1px; background: var(--border-light); margin: 4px 2px; flex-shrink: 0; }
+
+  .row {
+    display: flex; align-items: center; gap: 8px;
+    width: 100%; padding: 6px 8px;
+    border-radius: var(--radius-md);
+    font-size: 13px; text-align: left; color: var(--text-primary);
+    transition: background var(--dur-base) var(--ease-soft);
+    flex-shrink: 0;
+  }
+  button.row:hover { background: var(--bg-hover); }
+  button.row:active { background: var(--bg-active); }
+  .row .ic { width: 16px; height: 16px; flex-shrink: 0; color: var(--text-secondary); }
+  .row .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .val { color: var(--text-secondary); font-size: 12px; max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
+  .row .chev { width: 14px; height: 14px; flex-shrink: 0; color: var(--text-tertiary); }
+  .row.warn { color: var(--warning); }
+  .row.warn .ic { color: var(--warning); }
+  .row.danger { color: var(--danger); }
+  .row.danger .ic { color: var(--danger); }
+  button.row.danger:hover { background: var(--danger-bg); }
+  .row.two { padding: 6px 8px; }
+  .row .two-col { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+  .row .sub { font-size: 10.5px; font-weight: 400; color: var(--text-tertiary); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row.hidden { display: none; }
+
+  .row[data-engine="start"] .ic-stop { display: none; }
+  .row[data-engine="stop"] .ic-start { display: none; }
+
+  .sw {
+    width: 30px; height: 17px; border-radius: 5px;
+    background: var(--border); position: relative;
+    flex-shrink: 0; transition: background var(--dur-base) var(--ease-soft);
+  }
+  .sw::after {
+    content: ''; position: absolute; top: 2px; left: 2px;
+    width: 13px; height: 13px; border-radius: 4px;
+    background: var(--text-secondary);
+    transition: left var(--dur-base) var(--ease-soft), background var(--dur-base) var(--ease-soft);
+  }
+  .sw.on { background: var(--accent); }
+  .sw.on::after { left: 15px; background: #fff; }
+
+  /* ── График доступности — порт AvailChart дашборда ── */
+  .dash { padding: 0 2px 2px; flex-shrink: 0; }
+  .dash-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px; }
+  .dash-cap {
+    font-size: 10.5px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.6px; color: var(--text-tertiary);
+  }
+  .avail-chart-svg { display: block; width: 100%; overflow: visible; }
+  .avail-axis-text { font-family: var(--font-mono); font-size: 8.5px; fill: var(--text-tertiary); }
+  .sp-line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .sp-fill { stroke: none; }
+  .sp-pt { fill: var(--bg-card); stroke-width: 1.5; }
+  .c-std { stroke: var(--accent); }
+  .c-key { stroke: var(--warning); }
+  .c-usr { stroke: var(--success); }
+  /* Легенда — внизу в строку (переносится, если не влезает): цветной %,
+     счётчики приглушённо — как avail-chip дашборда. */
+  .legend { display: flex; flex-wrap: wrap; gap: 3px 14px; padding: 4px 6px 2px; }
+  .lg { display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+        font-size: 9px; font-weight: 600; text-transform: uppercase;
+        letter-spacing: 0.4px; color: var(--text-tertiary); }
+  .lg i { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .lg .c-std { background: var(--accent); }
+  .lg .c-key { background: var(--warning); }
+  .lg .c-usr { background: var(--success); }
+  .lg-p { font-size: 9.5px; color: var(--text-tertiary); }
+  .lg-p.good { color: var(--success); }
+  .lg-p.mid { color: var(--warning); }
+  .lg-p.bad { color: var(--danger); }
+  .lg-c { font-family: var(--font-mono); font-size: 9px; font-weight: 500; }
+
+  /* ── СОСТОЯНИЕ: двухэтажные строки (имя сверху, значение снизу) ── */
+  .svc { padding: 4px 8px 5px; cursor: default; flex-shrink: 0; min-width: 0; }
+  .svc-name {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 10px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.5px; color: var(--text-tertiary);
+  }
+  .svc-name .ic { width: 12px; height: 12px; }
+  .svc-val {
+    font-size: 12px; color: var(--text-secondary); margin-top: 1px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: color var(--dur-base) var(--ease-soft);
+  }
+  .svc-val.on { color: var(--text-primary); }
+  .svc-val.off { color: var(--text-tertiary); }
+  .svc-val.err { color: var(--danger); }
+
+  /* ── Список стратегий — стиль asm2-live-item (AutoSelectModal) ── */
+  .slist { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+  .slist::-webkit-scrollbar { width: 4px; }
+  .slist::-webkit-scrollbar-track { background: transparent; }
+  .slist::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .srow {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+    padding: 6px 10px; border-radius: 8px;
+    border: 1px solid transparent; background: var(--bg-card);
+    font-size: 12px; color: var(--text-primary); text-align: left;
+    transition: border-color var(--dur-base) var(--ease-soft), background var(--dur-base) var(--ease-soft);
+    flex-shrink: 0;
+  }
+  button.srow:hover { border-color: var(--border); }
+  .srow.cur { border-color: var(--accent); background: var(--accent-soft); }
+  .srow .sname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .srow.cur .sname { font-weight: 600; }
+  .srow .lead { flex: 0 1 14px; min-width: 6px; height: 1px; border-bottom: 1px dotted var(--text-tertiary); opacity: 0.45; }
+  /* Грейд — цветная буква без фона (zapret-grades.css порог S90/A80/B70/C60) */
+  .srow .grade {
+    flex: none; min-width: 16px; height: 18px; padding: 0 2px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 800; letter-spacing: 0.02em;
+  }
+  .grade.g-S { color: var(--success); }
+  .grade.g-A { color: var(--accent); }
+  .grade.g-B { color: var(--accent); opacity: 0.8; }
+  .grade.g-C { color: var(--warning); }
+  .grade.g-D { color: var(--danger); }
+  .srow .sscore { flex: none; min-width: 24px; text-align: right;
+                  font-family: var(--font-mono); font-size: 12px; font-weight: 700;
+                  font-variant-numeric: tabular-nums; color: var(--text-primary); }
+  .srow .sscore.none { color: var(--text-tertiary); font-weight: 400; }
+
+  /* ── Мини-панель (только HoverPanelEnabled=true / песочница) ── */
+  .minirow { display: none; align-items: center; gap: 10px; height: 100%; padding: 0 14px; }
+  body[data-mode="mini"] .minirow { display: flex; }
+  body[data-mode="mini"] .view { display: none !important; }
+  .minirow .sep2 { width: 1px; height: 20px; background: var(--border); flex-shrink: 0; }
+  .miniitem { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .miniitem .lbl { color: var(--text-secondary); }
+  .miniitem .val { font-weight: 600; transition: color var(--dur-base) var(--ease-soft); }
+  .miniitem .val.on { color: var(--success); }
+  .miniitem .val.warn { color: var(--warning); }
+  .miniitem .val.err { color: var(--danger); }
+  .miniitem .val.off { color: var(--text-tertiary); font-weight: 500; }
+
+  @media (prefers-reduced-motion: reduce) {
+    body, .view, .dot, .pctchip, .miniitem .val, .sw, .sw::after, .row, .srow {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+</style>
+</head>
+<body data-mode="menu" data-view="menu">
+
+  <!-- Компактная мини-панель: движок + доступность + скорость -->
+  <div class="minirow">
+    <div class="miniitem"><span class="dot" id="mDot" style="width:9px;height:9px;border-radius:50%;background:var(--text-tertiary);"></span><span class="lbl" id="mEngineLbl">Запрет</span><span class="val" id="mEngine">—</span></div>
+    <div class="sep2"></div>
+    <div class="miniitem"><span class="lbl" id="mAvailLbl">Доступность</span><span class="val" id="mPct">—</span></div>
+    <div class="sep2"></div>
+    <div class="miniitem"><span class="val" id="mSpeed">—</span></div>
+  </div>
+
+  <!-- Главное меню -->
+  <div class="view menu-view">
+    <div class="head">
+      <div class="title">ZPUI<span class="ver" id="ver"></span></div>
+      <div class="head-right">
+        <span class="pctchip" id="hPct"></span>
+        <span class="status"><span class="dot" id="hDot" style="width:9px;height:9px;border-radius:50%;background:var(--text-tertiary);"></span><span id="hState">—</span></span>
+      </div>
+    </div>
+
+    <!-- График доступности — 3 серии как на дашборде -->
+    <div class="dash" id="dashWrap">
+      <div class="dash-head"><span class="dash-cap" id="capDash">Доступность · 24ч</span></div>
+      <svg class="avail-chart-svg" id="chartSvg" viewBox="0 0 320 104" preserveAspectRatio="none"></svg>
+      <div class="legend">
+        <span class="lg"><i class="c-std"></i><span id="lgStd">стандарт</span><span class="lg-p" id="lgStdP">—</span><span class="lg-c" id="lgStdC"></span></span>
+        <span class="lg"><i class="c-key"></i><span id="lgKey">основные</span><span class="lg-p" id="lgKeyP">—</span><span class="lg-c" id="lgKeyC"></span></span>
+        <span class="lg"><i class="c-usr"></i><span id="lgUsr">пользовательские</span><span class="lg-p" id="lgUsrP">—</span><span class="lg-c" id="lgUsrC"></span></span>
+      </div>
+    </div>
+
+    <div class="cap" id="capState">Состояние</div>
+
+    <div class="svc" id="svcEngine">
+      <div class="svc-name">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
+        <span id="svcEngineLbl">Движок</span>
+      </div>
+      <div class="svc-val" id="svcEngineVal">—</div>
+    </div>
+
+    <div class="svc" id="svcDns">
+      <div class="svc-name">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+        <span id="svcDnsLbl">DNS</span>
+      </div>
+      <div class="svc-val" id="svcDnsVal">—</div>
+    </div>
+
+    <div class="svc" id="svcSocks">
+      <div class="svc-name">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>
+        <span id="svcSocksLbl">SOCKS</span>
+      </div>
+      <div class="svc-val" id="svcSocksVal">—</div>
+    </div>
+
+    <div class="svc" id="svcTg">
+      <div class="svc-name">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg>
+        <span id="svcTgLbl">Telegram</span>
+      </div>
+      <div class="svc-val" id="svcTgVal">—</div>
+    </div>
+
+    <button class="row" data-act="strategy">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+      <span class="lbl" id="bStrategyLbl">Стратегия</span>
+      <span class="val" id="bStrategyVal">—</span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+    </button>
+
+    <button class="row" data-act="zapretTab">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+      <span class="lbl" id="bZapretLbl">Запрет</span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+    </button>
+
+    <button class="row" data-act="manageTab">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
+      <span class="lbl" id="bManageLbl">Управление</span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+    </button>
+
+    <div class="sep"></div>
+
+    <button class="row" data-act="app" data-arg="restart" id="rAppRestart">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+      <span class="lbl" id="bAppRestart">—</span>
+    </button>
+
+    <button class="row two" data-act="quitSimple">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="12" y1="12" y2="12"/></svg>
+      <span class="two-col"><span class="lbl" id="bQuitSimple">Выход (простой)</span><span class="sub" id="bQuitSimpleSub">закрыть приложение</span></span>
+    </button>
+
+    <button class="row two danger" data-act="quitFull">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
+      <span class="two-col"><span class="lbl" id="bQuitFull">Выход (полный)</span><span class="sub" id="bQuitFullSub">закрыть приложение и выключить Запрет</span></span>
+    </button>
+  </div>
+
+  <!-- Подменю: смена стратегии (стиль asm2 модалки автоподбора) -->
+  <div class="view strategies">
+    <button class="row" data-act="back">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="5" y1="12" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+      <span class="lbl" id="bBack">Назад</span>
+    </button>
+    <div class="sep"></div>
+    <div class="cap" id="capStrat">Смена стратегии</div>
+    <div class="slist" id="slist"></div>
+  </div>
+
+  <!-- Подменю: Запрет — быстрые тумблеры обхода -->
+  <div class="view zapret">
+    <button class="row" data-act="back">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="5" y1="12" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+      <span class="lbl" id="bBack2">Назад</span>
+    </button>
+    <div class="sep"></div>
+    <div class="cap" id="capZapret">Запрет</div>
+
+    <div class="svc" id="zStrategy">
+      <div class="svc-name">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+        <span id="zbStrategyLbl">Стратегия</span>
+      </div>
+      <div class="svc-val on" id="zbStrategyVal">—</div>
+    </div>
+
+    <div class="sep"></div>
+
+    <button class="row" data-act="dns" id="zDns">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+      <span class="lbl" id="zbDnsLbl">DNS</span>
+      <span class="sw" id="zbDnsSw"></span>
+    </button>
+
+    <button class="row" data-act="socks" id="zSocks">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>
+      <span class="lbl" id="zbSocksLbl">SOCKS</span>
+      <span class="sw" id="zbSocksSw"></span>
+    </button>
+
+    <button class="row" data-act="tg" id="zTg">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg>
+      <span class="lbl" id="zbTgLbl">Telegram</span>
+      <span class="sw" id="zbTgSw"></span>
+    </button>
+  </div>
+
+  <!-- Подменю: Управление — движок, автозапуск, обновления -->
+  <div class="view manage">
+    <button class="row" data-act="back">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="5" y1="12" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+      <span class="lbl" id="bBack3">Назад</span>
+    </button>
+    <div class="sep"></div>
+    <div class="cap" id="capManage">Управление</div>
+
+    <button class="row" data-act="engine" data-engine="stop" id="rEngine">
+      <svg class="ic ic-start" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
+      <svg class="ic ic-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      <span class="lbl" id="bEngine">—</span>
+    </button>
+
+    <button class="row" data-act="autostart">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>
+      <span class="lbl" id="bAutoLbl">Автозапуск</span>
+      <span class="sw" id="bAutoSw"></span>
+    </button>
+
+    <div id="updWrap" class="hidden">
+      <div class="cap" id="capUpd">Обновления</div>
+      <button class="row warn hidden" data-act="updateZpui" id="rUpZpui">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        <span class="lbl">—</span>
+      </button>
+      <button class="row warn hidden" data-act="updateZapret" id="rUpZapret">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        <span class="lbl">—</span>
+      </button>
+    </div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+  var L = {
+    ru: {
+      capState: 'Состояние', capStrat: 'Смена стратегии', capZapret: 'Запрет',
+      capDash: 'Доступность · 24ч', capUpd: 'Обновления', capManage: 'Управление',
+      zapret: 'Запрет', manage: 'Управление',
+      lgStd: 'стандарт', lgKey: 'основные', lgUsr: 'пользовательские',
+      svcEngine: 'Движок', svcDns: 'DNS', svcSocks: 'SOCKS', svcTg: 'Telegram',
+      engine: 'Запрет', engineStart: 'Запустить движок', engineStop: 'Остановить движок',
+      appRestart: 'Перезапустить приложение',
+      running: 'Работает', stopped: 'Остановлен', starting: 'Запускается',
+      restarting: 'Перезапуск', error: 'Ошибка',
+      strategy: 'Стратегия', noStrategy: 'не выбрана',
+      autostart: 'Автозапуск', autoOn: 'Вкл', autoOff: 'Выкл',
+      updZpui: 'Обновление ZPUI — скачать', updZapret: 'Обновление запрета — скачать',
+      quitSimple: 'Выход (простой)', quitSimpleSub: 'закрыть приложение',
+      quitFull: 'Выход (полный)', quitFullSub: 'закрыть приложение и выключить Запрет',
+      back: 'Назад', avail: 'Доступность', noData: 'нет данных'
+    },
+    en: {
+      capState: 'Status', capStrat: 'Change strategy', capZapret: 'Zapret',
+      capDash: 'Availability · 24h', capUpd: 'Updates', capManage: 'Control',
+      zapret: 'Zapret', manage: 'Control',
+      lgStd: 'standard', lgKey: 'key', lgUsr: 'custom',
+      svcEngine: 'Engine', svcDns: 'DNS', svcSocks: 'SOCKS', svcTg: 'Telegram',
+      engine: 'Engine', engineStart: 'Start engine', engineStop: 'Stop engine',
+      appRestart: 'Restart app',
+      running: 'Running', stopped: 'Stopped', starting: 'Starting',
+      restarting: 'Restarting', error: 'Error',
+      strategy: 'Strategy', noStrategy: 'none selected',
+      autostart: 'Autostart', autoOn: 'On', autoOff: 'Off',
+      updZpui: 'Download ZPUI update', updZapret: 'Download engine update',
+      quitSimple: 'Exit (simple)', quitSimpleSub: 'just close the app',
+      quitFull: 'Exit (full)', quitFullSub: 'close the app and stop the engine',
+      back: 'Back', avail: 'Availability', noData: 'no data'
+    }
+  };
+  var lang = 'ru';
+  var last = null;
+  var lastSentH = 0;
+  var stratSig = null;
+  var chartSig = null;
+  function t(k) { return (L[lang] && L[lang][k]) || L.ru[k] || k; }
+  function send(name, arg) {
+    window.chrome.webview.postMessage(JSON.stringify({ type: 'action', name: name, arg: arg || '' }));
+  }
+  function postResize() {
+    if (document.body.dataset.mode === 'mini') { lastSentH = 0; return; }
+    // Подменю (стратегии, Запрет, Управление) окно не двигают: фиксированный
+    // размер, контент скроллится внутри высоты главного меню.
+    if (document.body.dataset.view !== 'menu') return;
+    var view = document.querySelector('.menu-view');
+    if (!view) return;
+    var h = Math.round(view.getBoundingClientRect().height);
+    if (h > 0 && h !== lastSentH) {
+      lastSentH = h;
+      window.chrome.webview.postMessage(JSON.stringify({ type: 'resize', h: h }));
+    }
+  }
+  function $(id) { return document.getElementById(id); }
+  function fmtSpeed(bps) {
+    if (!bps || bps <= 0) return '0 KB/s';
+    var kb = 1024, mb = kb * 1024, gb = mb * 1024;
+    if (bps >= gb) return (bps / gb).toFixed(2) + ' GB/s';
+    if (bps >= mb) return (bps / mb).toFixed(1) + ' MB/s';
+    return (bps / kb).toFixed(0) + ' KB/s';
+  }
+  var stateKeys = { running: 'running', stopped: 'stopped', starting: 'starting', restarting: 'restarting', error: 'error' };
+  function stateText(s) {
+    switch (s) {
+      case stateKeys.running: return t('running');
+      case stateKeys.starting: return t('starting');
+      case stateKeys.restarting: return t('restarting');
+      case stateKeys.error: return t('error');
+      default: return t('stopped');
+    }
+  }
+  function dotClass(s) {
+    if (s === stateKeys.running) return 'var(--success)';
+    if (s === stateKeys.starting || s === stateKeys.restarting) return 'var(--warning)';
+    if (s === stateKeys.error) return 'var(--danger)';
+    return 'var(--text-tertiary)';
+  }
+  function pctClass(p) {
+    if (p < 0) return '';
+    if (p >= 70) return 'good';
+    if (p >= 40) return 'mid';
+    return 'bad';
+  }
+  // Порог легенды/чипов дашборда: ≥80 зелёный, ≥50 жёлтый, ниже красный.
+  function lgClass(p) {
+    if (p < 0) return '';
+    if (p >= 80) return 'good';
+    if (p >= 50) return 'mid';
+    return 'bad';
+  }
+  function svcText(svc) {
+    if (!svc || !svc.on) return t('autoOff');
+    if (svc.detail) return svc.detail;
+    return t('autoOn');
+  }
+
+  // ── График доступности — порт AvailChart (DashboardPage) ──
+  // Три серии: основные (жёлтая, без заливки), стандарт (синяя, заливка),
+  // пользовательские (зелёная, заливка); ось Y 0/50/100, точки-маркеры на
+  // сэмплах, линия дотягивается до правого края. X — равномерные бакеты
+  // за 24ч, -1 — разрыв.
+  function renderChart(series) {
+    var svg = $('chartSvg');
+    if (!svg) return;
+    var sig = '';
+    for (var s = 0; s < series.length; s++) {
+      sig += (series[s].id || s) + ':' + (series[s].points || []).join(',') + ';';
+    }
+    if (sig === chartSig) return;
+    chartSig = sig;
+
+    var W = 320, H = 104, padL = 28, padR = 3, padT = 8, padB = 6;
+    var plotW = W - padL - padR, plotH = H - padT - padB;
+    var defs = '', body = '';
+    var meta = [
+      { key: 'key', cls: 'c-key', fill: false },
+      { key: 'standard', cls: 'c-std', fill: true },
+      { key: 'user', cls: 'c-usr', fill: true }
+    ];
+    var anyPts = false;
+    for (var k = 0; k < meta.length; k++) {
+      var pts = null;
+      for (var q = 0; q < series.length; q++) {
+        if (series[q].id === meta[k].key) { pts = series[q].points || []; break; }
+      }
+      if (!pts) continue;
+      var n = pts.length;
+      var d = '', open = false, firstX = 0, lastX = 0, lastY = 0;
+      var circles = '';
+      for (var i = 0; i < n; i++) {
+        var v = pts[i];
+        if (typeof v !== 'number' || v < 0) { open = false; continue; }
+        if (v > 100) v = 100;
+        var x = n <= 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW;
+        var y = padT + (1 - v / 100) * plotH;
+        if (!open) { firstX = x; }
+        d += (open ? ' L' : ' M') + x.toFixed(1) + ' ' + y.toFixed(1);
+        circles += '<circle class="sp-pt" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) +
+          '" r="2" stroke="' + 'var(--' + (meta[k].key === 'standard' ? 'accent' : meta[k].key === 'key' ? 'warning' : 'success') + ')"' + '/>';
+        lastX = x; lastY = y;
+        open = true;
+      }
+      if (!d) continue;
+      anyPts = true;
+      var gi = meta[k].key;
+      if (meta[k].fill) {
+        defs += '<linearGradient id="sparkGrad-' + gi + '" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" style="stop-color:var(--' + (gi === 'standard' ? 'accent' : 'success') + ');stop-opacity:0.22"/>' +
+          '<stop offset="1" style="stop-color:var(--' + (gi === 'standard' ? 'accent' : 'success') + ');stop-opacity:0"/>' +
+          '</linearGradient>';
+        var fill = '<path class="sp-fill" fill="url(#sparkGrad-' + gi + ')" d="' + d.trim() +
+          ' L' + (padL + plotW).toFixed(1) + ' ' + (padT + plotH).toFixed(1) +
+          ' L' + firstX.toFixed(1) + ' ' + (padT + plotH).toFixed(1) + ' Z"/>';
+        body += fill;
+      }
+      // Линия дотягивается до правого края (как в приложении).
+      var line = d.trim() + ' L' + (padL + plotW).toFixed(1) + ' ' + lastY.toFixed(1);
+      body += '<path class="sp-line ' + meta[k].cls + '" d="' + line + '"/>';
+      body += circles;
+    }
+
+    var grid = '';
+    [0, 50, 100].forEach(function (pct) {
+      var y = padT + (1 - pct / 100) * plotH;
+      grid += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (padL + plotW).toFixed(1) +
+        '" y2="' + y.toFixed(1) + '" stroke="var(--border-light)" stroke-width="1"' +
+        (pct === 0 || pct === 100 ? '' : ' stroke-dasharray="3 3"') + '/>';
+      grid += '<text x="' + (padL - 5) + '" y="' + (y + 3).toFixed(1) +
+        '" textAnchor="end" class="avail-axis-text">' + pct + '%</text>';
+    });
+
+    svg.innerHTML = anyPts
+      ? '<defs>' + defs + '</defs>' + grid + body
+      : grid;
+  }
+
+  function renderLegend(series) {
+    var map = { standard: 'Std', key: 'Key', user: 'Usr' };
+    for (var id in map) {
+      var s = null;
+      for (var q = 0; q < series.length; q++) {
+        if (series[q].id === id) { s = series[q]; break; }
+      }
+      var p = s ? s.pct : -1;
+      var pEl = $('lg' + map[id] + 'P'), cEl = $('lg' + map[id] + 'C');
+      pEl.textContent = p >= 0 ? p + '%' : '\u2014';
+      pEl.className = 'lg-p ' + lgClass(p);
+      cEl.textContent = s && s.total > 0 ? s.ok + '/' + s.total : '';
+    }
+    $('lgStd').textContent = t('lgStd');
+    $('lgKey').textContent = t('lgKey');
+    $('lgUsr').textContent = t('lgUsr');
+  }
+
+  // Грейд — та же шкала порогов, что в подборе (asm2): S90/A80/B70/C60.
+  function gradeOf(score) {
+    if (score >= 90) return 'S';
+    if (score >= 80) return 'A';
+    if (score >= 70) return 'B';
+    if (score >= 60) return 'C';
+    return 'D';
+  }
+
+  function renderStrategies(strategies) {
+    var sig = '';
+    for (var i = 0; i < strategies.length; i++) {
+      sig += strategies[i].Filename + '|' + (strategies[i].Current ? '1' : '0') + '|' +
+        (strategies[i].HasScore ? Math.round(strategies[i].Score) : '-') + ';';
+    }
+    if (sig === stratSig) return;
+    stratSig = sig;
+    var sorted = strategies.slice().sort(function (a, b) {
+      var sa = a.HasScore ? a.Score : -1;
+      var sb = b.HasScore ? b.Score : -1;
+      if (sa !== sb) return sb - sa;
+      var na = String(a.Name || a.Filename || '').toLowerCase();
+      var nb = String(b.Name || b.Filename || '').toLowerCase();
+      return na < nb ? -1 : (na > nb ? 1 : 0);
+    });
+    var list = $('slist');
+    list.innerHTML = '';
+    sorted.forEach(function (st) {
+      var b = document.createElement('button');
+      b.className = 'srow' + (st.Current ? ' cur' : '');
+      b.setAttribute('data-file', st.Filename);
+      var scoreHtml = st.HasScore
+        ? '<span class="grade g-' + gradeOf(st.Score) + '">' + gradeOf(st.Score) + '</span>' +
+          '<span class="sscore">' + Math.round(st.Score) + '</span>'
+        : '<span class="sscore none">\u2014</span>';
+      b.innerHTML = '<span class="sname"></span><span class="lead"></span>' + scoreHtml;
+      b.querySelector('.sname').textContent = String(st.Name || st.Filename || '').replace(/\.bat$/i, '');
+      b.addEventListener('click', function () { send('setStrategy', st.Filename); });
+      list.appendChild(b);
+    });
+  }
+
+  function setSvcVal(id, text, cls) {
+    var el = $(id);
+    el.textContent = text;
+    el.className = 'svc-val' + (cls ? ' ' + cls : '');
+    el.title = text;
+  }
+
+  function render(s) {
+    lang = s.lang === 'en' ? 'en' : 'ru';
+    $('ver').textContent = 'v' + (s.version || '');
+    document.documentElement.lang = lang;
+    document.documentElement.setAttribute('data-theme', s.theme === 'light' ? 'light' : 'dark');
+
+    var e = s.engine || {};
+    var st = e.state || 'stopped';
+    $('hDot').style.background = dotClass(st);
+    $('hState').textContent = stateText(st);
+    var p = (s.availability && typeof s.availability.percent === 'number') ? s.availability.percent : -1;
+    var hPct = $('hPct');
+    hPct.textContent = p >= 0 ? p + '%' : '';
+    hPct.className = 'pctchip ' + pctClass(p);
+
+    var dash = s.dashboard || {};
+    $('capDash').textContent = t('capDash');
+    renderChart(dash.series || []);
+    renderLegend(dash.series || []);
+
+    var strategies = s.strategies || [];
+    var currentName = e.strategy || '';
+    for (var i = 0; i < strategies.length; i++) {
+      if (strategies[i].Current && strategies[i].Name) { currentName = strategies[i].Name; break; }
+    }
+    $('bStrategyLbl').textContent = t('strategy');
+    $('bStrategyVal').textContent = currentName || t('noStrategy');
+    $('bStrategyVal').title = $('bStrategyVal').textContent;
+    $('bZapretLbl').textContent = t('zapret');
+    $('bManageLbl').textContent = t('manage');
+
+    // СОСТОЯНИЕ: имя сверху, значение снизу (full-width, тултип).
+    $('capState').textContent = t('capState');
+    $('svcEngineLbl').textContent = t('svcEngine');
+    var eng = dash.engine || { on: st === stateKeys.running, detail: e.strategy || '' };
+    var engVal = eng.on ? t('running') : stateText(st);
+    if (eng.on && eng.detail) engVal += ' · ' + eng.detail;
+    setSvcVal('svcEngineVal', engVal, eng.on ? 'on' : (st === stateKeys.error ? 'err' : 'off'));
+    $('svcDnsLbl').textContent = t('svcDns');
+    setSvcVal('svcDnsVal', svcText(dash.dns), (dash.dns && dash.dns.on) ? 'on' : 'off');
+    $('svcSocksLbl').textContent = t('svcSocks');
+    setSvcVal('svcSocksVal', svcText(dash.socks), (dash.socks && dash.socks.on) ? 'on' : 'off');
+    $('svcTgLbl').textContent = t('svcTg');
+    setSvcVal('svcTgVal', svcText(dash.tg), (dash.tg && dash.tg.on) ? 'on' : 'off');
+
+    $('bQuitSimple').textContent = t('quitSimple');
+    $('bQuitSimpleSub').textContent = t('quitSimpleSub');
+    $('bQuitFull').textContent = t('quitFull');
+    $('bQuitFullSub').textContent = t('quitFullSub');
+    $('bAppRestart').textContent = t('appRestart');
+    $('bBack').textContent = t('back');
+    $('bBack2').textContent = t('back');
+    $('bBack3').textContent = t('back');
+    $('capStrat').textContent = t('capStrat');
+
+    renderStrategies(strategies);
+
+    // Подменю «Запрет»: стратегия + тумблеры обхода.
+    $('capZapret').textContent = t('capZapret');
+    $('zbStrategyLbl').textContent = t('strategy');
+    var stratVal = currentName || t('noStrategy');
+    if (st === stateKeys.running && eng.on && eng.detail && eng.detail.indexOf('·') >= 0) {
+      stratVal = eng.detail;
+    }
+    setSvcVal('zbStrategyVal', stratVal, 'on');
+
+    // Подменю «Управление»: движок, автозапуск, обновления.
+    $('capManage').textContent = t('capManage');
+    $('rEngine').setAttribute('data-engine', st === stateKeys.running ? 'stop' : 'start');
+    $('bEngine').textContent = st === stateKeys.running ? t('engineStop') : t('engineStart');
+    $('bAutoLbl').textContent = t('autostart');
+    $('bAutoSw').classList.toggle('on', !!s.autostart);
+    var upd = s.updates || {};
+    $('capUpd').textContent = t('capUpd');
+    $('updWrap').classList.toggle('hidden', !upd.zpui && !upd.zapret);
+    $('rUpZpui').classList.toggle('hidden', !upd.zpui);
+    $('rUpZapret').classList.toggle('hidden', !upd.zapret);
+    $('rUpZpui').querySelector('.lbl').textContent = t('updZpui');
+    $('rUpZapret').querySelector('.lbl').textContent = t('updZapret');
+
+    // Мини-строка (режим mini)
+    $('mEngineLbl').textContent = t('engine');
+    $('mDot').style.background = dotClass(st);
+    var mEngine = $('mEngine');
+    mEngine.textContent = stateText(st);
+    mEngine.className = 'val ' + (st === stateKeys.running ? 'on' : (st === stateKeys.error ? 'err' : (st !== stateKeys.stopped ? 'warn' : 'off')));
+    $('mAvailLbl').textContent = t('avail');
+    var mPct = $('mPct');
+    mPct.textContent = p >= 0 ? p + '%' : t('noData');
+    var cls = pctClass(p);
+    mPct.className = 'val ' + (cls === 'good' ? 'on' : (cls === 'mid' ? 'warn' : (cls === 'bad' ? 'err' : 'off')));
+    var sp = s.speed || {};
+    $('mSpeed').textContent = '\u2193 ' + fmtSpeed(sp.down) + ' \u00b7 \u2191 ' + fmtSpeed(sp.up);
+
+    postResize();
+  }
+
+  function setView(v) {
+    document.body.dataset.view = v;
+    // Сообщаем Go вид: подменю окно не двигают (фиксированный размер).
+    window.chrome.webview.postMessage(JSON.stringify({ type: 'view', name: v }));
+    postResize();
+  }
+
+  window.__panel = {
+    setMode: function (m) {
+      document.body.dataset.mode = (m === 'mini') ? 'mini' : 'menu';
+      if (m !== 'mini') {
+        document.body.dataset.view = 'menu';
+        // Go держит гейт resize по виду: сброс в меню сообщаем явно.
+        window.chrome.webview.postMessage(JSON.stringify({ type: 'view', name: 'menu' }));
+      }
+      lastSentH = 0;
+      postResize();
+    },
+    shown: function (on) {
+      document.body.classList.toggle('shown', on !== false);
+    },
+    apply: function (s) { last = s; render(s); }
+  };
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-act]'), function (b) {
+    b.addEventListener('click', function () {
+      var act = b.getAttribute('data-act');
+      if (act === 'strategy') { setView('strategies'); return; }
+      if (act === 'zapretTab') { setView('zapret'); return; }
+      if (act === 'manageTab') { setView('manage'); return; }
+      if (act === 'back') { setView('menu'); return; }
+      // Тумблеры вкладки «Запрет»: целевое состояние — инверсия текущего
+      // (применяется сразу, панель не закрывается).
+      if (act === 'dns' || act === 'socks' || act === 'tg') {
+        var cur = last && last[act] && last[act].on;
+        var next = !cur;
+        send(act, next ? 'on' : 'off');
+        var sw = b.querySelector('.sw');
+        if (sw) sw.classList.toggle('on', next);
+        return;
+      }
+      send(act, b.getAttribute('data-arg') || '');
+    });
+  });
+
+  document.addEventListener('DOMContentLoaded', function () {
+    window.chrome.webview.postMessage(JSON.stringify({ type: 'ready' }));
+    postResize();
+    // Страховка: если панель показана без Go-команды shown (старая сборка
+    // экзешника с новым дисковым HTML) — не оставлять body прозрачным.
+    setTimeout(function () { document.body.classList.add('shown'); }, 500);
+  });
+})();
+</script>
+</body>
+</html>

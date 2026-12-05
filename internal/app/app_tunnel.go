@@ -7,11 +7,16 @@ import (
 	"strings"
 )
 
-// V4FeedbackSend — «Сообщить о проблеме»: тема + сообщение на сервер
-// (feedback.send); логин, устройство и время проставляет сервер.
-func (a *App) V4FeedbackSend(topic, message string) map[string]interface{} {
+// V4FeedbackSend — «Сообщить о проблеме»: тема + сообщение (+ тег-категория
+// для темы plugin) на сервер (feedback.send); логин, устройство и время
+// проставляет сервер.
+func (a *App) V4FeedbackSend(topic, message, tag string) map[string]interface{} {
 	_, e := a.syncCallMap("feedback.send", a.cfg.GetServerConfig().AccountToken,
-		map[string]any{"topic": strings.TrimSpace(topic), "message": strings.TrimSpace(message)})
+		map[string]any{
+			"topic":   strings.TrimSpace(topic),
+			"message": strings.TrimSpace(message),
+			"tag":     strings.TrimSpace(tag),
+		})
 	if e != nil {
 		return syncErrResp(e)
 	}
