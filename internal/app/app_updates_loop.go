@@ -93,19 +93,19 @@ func (a *App) runUpdateCheck() {
 
 	// --- Zapret ---
 	if !a.cfg.GetZapretSkipped() {
-		current, latest, source, needed, err := a.zapretEngineCheck()
+		info, err := a.zapretEngineCheck()
 		if err != nil {
 			a.log.Warn("updater", "Zapret update check failed: "+err.Error())
 		} else {
-			a.setZapretUpdateAvailable(current, latest, source)
-			if needed {
+			a.setZapretUpdateAvailable(info.CurrentVersion, info.LatestVersion, info.Source, info.BlockedVersion, info.BlockedReason)
+			if info.UpdateNeeded {
 				// Тост убран вместе с ZPUI-тостом: достаточно панели обновлений.
 				runtime.EventsEmit(a.getContext(), "update:available", map[string]interface{}{
 					"component": "zapret",
-					"current":   current,
-					"latest":    latest,
+					"current":   info.CurrentVersion,
+					"latest":    info.LatestVersion,
 				})
-				a.log.Info("updater", fmt.Sprintf("Zapret update available: %s -> %s (%s)", current, latest, source))
+				a.log.Info("updater", fmt.Sprintf("Zapret update available: %s -> %s (%s)", info.CurrentVersion, info.LatestVersion, info.Source))
 			}
 		}
 

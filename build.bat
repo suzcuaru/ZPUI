@@ -526,6 +526,18 @@ if exist "%BAT_DIR%skip-resources-system.txt" (
     echo   [INFO] skip-resources-system.txt not found, skipping
 )
 
+REM --- Seed files next to exe (fresh server data at first start, non-fatal):
+REM     dns-providers.json / autoselect.json fetched by update-lists.ps1.
+for %%f in (dns-providers.json autoselect.json) do (
+    if exist "%BAT_DIR%build\lists\%%f" (
+        copy /y "%BAT_DIR%build\lists\%%f" "%VERDIR%\x86\%%f" > nul
+        copy /y "%BAT_DIR%build\lists\%%f" "%VERDIR%\x64\%%f" > nul
+        echo   [OK] seed %%f copied
+    ) else (
+        echo   [INFO] seed %%f not fetched, skipping
+    )
+)
+
 REM --- Copy AdGuard blocklist file ---
 if exist "%BAT_DIR%build\adguard_filter.txt" (
     copy /y "%BAT_DIR%build\adguard_filter.txt" "%VERDIR%\x86\adguard_filter.txt" > nul

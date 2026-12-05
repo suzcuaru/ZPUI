@@ -12,6 +12,7 @@ import (
 	"zpui/internal/logdb"
 	"zpui/internal/notify"
 	"zpui/internal/updater"
+	"zpui/internal/zapret"
 )
 
 const (
@@ -51,6 +52,11 @@ func (a *App) RunStartupChecks(log *StartupLogger) map[string]interface{} {
 			log.Write("STARTUP", "Смена поколения движка ("+gen+") — блокировка полной переустановки сброшена")
 		}
 	}
+
+	// 1d. 32-бит: движок zapret2 (2.0+, winws2.exe) не запустится — автооткат
+	// на совместимую 1.x ДО проверок целостности (иначе recovery скачал бы
+	// 2.0 снова и зациклился).
+	a.zapretCompat32RollbackIfNeeded(log)
 
 	// 2. Проверка целостности файлов zapret (с учётом активной стратегии)
 	log.WritePct("envscan", 15, "Проверка файлов zapret...")
@@ -357,13 +363,9 @@ func (a *App) verifyZapretIntegrity(log *StartupLogger) bool {
 	if _, err := os.Stat(filepath.Join(zapretDir, "bin", "winws2.exe")); err == nil {
 		engine = "winws2.exe"
 	}
-	files := []string{
-		"bin/" + engine,
-		"bin/WinDivert.dll",
-		"bin/WinDivert64.sys",
-		"service.bat",
-		"general.bat",
-	}
+	// Обязательные файлы — из zapret-пакета: arch-aware .sys (32/64) и движок
+	// по факту установленного бинарника.
+	files := zapret.EssentialFiles(a.cfg)
 
 	allOk := true
 	for _, relPath := range files {

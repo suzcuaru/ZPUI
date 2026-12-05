@@ -48,11 +48,12 @@ func TestPanelHTMLContract(t *testing.T) {
 		`data-act="dns"`,          // тумблеры вкладки «Запрет»
 		`data-act="socks"`,
 		`data-act="tg"`,
-		"zapretTab", // кнопка «Запрет» в главном меню
-		"manageTab", // кнопка «Управление» в главном меню
-		"lgStdP",    // легенда графика (проценты)
-		"sp-pt",     // точки-маркеры на сэмплах
-		"grade g-",  // грейды стратегий (asm2)
+		"zapretTab",  // кнопка «Запрет» в главном меню
+		"manageTab",  // кнопка «Управление» в главном меню
+		"lgStdP",     // легенда графика — мини-карточки (проценты)
+		"smoothPath", // Catmull-Rom сглаживание линий
+		"svcgrid",    // СОСТОЯНИЕ — карточки 2×2
+		"grade g-",   // грейды стратегий (asm2)
 	}
 	for _, m := range marks {
 		if !strings.Contains(panelHTML, m) {
@@ -61,6 +62,11 @@ func TestPanelHTMLContract(t *testing.T) {
 	}
 	if strings.Contains(panelHTML, "data-act=\"open\"") {
 		t.Fatal("panel HTML must not have open-navigation rows")
+	}
+	// Точки-маркеры на линиях убраны (фидбек владельца): только сглаженные
+	// линии и заливки.
+	if strings.Contains(panelHTML, "sp-pt") || strings.Contains(panelHTML, "<circle") {
+		t.Fatal("chart must not render point markers")
 	}
 }
 

@@ -175,45 +175,53 @@
     font-size: 10.5px; font-weight: 600; text-transform: uppercase;
     letter-spacing: 0.6px; color: var(--text-tertiary);
   }
-  .avail-chart-svg { display: block; width: 100%; overflow: visible; }
+  .avail-chart-svg { display: block; width: 100%; height: 96px; overflow: visible; }
   .avail-axis-text { font-family: var(--font-mono); font-size: 8.5px; fill: var(--text-tertiary); }
   .sp-line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .sp-fill { stroke: none; }
-  .sp-pt { fill: var(--bg-card); stroke-width: 1.5; }
   .c-std { stroke: var(--accent); }
   .c-key { stroke: var(--warning); }
   .c-usr { stroke: var(--success); }
-  /* Легенда — внизу в строку (переносится, если не влезает): цветной %,
-     счётчики приглушённо — как avail-chip дашборда. */
-  .legend { display: flex; flex-wrap: wrap; gap: 3px 14px; padding: 4px 6px 2px; }
-  .lg { display: inline-flex; align-items: center; gap: 5px; min-width: 0;
-        font-size: 9px; font-weight: 600; text-transform: uppercase;
-        letter-spacing: 0.4px; color: var(--text-tertiary); }
+  /* Легенда — три мини-карточки в ряд (как чипы дашборда): цветной процент
+     по порогам, счётчик ok/total mono приглушённо. */
+  .legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 5px 6px 2px; }
+  .lg {
+    background: var(--bg-card); border-radius: 8px; padding: 5px 6px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; min-width: 0; text-align: center;
+  }
+  .lg-top { display: flex; align-items: center; gap: 4px; max-width: 100%; }
   .lg i { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .lg-l { font-size: 9px; font-weight: 600; text-transform: uppercase;
+          letter-spacing: 0.4px; color: var(--text-tertiary);
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lg .c-std { background: var(--accent); }
   .lg .c-key { background: var(--warning); }
   .lg .c-usr { background: var(--success); }
-  .lg-p { font-size: 9.5px; color: var(--text-tertiary); }
+  .lg-bot { display: flex; align-items: baseline; gap: 4px; }
+  .lg-p { font-size: 13px; font-weight: 700; line-height: 1; color: var(--text-tertiary); }
   .lg-p.good { color: var(--success); }
   .lg-p.mid { color: var(--warning); }
   .lg-p.bad { color: var(--danger); }
-  .lg-c { font-family: var(--font-mono); font-size: 9px; font-weight: 500; }
+  .lg-c { font-family: var(--font-mono); font-size: 9px; color: var(--text-tertiary); }
 
-  /* ── СОСТОЯНИЕ: двухэтажные строки (имя сверху, значение снизу) ── */
-  .svc { padding: 4px 8px 5px; cursor: default; flex-shrink: 0; min-width: 0; }
+  /* ── СОСТОЯНИЕ: мини-карточки 2×2 — единый язык с легендой графика ── */
+  .svcgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; padding-bottom: 2px; }
+  .svc { background: var(--bg-card); border-radius: 8px; padding: 5px 7px 6px;
+         cursor: default; min-width: 0; }
   .svc-name {
-    display: flex; align-items: center; gap: 6px;
-    font-size: 10px; font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.5px; color: var(--text-tertiary);
+    display: flex; align-items: center; gap: 4px;
+    font-size: 9px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.4px; color: var(--text-tertiary);
   }
-  .svc-name .ic { width: 12px; height: 12px; }
+  .svc-name .ic { width: 11px; height: 11px; flex-shrink: 0; }
   .svc-val {
-    font-size: 12px; color: var(--text-secondary); margin-top: 1px;
+    font-size: 12px; font-weight: 600; color: var(--text-tertiary); margin-top: 2px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     transition: color var(--dur-base) var(--ease-soft);
   }
   .svc-val.on { color: var(--text-primary); }
-  .svc-val.off { color: var(--text-tertiary); }
+  .svc-val.off { color: var(--text-tertiary); font-weight: 500; }
   .svc-val.err { color: var(--danger); }
 
   /* ── Список стратегий — стиль asm2-live-item (AutoSelectModal) ── */
@@ -295,46 +303,57 @@
     <!-- График доступности — 3 серии как на дашборде -->
     <div class="dash" id="dashWrap">
       <div class="dash-head"><span class="dash-cap" id="capDash">Доступность · 24ч</span></div>
-      <svg class="avail-chart-svg" id="chartSvg" viewBox="0 0 320 104" preserveAspectRatio="none"></svg>
+      <svg class="avail-chart-svg" id="chartSvg" viewBox="0 0 320 96" preserveAspectRatio="none"></svg>
       <div class="legend">
-        <span class="lg"><i class="c-std"></i><span id="lgStd">стандарт</span><span class="lg-p" id="lgStdP">—</span><span class="lg-c" id="lgStdC"></span></span>
-        <span class="lg"><i class="c-key"></i><span id="lgKey">основные</span><span class="lg-p" id="lgKeyP">—</span><span class="lg-c" id="lgKeyC"></span></span>
-        <span class="lg"><i class="c-usr"></i><span id="lgUsr">пользовательские</span><span class="lg-p" id="lgUsrP">—</span><span class="lg-c" id="lgUsrC"></span></span>
+        <div class="lg" id="lgStdCard">
+          <div class="lg-top"><i class="c-std"></i><span class="lg-l" id="lgStdL">стандарт</span></div>
+          <div class="lg-bot"><span class="lg-p" id="lgStdP">—</span><span class="lg-c" id="lgStdC"></span></div>
+        </div>
+        <div class="lg" id="lgKeyCard">
+          <div class="lg-top"><i class="c-key"></i><span class="lg-l" id="lgKeyL">основные</span></div>
+          <div class="lg-bot"><span class="lg-p" id="lgKeyP">—</span><span class="lg-c" id="lgKeyC"></span></div>
+        </div>
+        <div class="lg" id="lgUsrCard">
+          <div class="lg-top"><i class="c-usr"></i><span class="lg-l" id="lgUsrL" title="пользовательские">польз.</span></div>
+          <div class="lg-bot"><span class="lg-p" id="lgUsrP">—</span><span class="lg-c" id="lgUsrC"></span></div>
+        </div>
       </div>
     </div>
 
     <div class="cap" id="capState">Состояние</div>
 
-    <div class="svc" id="svcEngine">
-      <div class="svc-name">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
-        <span id="svcEngineLbl">Движок</span>
+    <div class="svcgrid">
+      <div class="svc" id="svcEngine">
+        <div class="svc-name">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
+          <span id="svcEngineLbl">Движок</span>
+        </div>
+        <div class="svc-val" id="svcEngineVal">—</div>
       </div>
-      <div class="svc-val" id="svcEngineVal">—</div>
-    </div>
 
-    <div class="svc" id="svcDns">
-      <div class="svc-name">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-        <span id="svcDnsLbl">DNS</span>
+      <div class="svc" id="svcDns">
+        <div class="svc-name">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+          <span id="svcDnsLbl">DNS</span>
+        </div>
+        <div class="svc-val" id="svcDnsVal">—</div>
       </div>
-      <div class="svc-val" id="svcDnsVal">—</div>
-    </div>
 
-    <div class="svc" id="svcSocks">
-      <div class="svc-name">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>
-        <span id="svcSocksLbl">SOCKS</span>
+      <div class="svc" id="svcSocks">
+        <div class="svc-name">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>
+          <span id="svcSocksLbl">SOCKS</span>
+        </div>
+        <div class="svc-val" id="svcSocksVal">—</div>
       </div>
-      <div class="svc-val" id="svcSocksVal">—</div>
-    </div>
 
-    <div class="svc" id="svcTg">
-      <div class="svc-name">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg>
-        <span id="svcTgLbl">Telegram</span>
+      <div class="svc" id="svcTg">
+        <div class="svc-name">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg>
+          <span id="svcTgLbl">Telegram</span>
+        </div>
+        <div class="svc-val" id="svcTgVal">—</div>
       </div>
-      <div class="svc-val" id="svcTgVal">—</div>
     </div>
 
     <button class="row" data-act="strategy">
@@ -465,7 +484,7 @@
       capState: 'Состояние', capStrat: 'Смена стратегии', capZapret: 'Запрет',
       capDash: 'Доступность · 24ч', capUpd: 'Обновления', capManage: 'Управление',
       zapret: 'Запрет', manage: 'Управление',
-      lgStd: 'стандарт', lgKey: 'основные', lgUsr: 'пользовательские',
+      lgStd: 'стандарт', lgKey: 'основные', lgUsr: 'польз.', lgUsrFull: 'пользовательские',
       svcEngine: 'Движок', svcDns: 'DNS', svcSocks: 'SOCKS', svcTg: 'Telegram',
       engine: 'Запрет', engineStart: 'Запустить движок', engineStop: 'Остановить движок',
       appRestart: 'Перезапустить приложение',
@@ -482,7 +501,7 @@
       capState: 'Status', capStrat: 'Change strategy', capZapret: 'Zapret',
       capDash: 'Availability · 24h', capUpd: 'Updates', capManage: 'Control',
       zapret: 'Zapret', manage: 'Control',
-      lgStd: 'standard', lgKey: 'key', lgUsr: 'custom',
+      lgStd: 'standard', lgKey: 'key', lgUsr: 'custom', lgUsrFull: 'custom resources',
       svcEngine: 'Engine', svcDns: 'DNS', svcSocks: 'SOCKS', svcTg: 'Telegram',
       engine: 'Engine', engineStart: 'Start engine', engineStop: 'Stop engine',
       appRestart: 'Restart app',
@@ -563,9 +582,30 @@
 
   // ── График доступности — порт AvailChart (DashboardPage) ──
   // Три серии: основные (жёлтая, без заливки), стандарт (синяя, заливка),
-  // пользовательские (зелёная, заливка); ось Y 0/50/100, точки-маркеры на
-  // сэмплах, линия дотягивается до правого края. X — равномерные бакеты
-  // за 24ч, -1 — разрыв.
+  // пользовательские (зелёная, заливка); ось Y 0/50/100, линия дотягивается
+  // до правого края. X — равномерные бакеты за 24ч; пропуски (-1) линию
+  // не рвут — кривая интерполирует между соседними валидными сэмплами.
+  // Сглаживание — Catmull-Rom, конвертированный в кубические безье-сегменты
+  // (общий генератор пути для линии и заливки), контрол-точки клампятся в
+  // область графика, чтобы кривая не выстреливала за 0/100%.
+  function smoothPath(pts, padT, plotH) {
+    if (pts.length === 0) return '';
+    var f = function (n) { return n.toFixed(1); };
+    var clampY = function (y) { return Math.min(padT + plotH, Math.max(padT, y)); };
+    if (pts.length === 1) return 'M' + f(pts[0].x) + ' ' + f(pts[0].y);
+    var d = 'M' + f(pts[0].x) + ' ' + f(pts[0].y);
+    for (var i = 0; i < pts.length - 1; i++) {
+      var p0 = pts[i - 1] || pts[i];
+      var p1 = pts[i];
+      var p2 = pts[i + 1];
+      var p3 = pts[i + 2] || p2;
+      var c1x = p1.x + (p2.x - p0.x) / 6, c1y = clampY(p1.y + (p2.y - p0.y) / 6);
+      var c2x = p2.x - (p3.x - p1.x) / 6, c2y = clampY(p2.y - (p3.y - p1.y) / 6);
+      d += ' C' + f(c1x) + ' ' + f(c1y) + ' ' + f(c2x) + ' ' + f(c2y) + ' ' + f(p2.x) + ' ' + f(p2.y);
+    }
+    return d;
+  }
+
   function renderChart(series) {
     var svg = $('chartSvg');
     if (!svg) return;
@@ -576,7 +616,7 @@
     if (sig === chartSig) return;
     chartSig = sig;
 
-    var W = 320, H = 104, padL = 28, padR = 3, padT = 8, padB = 6;
+    var W = 320, H = 96, padL = 28, padR = 3, padT = 8, padB = 6;
     var plotW = W - padL - padR, plotH = H - padT - padB;
     var defs = '', body = '';
     var meta = [
@@ -592,38 +632,34 @@
       }
       if (!pts) continue;
       var n = pts.length;
-      var d = '', open = false, firstX = 0, lastX = 0, lastY = 0;
-      var circles = '';
+      // Только валидные сэмплы: пропуски интерполируются кривой, без дырок.
+      var valid = [];
       for (var i = 0; i < n; i++) {
         var v = pts[i];
-        if (typeof v !== 'number' || v < 0) { open = false; continue; }
+        if (typeof v !== 'number' || v < 0) continue;
         if (v > 100) v = 100;
         var x = n <= 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW;
-        var y = padT + (1 - v / 100) * plotH;
-        if (!open) { firstX = x; }
-        d += (open ? ' L' : ' M') + x.toFixed(1) + ' ' + y.toFixed(1);
-        circles += '<circle class="sp-pt" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) +
-          '" r="2" stroke="' + 'var(--' + (meta[k].key === 'standard' ? 'accent' : meta[k].key === 'key' ? 'warning' : 'success') + ')"' + '/>';
-        lastX = x; lastY = y;
-        open = true;
+        valid.push({ x: x, y: padT + (1 - v / 100) * plotH });
       }
-      if (!d) continue;
+      if (valid.length === 0) continue;
       anyPts = true;
+      var d = smoothPath(valid, padT, plotH);
+      var lastY = valid[valid.length - 1].y;
+      var firstX = valid[0].x;
       var gi = meta[k].key;
       if (meta[k].fill) {
         defs += '<linearGradient id="sparkGrad-' + gi + '" x1="0" y1="0" x2="0" y2="1">' +
           '<stop offset="0" style="stop-color:var(--' + (gi === 'standard' ? 'accent' : 'success') + ');stop-opacity:0.22"/>' +
           '<stop offset="1" style="stop-color:var(--' + (gi === 'standard' ? 'accent' : 'success') + ');stop-opacity:0"/>' +
           '</linearGradient>';
-        var fill = '<path class="sp-fill" fill="url(#sparkGrad-' + gi + ')" d="' + d.trim() +
+        var fill = '<path class="sp-fill" fill="url(#sparkGrad-' + gi + ')" d="' + d +
           ' L' + (padL + plotW).toFixed(1) + ' ' + (padT + plotH).toFixed(1) +
           ' L' + firstX.toFixed(1) + ' ' + (padT + plotH).toFixed(1) + ' Z"/>';
         body += fill;
       }
       // Линия дотягивается до правого края (как в приложении).
-      var line = d.trim() + ' L' + (padL + plotW).toFixed(1) + ' ' + lastY.toFixed(1);
+      var line = d + ' L' + (padL + plotW).toFixed(1) + ' ' + lastY.toFixed(1);
       body += '<path class="sp-line ' + meta[k].cls + '" d="' + line + '"/>';
-      body += circles;
     }
 
     var grid = '';
@@ -654,9 +690,11 @@
       pEl.className = 'lg-p ' + lgClass(p);
       cEl.textContent = s && s.total > 0 ? s.ok + '/' + s.total : '';
     }
-    $('lgStd').textContent = t('lgStd');
-    $('lgKey').textContent = t('lgKey');
-    $('lgUsr').textContent = t('lgUsr');
+    $('lgStdL').textContent = t('lgStd');
+    $('lgKeyL').textContent = t('lgKey');
+    var usrEl = $('lgUsrL');
+    usrEl.textContent = t('lgUsr');
+    usrEl.title = t('lgUsrFull');
   }
 
   // Грейд — та же шкала порогов, что в подборе (asm2): S90/A80/B70/C60.

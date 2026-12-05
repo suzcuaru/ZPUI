@@ -10,6 +10,9 @@ package app
 // Источник зеркал привязан к селектору «источник обновлений»
 // (config.updates_source): auto — сервер → яндекс → github; явный режим —
 // один источник без фолбэка (решение владельца 12.11.2026).
+// Во главе цепочки — локальный seed поставки (файлы рядом с exe,
+// app_lists_seed.go): он вне селектора режима и работает при любом
+// updates_source; версия-гард у него тот же, что у зеркал.
 
 import (
 	"encoding/json"
@@ -109,8 +112,13 @@ func httpGetBody(u string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 }
 
-// fetchListFile — файл с зеркал по цепочке выбранного режима.
+// fetchListFile — файл по цепочке источников: сначала seed поставки
+// (рядом с exe, при любом режиме updates_source), затем зеркала выбранного
+// режима.
 func (a *App) fetchListFile(filename string) ([]byte, string, error) {
+	if b, src, err := fetchSeedListFile(filename); err == nil {
+		return b, src, nil
+	}
 	mode := a.cfg.GetUpdatesSource()
 	for _, src := range listsChainSources(mode) {
 		var (

@@ -401,6 +401,9 @@ func Load(configPath, zapretDir string) *Config {
 		cfg.DNSDefaultsSeeded = true
 		cfg.XboxDns.Providers = map[string]bool{}
 		cfg.XboxDns.Custom = []CustomDns{}
+		// DNS-файлы нужны уже на первом старте (seed поставки / sync доезжают
+		// до SetSystemProviders раньше следующего запуска).
+		cfg.ensureDnsFiles()
 		cfg.Save()
 		return cfg
 	}
@@ -410,6 +413,7 @@ func Load(configPath, zapretDir string) *Config {
 		cfg.DNSDefaultsSeeded = true
 		cfg.XboxDns.Providers = map[string]bool{}
 		cfg.XboxDns.Custom = []CustomDns{}
+		cfg.ensureDnsFiles()
 		cfg.Save()
 		return cfg
 	}

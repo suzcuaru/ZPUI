@@ -635,7 +635,7 @@ func (a *App) ApplyZapretPackage() map[string]interface{} {
 			updateState.zapretZipReady = false
 			updateState.zapretZipPath = ""
 		})
-		a.setZapretUpdateAvailable(zipVer, zipVer, "")
+		a.setZapretUpdateAvailable(zipVer, zipVer, "", "", "")
 
 		runtime.EventsEmit(a.ctx, "update:install-done", map[string]interface{}{
 			"component": "zapret",

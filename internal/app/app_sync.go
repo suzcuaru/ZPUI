@@ -19,6 +19,7 @@ import (
 	"zpui/internal/power"
 	"zpui/internal/syncclient"
 	"zpui/internal/updater"
+	"zpui/internal/zapret"
 )
 
 // syncDataFlags — адаптер database.SetFlag/GetFlag под интерфейс раннера.
@@ -201,7 +202,13 @@ func (a *App) ApplyPull(data json.RawMessage) {
 		_ = database.SetFlag("sync_recommended_"+key, string(raw))
 		if key == "zapret" && !a.cfg.GetZapretSkipped() {
 			if updater.IsNewer(a.zapret.GetVersion(), rec.Version) {
-				a.setZapretUpdateAvailable(a.zapret.GetVersion(), rec.Version, "server")
+				// 32-бит гейт: рекомендацию winws2-семейства (2.0+) не предлагаем —
+				// флаг остаётся на совместимой 1.x из основной проверки.
+				if zapret.ProcessIs32Bit() && zapret.VersionIsZapret2(rec.Version) {
+					a.log.Info("sync", "32-бит: рекомендация zapret "+rec.Version+" пропущена (winws2-семейство)")
+					continue
+				}
+				a.setZapretUpdateAvailable(a.zapret.GetVersion(), rec.Version, "server", "", "")
 				a.log.Info("sync", "recommended zapret update: "+rec.Version)
 			}
 		}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"zpui/internal/updater"
+	"zpui/internal/zapret"
 )
 
 // ============================================================
@@ -78,24 +79,31 @@ func (a *App) DefaultStrategy() map[string]interface{} {
 // zapretEngineCheck — проверка обновлений запрета (Flowseal-цепочка
 // CheckForUpdates: server → yandex → github по updates_source).
 // Единая точка для биндинга и фонового цикла — иначе разные каналы
-// перезаписывают флаги версий друг друга.
-func (a *App) zapretEngineCheck() (current, latest, source string, needed bool, err error) {
-	info, e := a.zapret.CheckForUpdates()
-	if e != nil {
-		return "", "", "", false, e
+// перезаписывают флаги версий друг друга. На 32-бит LatestVersion —
+// совместимая 1.x, Blocked* объясняют, почему последняя не предлагается.
+func (a *App) zapretEngineCheck() (*zapret.UpdateInfo, error) {
+	info, err := a.zapret.CheckForUpdates()
+	if err != nil {
+		return nil, err
 	}
-	return info.CurrentVersion, info.LatestVersion, info.Source, info.UpdateNeeded || updater.IsNewer(info.CurrentVersion, info.LatestVersion), nil
+	if !info.UpdateNeeded {
+		info.UpdateNeeded = updater.IsNewer(info.CurrentVersion, info.LatestVersion)
+	}
+	return info, nil
 }
 
 func (a *App) CheckForUpdates() interface{} {
-	current, latest, source, needed, err := a.zapretEngineCheck()
+	info, err := a.zapretEngineCheck()
 	if err != nil {
 		return map[string]interface{}{"error": err.Error()}
 	}
 	return map[string]interface{}{
-		"current_version": current,
-		"latest_version":  latest,
-		"update_needed":   needed,
-		"source":          source,
+		"current_version": info.CurrentVersion,
+		"latest_version":  info.LatestVersion,
+		"update_needed":   info.UpdateNeeded,
+		"source":          info.Source,
+		"arch32":          zapret.ProcessIs32Bit(),
+		"blocked_version": info.BlockedVersion,
+		"blocked_reason":  info.BlockedReason,
 	}
 }

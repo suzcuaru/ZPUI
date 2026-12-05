@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"zpui/internal/updater"
+	"zpui/internal/zapret"
 )
 
 type ComponentVersion struct {
@@ -161,24 +162,33 @@ func (a *App) GetZapretReleaseInfo(version string) map[string]interface{} {
 }
 
 // CheckZapretVersionsPanel — данные для карточки запрета в настройках (без сети).
+// 32-бит: latest — совместимая 1.x, blocked_* — какая версия канала заблокирована
+// и почему (UI показывает честно).
 func (a *App) CheckZapretVersionsPanel() map[string]interface{} {
 	updFlags.mu.Lock()
 	checked, current, latest, source := updFlags.zapretChecked, updFlags.zapretCurrent, updFlags.zapretLatest, updFlags.zapretSource
+	blockedVer, blockedReason := updFlags.zapretBlockedVer, updFlags.zapretBlockedReason
 	updFlags.mu.Unlock()
 
 	if !checked {
 		return map[string]interface{}{
-			"current": "",
-			"latest":  "",
-			"avail":   false,
-			"source":  "",
+			"current":         "",
+			"latest":          "",
+			"avail":           false,
+			"source":          "",
+			"arch32":          zapret.ProcessIs32Bit(),
+			"blocked_version": "",
+			"blocked_reason":  "",
 		}
 	}
 	return map[string]interface{}{
-		"current": current,
-		"latest":  latest,
-		"avail":   latest != "" && updater.IsNewer(current, latest),
-		"source":  source,
+		"current":         current,
+		"latest":          latest,
+		"avail":           latest != "" && updater.IsNewer(current, latest),
+		"source":          source,
+		"arch32":          zapret.ProcessIs32Bit(),
+		"blocked_version": blockedVer,
+		"blocked_reason":  blockedReason,
 	}
 }
 

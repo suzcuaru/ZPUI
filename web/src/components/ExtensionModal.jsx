@@ -497,9 +497,6 @@ export default function ExtensionModal({ open, onClose }) {
                   })}
                 </div>
               )}
-              {info.auto_install === false && (
-                <div className="ext-note">{t('extension.autoOff')}</div>
-              )}
             </div>
           </>
         )}

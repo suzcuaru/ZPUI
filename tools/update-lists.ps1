@@ -1,17 +1,20 @@
 ﻿# ============================================================
-# update-lists.ps1 - подтянуть системный skip-лист и обновить
-# skip-resources-system.txt перед сборкой, чтобы в поставке был
-# актуальный серверный набор.
+# update-lists.ps1 - подтянуть серверные списки и обновить
+# системный skip-лист + seed-файлы перед сборкой (build.bat).
 #
 # Источники по порядку (первый валидный побеждает):
 #   1. ssh: core -lists-export на сервере управления (живая база)
-#   2. зеркала списков (GitHub raw suzcuaru/ZPUI-lists - зарезервировано)
-# Формат: {"version": N, "items": ["host", ...]}
-# Все источники недоступны / битый JSON -> exit 0 c WARNING: сборка
-# не падает, пакуется версия из репо. Логи в стиле build.bat: [OK]/[WARN].
+#   2. зеркала списков (GitHub raw suzcuaru/ZPUI-lists)
+# Формат: {"version": N, "items": [...]}, autoselect: {"version": N, "data": {...}}
 #
-# Использование (вызывается build.bat):
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\update-lists.ps1
+# Результат:
+#   skip-resources-system.txt      - из exclusions.json (skip-лист поставки)
+#   build\lists\dns-providers.json - seed DNS-провайдеров (в payload, рядом с exe)
+#   build\lists\autoselect.json    - seed настроек автоподбора (в payload)
+#
+# Все источники недоступны / битый JSON -> exit 0 c WARNING: сборка
+# не падает, пакуются версии из репо. Логи в стиле build.bat: [OK]/[WARN].
+# Адрес сервера - в гитигнор-файле tools/server.local.json (не публикуем).
 # ============================================================
 param(
     [string]$SshHost = '',
@@ -20,10 +23,17 @@ param(
         'https://raw.githubusercontent.com/suzcuaru/ZPUI-lists/main/'
     ),
     [string]$OutFile = '',
-    [string]$FileName = 'exclusions.json'
+    [string]$SeedDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
+
+if ($OutFile -eq '') {
+    $OutFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'skip-resources-system.txt'
+}
+if ($SeedDir -eq '') {
+    $SeedDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'build\lists'
+}
 
 # адрес сервера - в гитигнор-файле tools/server.local.json (не публикуем)
 $LocalCfg = Join-Path $PSScriptRoot 'server.local.json'
@@ -34,12 +44,13 @@ if (Test-Path $LocalCfg) {
 }
 $HaveServer = ($SshHost -ne '' -and $SshContainer -ne '')
 
-if ($OutFile -eq '') {
-    $OutFile = Join-Path (Split-Path -Parent $PSScriptRoot) 'skip-resources-system.txt'
-}
+$SeedFiles = @('dns-providers.json', 'autoselect.json')
+New-Item -ItemType Directory -Force -Path $SeedDir | Out-Null
 
 function ConvertFrom-ListJson([string]$text) {
-    $json = $text | ConvertFrom-Json
+    try {
+        $json = $text | ConvertFrom-Json
+    } catch { return $null }
     $items = @($json.items) | Where-Object { $_ -and $_.Trim() -ne '' }
     if (-not $json.version -or $items.Count -eq 0) { return $null }
     return @{
@@ -49,10 +60,21 @@ function ConvertFrom-ListJson([string]$text) {
 }
 
 function Get-FromSsh {
-    $cmd = "ssh -o ConnectTimeout=10 -o BatchMode=yes $SshHost `"docker exec $SshContainer sh -c 'rm -rf /tmp/lists && core -lists-export /tmp/lists >/dev/null 2>&1 && cat /tmp/lists/$FileName'`" 2>nul"
-    $out = cmd /c $cmd
-    if ($LASTEXITCODE -ne 0 -or -not $out) { return $null }
-    return (ConvertFrom-ListJson ($out -join "`n"))
+    $cmd = "ssh -o ConnectTimeout=10 -o BatchMode=yes $SshHost `"docker exec $SshContainer sh -c 'rm -rf /tmp/lists && core -lists-export /tmp/lists'`" 2>nul"
+    cmd /c $cmd | Out-Null
+    if ($LASTEXITCODE -ne 0) { return $null }
+    foreach ($f in $SeedFiles) {
+        $txt = cmd /c "ssh -o BatchMode=yes $SshHost `"docker exec $SshContainer cat /tmp/lists/$f`" 2>nul"
+        if ($LASTEXITCODE -eq 0 -and $txt) {
+            [IO.File]::WriteAllLines((Join-Path $SeedDir $f), $txt, (New-Object System.Text.UTF8Encoding $false))
+            Write-Host "[OK] seed $f fetched"
+        } else {
+            Write-Host "[WARN] seed $f not exported by server"
+        }
+    }
+    $raw = cmd /c "ssh -o BatchMode=yes $SshHost `"docker exec $SshContainer cat /tmp/lists/exclusions.json`" 2>nul"
+    if ($LASTEXITCODE -ne 0 -or -not $raw) { return $null }
+    return (ConvertFrom-ListJson ($raw -join "`n"))
 }
 
 function Get-FromMirror([string]$base) {
@@ -68,11 +90,16 @@ function Get-FromMirror([string]$base) {
     }
 }
 
-if ($HaveServer) { $data = Get-FromSsh }
-if ($data) {
-    Write-Host "[OK] lists fetched from server (${SshHost}:${SshContainer})"
-} else {
-    Write-Host "[WARN] server export unavailable - trying mirrors"
+$data = $null
+if ($HaveServer) {
+    $data = Get-FromSsh
+    if ($data) {
+        Write-Host "[OK] lists fetched from server (${SshHost}:${SshContainer})"
+    } else {
+        Write-Host "[WARN] server export unavailable - trying mirrors"
+    }
+}
+if (-not $data) {
     foreach ($m in $Mirrors) {
         $data = Get-FromMirror $m
         if ($data) { break }
@@ -89,7 +116,6 @@ $lines = @(
     "# Обновлён при сборке из серверного набора, версия: $($data.version)."
     '# Редактирование не предусмотрено: файл заменяется при смене версии с сервера.'
 ) + $data.hosts
-$enc = New-Object System.Text.UTF8Encoding $false
-[IO.File]::WriteAllLines($OutFile, $lines, $enc)
-Write-Host "[OK] lists refreshed: $FileName v$($data.version) -> $(Split-Path -Leaf $OutFile) ($($data.hosts.Count) hosts)"
+[IO.File]::WriteAllLines($OutFile, $lines, (New-Object System.Text.UTF8Encoding $false))
+Write-Host "[OK] lists refreshed: exclusions.json v$($data.version) -> $(Split-Path -Leaf $OutFile) ($($data.hosts.Count) hosts)"
 exit 0

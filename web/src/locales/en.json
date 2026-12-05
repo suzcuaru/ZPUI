@@ -2485,8 +2485,7 @@
     "staleTip": "Profile has {profile}, package is {package} — will update after the browser restarts",
     "uninstallFull": "Remove completely",
     "uninstallFullConfirm": "Remove the plugin from browsers ({browsers}), delete the package and forbid its auto-reinstall? Survives app restarts.",
-    "uninstallFullDone": "Plugin removed completely — auto-reinstall is forbidden",
-    "autoOff": "Plugin auto-install is off — registration will not be restored on ZPUI launch"
+    "uninstallFullDone": "Plugin removed completely — auto-reinstall is forbidden"
   },
   "mcp": {
     "title": "MCP",

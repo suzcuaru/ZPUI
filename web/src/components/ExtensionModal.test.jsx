@@ -28,7 +28,6 @@ const BASE_INFO = {
   notes: '',
   update_ready: false,
   server_error: '',
-  auto_install: true,
 };
 
 function makeApp(overrides = {}) {
@@ -388,13 +387,6 @@ describe('ExtensionModal', () => {
     const tip = row.querySelector('.ext-pill-wrap');
     expect(tip.getAttribute('data-tooltip')).toBe(
       ru.extension.staleTip.replace('{profile}', '1.1.0').replace('{package}', '1.2.0'));
-  });
-
-  it('auto_install=false: тонкая подсказка на модалке', async () => {
-    app.GetExtensionInfo.mockResolvedValue({ ...BASE_INFO, auto_install: false });
-    renderModal();
-    await waitInfo(app);
-    expect(screen.getByText(ru.extension.autoOff)).toBeTruthy();
   });
 
   it('браузеры с плагином не запущены: диалога перезапуска после обновления нет', async () => {

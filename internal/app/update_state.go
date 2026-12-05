@@ -27,6 +27,10 @@ type updateFlags struct {
 	zapretCurrent   string
 	zapretLatest    string
 	zapretSource    string
+	// 32-бит гейт: последняя версия канала — winws2-семейство и не
+	// предлагается; zapretLatest при этом — совместимая 1.x.
+	zapretBlockedVer    string
+	zapretBlockedReason string
 	// components — флаги каталога компонентов (R7): checked/available/busy
 	// по id; читаются GetComponentUpdateStatus без сети.
 	components map[string]*componentUpdFlag
@@ -119,13 +123,15 @@ func (a *App) zpuiManifestCacheNewer(current string) bool {
 	return v != "" && updater.IsNewer(current, v)
 }
 
-func (a *App) setZapretUpdateAvailable(current, latest, source string) {
+func (a *App) setZapretUpdateAvailable(current, latest, source, blockedVer, blockedReason string) {
 	updFlags.mu.Lock()
 	updFlags.zapretChecked = true
 	updFlags.zapretAvailable = latest != "" && latest != current
 	updFlags.zapretCurrent = current
 	updFlags.zapretLatest = latest
 	updFlags.zapretSource = source
+	updFlags.zapretBlockedVer = blockedVer
+	updFlags.zapretBlockedReason = blockedReason
 	updFlags.mu.Unlock()
 }
 
