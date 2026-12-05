@@ -1,32 +1,39 @@
-# skip-resources-system.txt — системный список пропускаемых ресурсов, обновляется с сервера ZPUI.
-# Редактирование не предусмотрено: файл целиком заменяется при смене версии набора с сервера.
-# Формат как у skip-resources.txt: один домен на строку, строки с # — комментарии.
-
-# Cloudflare service/test domains (always unavailable)
+# skip-resources-system.txt - системный список пропускаемых ресурсов.
+# Обновлён при сборке из серверного набора, версия: 1796369628.
+# Редактирование не предусмотрено: файл заменяется при смене версии с сервера.
+^cloudflare-dns.com
+^dns.google
+^dns.nextdns.io
+^dns.quad9.net
+^doh.cleanbrowsing.org
+^doh.opendns.com
+^freedns.controld.com
+^wikimedia-dns.org
+35.217.23.155
+7tv.app
+7tv.io
 cloudflareapps.com
 cloudflarebolt.com
-cloudflareclient.com
 cloudflarepartners.com
 cloudflareresolve.com
 cloudflaressl.com
-cloudflarestatus.com
-cloudflarestorage.com
 cloudflaretest.com
-
-# Cloudfront CDN
 cloudfront.net
-
-# Discord service subdomains
-discord.dev
-discord.media
+dead-domain-smoke.invalid
 discord.status
 discord-activities.com
-discordactivities.com
 discordapp.net
 discordpartygames.com
-
-zendesk.com
-localizeapi.com
+dns.nextdns.io
+doh.cleanbrowsing.org
+domain.example.abc
+ffzap.com
 frankerfacez.com
-discord.design
-freedns.controld.com
+localizeapi.com
+lordfilm.ru
+phncdn.com
+rr2---sn-aigl6nzl.googlevideo.com
+rr3---sn-q4fl6n6r.googlevideo.com
+web.telegram.org
+winhanced.com
+www.workbuddy.ai

@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 setlocal enabledelayedexpansion
 
 set "BAT_DIR=%~dp0"
@@ -104,52 +104,29 @@ if defined REMOTE_TAG (
 :after_tag
 echo.
 
-REM === [3/7] Refresh repository root from dist ===
-echo [3/7] Refreshing repository root from dist\%VERSION%\...
-del /f /q "%BAT_DIR%ZPUI-Setup-*.exe" > nul 2>&1
-del /f /q "%BAT_DIR%report.exe" > nul 2>&1
-xcopy /e /i /y /q "%VERDIR%\*" "%BAT_DIR%" > nul
-if errorlevel 1 (
-    echo [ERROR] Failed to copy files from dist\%VERSION%\
+REM === [3/7] Sanity: dist must satisfy release.yml (exe in repo root is not stored) ===
+echo [3/7] Sanity checks...
+if not exist "%VERDIR%\ZPUI.exe" (
+    echo [ERROR] dist\%VERSION%\ZPUI.exe missing - CI would silently skip the release.
     timeout /t 10 > nul
     exit /b 1
 )
-REM === Remove copies of artifacts that CI does not use (they stay in dist) ===
-del /f /q "%BAT_DIR%checksums.sha256" > nul 2>&1
-del /f /q "%BAT_DIR%telegram_links.txt" > nul 2>&1
-rd /s /q "%BAT_DIR%zapret" > nul 2>&1
-rd /s /q "%BAT_DIR%components" > nul 2>&1
-rd /s /q "%BAT_DIR%x86" > nul 2>&1
-rd /s /q "%BAT_DIR%x64" > nul 2>&1
-copy /y "%VERDIR%\x64\domains.txt" "%BAT_DIR%domains.txt" > nul 2>&1
-if not exist "%BAT_DIR%domains.txt" echo   [INFO] domains.txt not produced by build - portable will ship without it
-copy /y "%VERDIR%\x64\skip-resources-system.txt" "%BAT_DIR%skip-resources-system.txt" > nul 2>&1
-if not exist "%BAT_DIR%skip-resources-system.txt" echo   [INFO] skip-resources-system.txt not produced by build - portable will ship without it
-echo   Done.
-echo.
-
-REM === [4/7] Sanity: root must satisfy release.yml ===
-echo [4/7] Sanity checks...
-if not exist "%BAT_DIR%ZPUI.exe" (
-    echo [ERROR] ZPUI.exe missing in repository root - CI would silently skip the release.
+if not exist "%VERDIR%\versions.json" (
+    echo [ERROR] dist\%VERSION%\versions.json missing - CI would silently skip the release.
     timeout /t 10 > nul
     exit /b 1
 )
-if not exist "%BAT_DIR%versions.json" (
-    echo [ERROR] versions.json missing in repository root - CI would silently skip the release.
-    timeout /t 10 > nul
-    exit /b 1
-)
-if not exist "%BAT_DIR%ZPUI-Setup-%VERSION%.exe" (
-    echo [ERROR] ZPUI-Setup-%VERSION%.exe missing in repository root - CI would silently skip the release.
+if not exist "%VERDIR%\ZPUI-Setup-%VERSION%.exe" (
+    echo [ERROR] dist\%VERSION%\ZPUI-Setup-%VERSION%.exe missing - CI would silently skip the release.
     timeout /t 10 > nul
     exit /b 1
 )
 echo   Done.
 echo.
+echo.
 
-REM === [5/7] Stage and commit ===
-echo [5/7] Staging changes...
+REM === [4/7] Stage and commit ===
+echo [4/7] Staging changes.
 git add -A
 git diff --cached --quiet
 if errorlevel 1 (
@@ -165,8 +142,8 @@ if errorlevel 1 (
 )
 echo.
 
-REM === [6/7] Tag ===
-echo [6/7] Creating tag v%VERSION%...
+REM === [5/7] Tag ===
+echo [5/7] Creating tag v%VERSION%...
 git tag -f "v%VERSION%"
 if errorlevel 1 (
     echo [ERROR] Tag creation failed
@@ -176,8 +153,8 @@ if errorlevel 1 (
 echo   Done.
 echo.
 
-REM === [7/7] Push: branch without force, tag with force ===
-echo [7/7] Pushing to origin...
+REM === [6/7] Push: branch without force, tag with force ===
+echo [6/7] Pushing to origin...
 git push origin main
 if errorlevel 1 (
     echo [ERROR] Push of main failed. Tag was NOT pushed, CI was not triggered.
@@ -197,6 +174,12 @@ echo ========================================
 echo   Release v%VERSION% pushed!
 echo   GitHub Actions will create the release
 echo   with setup + portable from CHANGELOG.md
+choice /c YN /n /m "  Upload to update server now? (Setup+Update+extension+changelog) [Y/N] "
+if not errorlevel 1 (
+    call "%BAT_DIR%upload-update.bat" %VERSION%
+) else (
+    echo   Skipped. Run upload-update.bat later.
+)
 echo   Remember to upload the setup and
 echo   checksums.sha256 to Yandex.Disk manually.
 echo ========================================

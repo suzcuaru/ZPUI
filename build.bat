@@ -511,6 +511,10 @@ if exist "%BAT_DIR%build\domains.txt" (
     echo   [INFO] build\domains.txt not found, skipping
 )
 
+REM --- Refresh system skip-list from public lists mirrors (non-fatal)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%BAT_DIR%tools\update-lists.ps1" >> "%BUILDLOG%" 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -File "%BAT_DIR%tools\update-lists.ps1"
+
 REM --- Resource check exclusion files: user list (skip-resources.txt) is NOT
 REM     shipped - the app creates it on first start and protects it on updates;
 REM     only the server-managed system list is shipped.
