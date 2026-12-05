@@ -63,7 +63,8 @@ package-lock.json
 *.md5
 *.zip
 *.backup
-zapret/
+/zapret/
+!web/src/components/zapret/
 /components/
 report.exe
 checksums.sha256
