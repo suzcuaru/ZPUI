@@ -19,8 +19,11 @@ func TrayIconFromICO(data []byte) (uintptr, bool) {
 	if count == 0 || len(data) < 6+16*count {
 		return 0, false
 	}
+	// Приоритет — размер, ближайший к 32px (штатный размер значка в трее):
+	// CreateIconFromResourceEx с 256px-записью давал «кривой» масштабированный
+	// значок (владелец 06.12). При равной дистанции — большая глубина цвета.
 	bestOff, bestSize := -1, 0
-	bestBpp, bestW := 0, 0
+	bestBpp, bestDist := 0, 1<<30
 	for i := 0; i < count; i++ {
 		e := 6 + 16*i
 		w := int(data[e])
@@ -33,8 +36,12 @@ func TrayIconFromICO(data []byte) (uintptr, bool) {
 		if size == 0 || off+size > len(data) {
 			continue
 		}
-		if bpp > bestBpp || (bpp == bestBpp && w > bestW) {
-			bestOff, bestSize, bestBpp, bestW = off, size, bpp, w
+		dist := w - 32
+		if dist < 0 {
+			dist = -dist
+		}
+		if dist < bestDist || (dist == bestDist && bpp > bestBpp) {
+			bestOff, bestSize, bestBpp, bestDist = off, size, bpp, dist
 		}
 	}
 	if bestOff < 0 {

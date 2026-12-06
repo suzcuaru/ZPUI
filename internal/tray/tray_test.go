@@ -190,19 +190,21 @@ func TestMenuActionMapping(t *testing.T) {
 // дёргаем (не спамить при неизменном состоянии).
 func TestHandoffIconState(t *testing.T) {
 	cases := []struct {
-		plugin, up     bool
-		wantUp, change bool
+		plugin, up, exe bool
+		wantUp, change  bool
 	}{
-		{plugin: true, up: true, wantUp: false, change: true},   // плагин встал — снять свою
-		{plugin: true, up: false, wantUp: false, change: false}, // уже снята — не трогать
-		{plugin: false, up: true, wantUp: true, change: false},  // своя стоит — не трогать
-		{plugin: false, up: false, wantUp: true, change: true},  // плагин ушёл — вернуть
+		{plugin: true, up: true, wantUp: false, change: true},           // плагин встал — снять свою
+		{plugin: true, up: false, wantUp: false, change: false},         // уже снята — не трогать
+		{plugin: false, up: true, wantUp: true, change: false},          // своя стоит — не трогать
+		{plugin: false, up: false, wantUp: true, change: true},          // плагин ушёл — вернуть
+		{plugin: false, up: false, exe: true, wantUp: false, change: false}, // компонента установлена — свой значок не возвращаем
+		{plugin: false, up: true, exe: true, wantUp: false, change: true},   // компонента установлена — снять остаток
 	}
 	for i, c := range cases {
-		want, changed := handoffIconState(c.plugin, c.up)
+		want, changed := handoffIconState(c.plugin, c.up, c.exe)
 		if want != c.wantUp || changed != c.change {
-			t.Errorf("case %d (plugin=%v up=%v): got (%v,%v), want (%v,%v)",
-				i, c.plugin, c.up, want, changed, c.wantUp, c.change)
+			t.Errorf("case %d (plugin=%v up=%v exe=%v): got (%v,%v), want (%v,%v)",
+				i, c.plugin, c.up, c.exe, want, changed, c.wantUp, c.change)
 		}
 	}
 }

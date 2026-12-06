@@ -102,6 +102,8 @@ type App struct {
 	iconUp   bool
 	quitting atomic.Bool
 
+	pluginExeExists bool  // компонент tray установлен (components/tray/ZPUI-Tray.exe)
+	pluginLaunches  int32 // неудачных перезапусков плагина подряд (≥3 → вернуть свой значок)
 	pluginLastLaunch atomic.Int64 // unix-сек последней попытки запуска плагина
 
 	taskbarCreatedMsg uint32
@@ -120,13 +122,18 @@ func New(
 	iconData []byte,
 	exeDir string,
 ) *App {
+	pluginExe := ""
+	if exeDir != "" {
+		pluginExe = filepath.Join(exeDir, "components", "tray", "ZPUI-Tray.exe")
+	}
 	return &App{
-		cfg:        cfg,
-		log:        log,
-		controller: controller,
-		version:    version,
-		iconData:   iconData,
-		exeDir:     exeDir,
+		cfg:             cfg,
+		log:             log,
+		controller:      controller,
+		version:         version,
+		iconData:        iconData,
+		exeDir:          exeDir,
+		pluginExeExists: func() bool { _, err := os.Stat(pluginExe); return err == nil }(),
 	}
 }
 
@@ -147,8 +154,13 @@ func (a *App) Run() error {
 		return fmt.Errorf("tray: CreateWindowEx failed")
 	}
 	a.mu.Lock()
-	a.addTrayIcon()
+	if !a.pluginExeExists {
+		a.addTrayIcon()
+	}
 	a.mu.Unlock()
+	if a.pluginExeExists {
+		a.logf("tray: plugin component installed - own icon suppressed until plugin gives up")
+	}
 	a.logf("tray: classic tray started (v%s)", a.version)
 
 	go a.tipLoop()
@@ -421,10 +433,15 @@ func trayInstanceRunning(name string) bool {
 }
 
 // handoffIconState — целевое состояние своей иконки (чистая функция —
-// покрыта тестами): плагин запущен → своя иконка снимается (двойной иконки
-// нет); плагин закрыт → возвращается. changed=false — состояние не менялось,
-// Shell_NotifyIcon не дёргаем.
-func handoffIconState(pluginRunning, iconUp bool) (wantUp, changed bool) {
+// покрыта тестами): компонент плагина установлен → свой значок не возвращаем
+// вообще (владелец 06.12: базовый значок — только когда плагина нет вовсе;
+// упавший плагин перезапустит maybeRelaunchPlugin); компонента нет → плагин
+// запущен → снимаем, плагин закрыт → возвращаемся. changed=false — состояние
+// не менялось, Shell_NotifyIcon не дёргаем.
+func handoffIconState(pluginRunning, iconUp, pluginExeExists bool) (wantUp, changed bool) {
+	if pluginExeExists {
+		return false, iconUp
+	}
 	wantUp = !pluginRunning
 	return wantUp, wantUp != iconUp
 }
@@ -440,7 +457,7 @@ func (a *App) handoffLoop() {
 			a.maybeRelaunchPlugin()
 		}
 		a.mu.Lock()
-		want, changed := handoffIconState(plugin, a.iconUp)
+		want, changed := handoffIconState(plugin, a.iconUp, a.pluginExeExists)
 		if changed {
 			if want {
 				a.addTrayIcon()
