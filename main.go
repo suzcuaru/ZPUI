@@ -391,6 +391,22 @@ func main() {
 		trayApp.Run()
 	}()
 
+	// Модуль авто-режима SMART (компонент smarttune, exe): установлен —
+	// запускаем detached чуть позже старта (спека 2026-12-07-smarttune-auto-module).
+	// Нет exe — авто-режима нет, всё остальное работает как раньше.
+	go func() {
+		time.Sleep(30 * time.Second)
+		smExe := filepath.Join(exeDir, "components", "smarttune", "ZPUI-SmartTune.exe")
+		if _, err := os.Stat(smExe); err != nil {
+			return
+		}
+		if err := executil.DetachedCmd(smExe).Start(); err != nil {
+			logMgr.Warn("smarttune", "module launch: "+err.Error())
+		} else {
+			logMgr.Info("smarttune", "auto-mode module launched")
+		}
+	}()
+
 	// Готовим embedded assets для Wails
 	distFS, err := fs.Sub(webFS, "web/dist")
 	if err != nil {

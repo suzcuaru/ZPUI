@@ -39,6 +39,10 @@ var knownComponents = map[string][]string{
 	// exe, чистильщик удалял файлы (4-й случай вайтулиста после
 	// service/wintun/tgproxy).
 	"tray": {"ZPUI-Tray.exe", "index.html", "version.txt"},
+	// Правила авто-тюнера SMART (данные, без exe; 5-й случай вайтлиста):
+	// встроенный в exe дефолт — фолбэк, установленный rules.json компонента
+	// чистильщик стирать не должен.
+	"smarttune": {"ZPUI-SmartTune.exe", "rules.json", "version.txt"},
 }
 
 // versionFolderRe — имя папки-версии вида «1.6.3» (остатки старого бага

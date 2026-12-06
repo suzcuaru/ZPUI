@@ -34,7 +34,7 @@ var catalog = []Component{
 	{ID: "extension", Dir: filepath.Join("components", "extension"), Files: []string{"zpui-extension.crx"}, Required: false},
 	{ID: "wintun", Dir: filepath.Join("components", "wintun"), Files: []string{"wintun_386.dll", "wintun_amd64.dll"}, Required: true},
 	{ID: "tray", Dir: filepath.Join("components", "tray"), Files: []string{"index.html"}, Required: false},
-	{ID: "smarttune", Dir: filepath.Join("components", "smarttune"), Files: []string{"rules.json"}, Required: false},
+	{ID: "smarttune", Dir: filepath.Join("components", "smarttune"), Files: []string{"ZPUI-SmartTune.exe", "rules.json"}, Required: false},
 	{ID: "skills", Dir: "skills", Files: []string{filepath.Join("zpui-mcp", "SKILL.md")}, Required: false},
 	{ID: "themes", Dir: "themes", Files: nil, Required: false},
 }

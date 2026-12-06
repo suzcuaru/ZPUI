@@ -1,5 +1,5 @@
 zpui=2.1.5
 extension=1.0.11
 tray=1.1.5
-smarttune=0.1.0
+smarttune=0.2.0
 server=https://zpui-life.ru
