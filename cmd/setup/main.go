@@ -84,8 +84,8 @@ func main() {
 
 	err = wails.Run(&options.App{
 		Title:            "Установка ZPUI " + version,
-		Width:            680,
-		Height:           520,
+		Width:            760,
+		Height:           480,
 		DisableResize:    true,
 		Frameless:        true,
 		BackgroundColour: &options.RGBA{R: 0x14, G: 0x14, B: 0x18, A: 0xff},

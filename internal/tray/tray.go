@@ -94,12 +94,15 @@ type App struct {
 	controller Controller
 	version    string
 	iconData   []byte
+	exeDir     string
 
 	mu       sync.Mutex
 	hwnd     uintptr
 	hicon    uintptr
 	iconUp   bool
 	quitting atomic.Bool
+
+	pluginLastLaunch atomic.Int64 // unix-сек последней попытки запуска плагина
 
 	taskbarCreatedMsg uint32
 }
@@ -115,6 +118,7 @@ func New(
 	controller Controller,
 	version string,
 	iconData []byte,
+	exeDir string,
 ) *App {
 	return &App{
 		cfg:        cfg,
@@ -122,6 +126,7 @@ func New(
 		controller: controller,
 		version:    version,
 		iconData:   iconData,
+		exeDir:     exeDir,
 	}
 }
 
@@ -425,10 +430,15 @@ func handoffIconState(pluginRunning, iconUp bool) (wantUp, changed bool) {
 }
 
 // handoffLoop — горутина handoff: раз в 3 с сверяет факт жизни плагина со
-// своей иконкой и приводит их в соответствие.
+// своей иконкой и приводит их в соответствие. Плагин установлен, но не
+// запущен (умер/не стартовал) — перезапускаем с кулдауном 60 с: плагин —
+// основной трей (решение владельца 06.12), молча потерять его нельзя.
 func (a *App) handoffLoop() {
 	for !a.quitting.Load() {
 		plugin := trayInstanceRunning(TrayInstanceMutex)
+		if !plugin {
+			a.maybeRelaunchPlugin()
+		}
 		a.mu.Lock()
 		want, changed := handoffIconState(plugin, a.iconUp)
 		if changed {
@@ -442,6 +452,25 @@ func (a *App) handoffLoop() {
 		a.mu.Unlock()
 		time.Sleep(handoffEvery)
 	}
+}
+
+// maybeRelaunchPlugin — перезапуск установленного плагина не чаще раза в
+// 60 с (полужирный спам-гард: сломанный exe не должен долбить запуски).
+func (a *App) maybeRelaunchPlugin() {
+	if a.exeDir == "" {
+		return
+	}
+	now := time.Now().Unix()
+	last := a.pluginLastLaunch.Load()
+	if last != 0 && now-last < 60 {
+		return
+	}
+	a.pluginLastLaunch.Store(now)
+	EnsureTrayPluginLaunched(a.exeDir, func(level, msg string) {
+		if a.log != nil {
+			a.log.Warn("tray", msg)
+		}
+	})
 }
 
 func (a *App) logf(format string, args ...interface{}) {

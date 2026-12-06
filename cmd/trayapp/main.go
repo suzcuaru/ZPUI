@@ -18,6 +18,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"runtime/debug"
 	"net/http"
 	"net/url"
 	"os"
@@ -56,13 +57,23 @@ func main() {
 	exeDir := filepath.Dir(exePath)
 	flag.Parse()
 
+	log := newTrayLog(exeDir)
+	// Крах до строки «starting» (WebView2/иконка/паника) не должен быть
+	// молчаливым: лог раньше мьютекса, recover на весь цикл окна.
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error("trayapp: panic", "detail", fmt.Sprintf("%v\n%s", r, debug.Stack()))
+		}
+	}()
+	log.Info("trayapp: boot", "exe", exePath)
+
 	// Вторая иконка в трее недопустима: один экземпляр трея на сеанс
 	// (мьютекс — общий контракт с базовым треем ZPUI, handoff).
 	if alreadyRunning() {
+		log.Info("trayapp: already running - exit")
 		return
 	}
 
-	log := newTrayLog(exeDir)
 	cfg := loadTrayConfig(exeDir)
 	conn := NewConnector(cfg.mcpPort(), cfg.mcpToken())
 	host := newApp(exeDir, cfg, log)
@@ -105,6 +116,7 @@ func main() {
 			WindowIsTranslucent:  false,
 		},
 	})
+	log.Info("trayapp: window exited", "err", err != nil)
 	if err != nil {
 		log.Error("trayapp: wails", "error", err.Error())
 	}

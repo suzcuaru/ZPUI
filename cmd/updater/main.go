@@ -79,7 +79,7 @@ func main() {
 		Height:           480,
 		DisableResize:    true,
 		Frameless:        true,
-		BackgroundColour: &options.RGBA{R: 0x14, G: 0x14, B: 0x18, A: 0xff},
+		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0}, // прозрачно: углы скругляет CSS, иначе тёмные квадраты за панелью
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

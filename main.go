@@ -378,8 +378,9 @@ func main() {
 	// Ручной запуск всегда открывает окно.
 	app.SetStartHidden(startHidden)
 
-	// Создаём tray (контроллер = app, управляет окном через Wails runtime)
-	trayApp := tray.New(cfg, logMgr, app, version, trayIcon)
+	// Создаём tray (контроллер = app, управляет окном через Wails runtime).
+	// exeDir нужен handoff-циклу: плагин умер/не запущен → перезапуск.
+	trayApp := tray.New(cfg, logMgr, app, version, trayIcon, exeDir)
 	go func() {
 		runtime.LockOSThread()
 		defer func() {
@@ -389,16 +390,6 @@ func main() {
 		}()
 		trayApp.Run()
 	}()
-
-	// Трей-плагин установлен → запускаем: он заменит встроенный значок
-	// через handoff (владелец 06.12 — плагин основной трей).
-	go tray.EnsureTrayPluginLaunched(exeDir, func(level, msg string) {
-		if level == "warn" {
-			logMgr.Warn("tray", msg)
-		} else {
-			logMgr.Info("tray", msg)
-		}
-	})
 
 	// Готовим embedded assets для Wails
 	distFS, err := fs.Sub(webFS, "web/dist")
