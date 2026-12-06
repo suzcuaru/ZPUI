@@ -157,6 +157,13 @@ export function initUpdateEvents() {
   });
   subscribeEvent('update:install', (d) => {
     if (!d) return;
+    // Компонентная установка завершается событием step="done" — переводим
+    // модалку в фазу done сразу (иначе висит installing с английским "done",
+    // владелец 06.12).
+    if (d.step === 'done') {
+      set({ phase: 'done', percent: 100, version: d.version || _flow.version, noUpdate: false });
+      return;
+    }
     set({ open: true, component: d.component || 'zapret', phase: 'installing', step: d.step || '', percent: d.percent || 0, noUpdate: false });
   });
   subscribeEvent('update:install-done', (d) => {

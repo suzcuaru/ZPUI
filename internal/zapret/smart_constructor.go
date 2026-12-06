@@ -1,6 +1,7 @@
 package zapret
 
 import (
+	"time"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -222,12 +223,27 @@ func serviceImagePath(svc string) (string, error) {
 	return v, nil
 }
 
+// Точки подмены в тестах: ZPUI_TEST_NO_SYSTEM запрещает SCM/реестр —
+// applied-тесты подставляют факт «служба есть» и ImagePath.
+var (
+	serviceExistsFn    = serviceExists
+	serviceImagePathFn = serviceImagePath
+)
+
 // fileArgsLine — аргументы движка из файла стратегии одной строкой
 // (нормализованные токены, как их получит служба/дочерний процесс).
-func fileArgsLine(m *Manager, strategyPath string) string {
-	tokens, err := DiagStrategyArgs(strategyPath, m.cfg.BinDir(), m.cfg.ListsDir())
+// Порты игрового фильтра — РЕАЛЬНЫЕ активные (настройки + пер-стратегийный
+// override), той же логикой, которой serviceCreate ставит службу: сверка
+// с зашитыми 12/12 давала ложный service_mismatch на дефолтных портах.
+func (m *Manager) fileArgsLine(strategyFile, strategyPath string) string {
+	gfTCP, gfUDP := m.gameFilterPorts(strategyFile)
+	args, err := parseStrategyArgs(strategyPath, m.cfg.BinDir(), m.cfg.ListsDir(), gfTCP, gfUDP, "loaded")
 	if err != nil {
 		return ""
+	}
+	tokens := splitArgs(args)
+	for i := range tokens {
+		tokens[i] = strings.ReplaceAll(tokens[i], `"`, "")
 	}
 	return strings.Join(tokens, " ")
 }
@@ -250,6 +266,20 @@ func normalizeArgsLine(imagePath string) string {
 	}
 	return strings.Join(tokens, " ")
 }
+
+
+// writeSmartMismatchLog — слепок расхождения ImagePath/файла стратегии
+// (диагностика цикла «Нужна переустановка», 06.12). Best-effort.
+func (m *Manager) writeSmartMismatchLog(imagePath, svcArgs, fileArgs string) {
+	path := filepath.Join(m.cfg.GetZapretPath(), "smart-mismatch.log")
+	content := fmt.Sprintf("%s\n== ImagePath ==\n%s\n== Аргументы службы ==\n%s\n== Аргументы файла ==\n%s\n",
+		time.Now().Format("2006-01-02 15:04:05"), imagePath, svcArgs, fileArgs)
+	_ = os.WriteFile(path, []byte(content), 0o644)
+	if m.log != nil {
+		m.log.Warn("zapret", "SMART: ImagePath/файл аргументы разошлись — см. smart-mismatch.log")
+	}
+}
+
 
 // SmartAppliedCheck — сверка: конфиг → файл в папке запрета → ImagePath
 // службы (аргументы службы против аргументов файла). Службы нет — дочерний
@@ -299,22 +329,27 @@ func (m *Manager) SmartAppliedCheck() SmartApplied {
 		return res
 	}
 
-	if serviceExists(engineSvcName(m.cfg)) {
+	if serviceExistsFn(engineSvcName(m.cfg)) {
 		svcStrategy := m.GetInstalledServiceStrategy()
 		if svcStrategy != "" && svcStrategy != strings.TrimSuffix(customStrategyFile, ".bat") {
 			res.Reason = SmartReasonOtherStrat
 			res.Detail = "служба установлена на стратегию " + svcStrategy
 			return res
 		}
-		img, err := serviceImagePath(engineSvcName(m.cfg))
+		img, err := serviceImagePathFn(engineSvcName(m.cfg))
 		if err != nil {
 			res.Reason = SmartReasonArgsMismatch
 			res.Detail = err.Error()
 			return res
 		}
-		if normalizeArgsLine(img) != normalizeArgsLine(fileArgsLine(m, path)) {
+		svcArgs := normalizeArgsLine(img)
+		fileArgs := m.fileArgsLine(customStrategyFile, path)
+		if svcArgs != fileArgs {
 			res.Reason = SmartReasonArgsMismatch
-			res.Detail = "ImagePath службы не совпадает с аргументами файла"
+			// Диагностика цикла 06.12: показать обе строки — по диффу видно,
+			// какой аргумент разошёлся. Плюс файл-слепок рядом с логами.
+			res.Detail = fmt.Sprintf("ImagePath даёт %d аргументов, файл — %d (см. zapret smart-mismatch.log)", len(strings.Fields(svcArgs)), len(strings.Fields(fileArgs)))
+			m.writeSmartMismatchLog(img, svcArgs, fileArgs)
 			return res
 		}
 		res.Applied = true
@@ -431,6 +466,29 @@ func (m *Manager) SmartSnapshot() map[string]interface{} {
 		"score":          nil,
 		"tests":          nil,
 		"file_hash":      applied.FileHash,
+	}
+
+	// Связка SMART ↔ DNS (R11): режим auto/user, применённый набор и
+	// рекомендация тюнера (из профиля оператора — через хук приложения).
+	m.mu.RLock()
+	recFn := m.smartDnsRecommended
+	m.mu.RUnlock()
+	var recommended []string
+	if recFn != nil {
+		recommended = recFn()
+	}
+	if recommended == nil {
+		recommended = []string{}
+	}
+	sd := m.cfg.GetSmartDns()
+	appliedDns := sd.Applied
+	if appliedDns == nil {
+		appliedDns = []string{}
+	}
+	out["dns"] = map[string]interface{}{
+		"mode":        sd.Mode,
+		"applied":     appliedDns,
+		"recommended": recommended,
 	}
 
 	// Последний балл и результаты тестов (freeze/video/доступность) — из

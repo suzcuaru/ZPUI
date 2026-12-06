@@ -131,6 +131,7 @@ var (
 	procGetMonitorInfoW     = modUser32.NewProc("GetMonitorInfoW")
 	procSetWindowPos        = modUser32.NewProc("SetWindowPos")
 	procShowWindow          = modUser32.NewProc("ShowWindow")
+	procIsWindowVisible     = modUser32.NewProc("IsWindowVisible")
 	procSetForegroundWindow = modUser32.NewProc("SetForegroundWindow")
 	procGetWindowLongPtrW  = modUser32.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtrW = modUser32.NewProc("SetWindowLongPtrW")
@@ -412,20 +413,11 @@ func (t *trayIcon) onTrayMouse(ev uint32) {
 			t.refreshHookRect()
 		}
 	case wmLButtonUp:
-		// ЛКМ: панель открыта → закрыть её; закрыта → открыть панель
-		// (владелец 06.12: «если окно открыто — ЛКМ закрывает его»).
-		t.app.mu.Lock()
-		visib := t.app.visib
-		t.app.mu.Unlock()
-		if visib {
-			t.app.hidePanel()
-			return
-		}
-		pt, ok := getCursorPos()
-		if !ok {
-			return
-		}
-		t.app.showPanelAt(pt)
+		// ЛКМ — управление ОСНОВНЫМ окном ZPUI (владелец 06.12: «ЛКМ
+		// управляет основным окном приложения, а ПКМ — треем»): окно
+		// видимо → скрыть в трей; скрыто/закрыто → показать+фокус;
+		// окна нет → запустить ZPUI.
+		t.app.toggleZPUIWindow()
 	case wmRButtonUp:
 		// ПКМ: закрыта → показать у курсора; открыта → закрыть (тоггл).
 		t.app.mu.Lock()
@@ -454,6 +446,29 @@ func (a *uiApp) openZPUIWindow() {
 		return
 	}
 	go a.host.LaunchZPUI()
+}
+
+// toggleZPUIWindow — ЛКМ по значку: главное окно видимо → скрыть в трей;
+// скрыто/свёрнуто → показать с фокусом; окна нет → запустить ZPUI
+// (владелец 06.12: «ЛКМ управляет основным окном приложения»).
+func (a *uiApp) toggleZPUIWindow() {
+	title, _ := windows.UTF16PtrFromString("ZPUI")
+	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title)))
+	if hwnd == 0 {
+		go a.host.LaunchZPUI()
+		return
+	}
+	var visible uintptr
+	procIsWindowVisible.Call(hwnd, uintptr(unsafe.Pointer(&visible)))
+	// GetWindowPlacement: развёрнутое из трея окно восстанавливаем
+	const swRestore = 9
+	const swHide = 0
+	if visible != 0 {
+		procShowWindow.Call(hwnd, uintptr(swHide))
+		return
+	}
+	procShowWindow.Call(hwnd, uintptr(swRestore))
+	procSetForegroundWindow.Call(hwnd)
 }
 
 // applyTip — тултип иконки из свежего состояния (горутина опроса).

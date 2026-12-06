@@ -12,6 +12,7 @@ import SingleStrategyTestModal from '../SingleStrategyTestModal';
 import Switch from '../ui/Switch';
 import Spinner from '../ui/Spinner';
 import { cmpStrategiesNatural } from '../../utils/sortStrategies';
+import { scoreTone, scoreToneCss } from '../../utils/score';
 
 const TIER_ORDER = { S: 0, A: 1, B: 2, C: 3, D: 4 };
 
@@ -40,14 +41,10 @@ function StratTip({ children, build }) {
   );
 }
 
-function scoreTone(v) {
-  return v >= 80 ? 'success' : v >= 60 ? 'warning' : 'danger';
-}
-
 function TierTip({ s }) {
   const { t } = useT();
   const score = Math.round(s.score || 0);
-  const tone = scoreTone(score);
+  const tone = scoreToneCss(score);
   return (
     <>
       <div className="stip-head">
@@ -74,7 +71,7 @@ function TierTip({ s }) {
 function GameTip({ s }) {
   const { t } = useT();
   const score = Math.round(s.game_score || 0);
-  const tone = scoreTone(score);
+  const tone = scoreToneCss(score);
   return (
     <>
       <div className="stip-head">
@@ -97,7 +94,7 @@ function GameTip({ s }) {
         </div>
       )}
       <div className={'stip-hint c-' + tone}>
-        {score >= 80 ? t('zapret.tipGameGood') : score >= 60 ? t('zapret.tipGameMid') : t('zapret.tipGameBad')}
+        {scoreTone(score) === 'ok' ? t('zapret.tipGameGood') : scoreTone(score) === 'warn' ? t('zapret.tipGameMid') : t('zapret.tipGameBad')}
       </div>
     </>
   );

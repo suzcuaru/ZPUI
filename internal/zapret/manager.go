@@ -89,6 +89,12 @@ type Manager struct {
 	// (включает Xbox DNS). Стык высших слоёв, чтобы zapret не знал о DNS.
 	youtubeFix func()
 
+	// smartDnsRecommended — хук приложения: рекомендованный тюнером SMART
+	// набор DNS-провайдеров из профиля оператора (smarttune) для блока dns
+	// снапшота конструктора. Чтение профиля — smarttune, отсюда — только
+	// колбэк (обратный импорт сломал бы пакет).
+	smartDnsRecommended func() []string
+
 	// onStrategyApplied — хук приложения: стратегия применена вне автотеста
 	// (ручная смена, установка, восстановление). Приложение запускает по нему
 	// внеплановую проверку доступности, чтобы дашборд отражал новую стратегию.
@@ -110,6 +116,14 @@ func (m *Manager) IsUpdating() bool { return m.updating.Load() }
 func (m *Manager) SetYouTubeFixHook(fn func()) {
 	m.mu.Lock()
 	m.youtubeFix = fn
+	m.mu.Unlock()
+}
+
+// SetSmartDnsRecommendedFn регистрирует источник DNS-рекомендации тюнера
+// (профиль оператора, smarttune).
+func (m *Manager) SetSmartDnsRecommendedFn(fn func() []string) {
+	m.mu.Lock()
+	m.smartDnsRecommended = fn
 	m.mu.Unlock()
 }
 

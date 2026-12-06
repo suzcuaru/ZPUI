@@ -3,14 +3,15 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import SmartPanel from './SmartPanel';
 import { I18nProvider } from '../../i18n';
 import { ToastProvider } from '../../context/ToastContext';
+import { ConfirmProvider } from '../ui/ConfirmDialog';
 
-// SmartPanel — «Наша стратегия» на вкладке Запрета: снимок (версия/хеш/бейдж
-// applied + балл и тесты), редактор параметров (человекочитаемые подписи и
-// описания, рецепты селектами с тултипами), кнопки Перестроить/Применить.
-// Бейджи — по applied-статусам из спеки 04.12 §2; «служба не тот набор» —
-// с пояснением под бейджем и уходом в зелёный после Применить (поллинг);
-// нет маршрута/конфига — заглушка. Конфиг/схема — контракт бэка
-// (internal/zapret/smart_constructor.go SmartSnapshot/SmartSchema).
+// SmartPanel — «ZPUI SMART» на вкладке Запрета: герой-статус (заголовок
+// применённости + версия/хеш/грейд, балл/тесты метриками, действия
+// Авто/Перестроить/Применить), панели-группы параметров (YouTube /
+// Discord и голос / Общие, незнакомые ключи — «Прочее»; человекочитаемые
+// подписи и описания, рецепты селектами строго из schema бэка), DNS-чип
+// с возвратом рекомендации. Статусы героя — по applied; нет
+// маршрута/конфига — заглушка. Контракт — internal/zapret/smart_constructor.go.
 
 const SCHEMA = [
   { key: 'googlevideo_recipe', type: 'select', options: ['v3', 'off'], labels: { v3: 'v3', off: 'off' } },
@@ -30,7 +31,7 @@ const SNAP = (over = {}) => ({
   available: true,
   schema: SCHEMA,
   config: {
-    version: 5,
+    version: 'v5',
     hash: 'abcdef1234567890',
     googlevideo_recipe: 'v3',
     youtube_web_recipe: 'v4',
@@ -55,6 +56,9 @@ function makeApp(snap) {
     SmartGet: vi.fn().mockResolvedValue(snap),
     SmartSet: vi.fn().mockResolvedValue({ status: 'ok' }),
     SmartApply: vi.fn().mockResolvedValue({ status: 'ok' }),
+    SmartTuneStatus: vi.fn().mockResolvedValue({ status: 'idle', running: false }),
+    SmartTuneStart: vi.fn().mockResolvedValue({ status: 'ok', running: true }),
+    SmartDnsReset: vi.fn().mockResolvedValue({ status: 'ok', providers: [] }),
   };
 }
 
@@ -63,7 +67,9 @@ function renderPanel(app, props = {}) {
   return render(
     <I18nProvider>
       <ToastProvider value={() => {}}>
-        <SmartPanel zRun={true} {...props} />
+        <ConfirmProvider>
+          <SmartPanel zRun={true} {...props} />
+        </ConfirmProvider>
       </ToastProvider>
     </I18nProvider>
   );
@@ -79,7 +85,9 @@ function rowByName(container, name) {
 
 async function panel(app, props) {
   const res = renderPanel(app, props);
-  await screen.findByText('Наша стратегия');
+  await waitFor(() => {
+    expect(res.container.querySelector('.smrt-badge')).toBeTruthy();
+  });
   return res;
 }
 
@@ -91,13 +99,14 @@ afterEach(() => {
   delete window.go;
 });
 
-describe('SmartPanel: снимок и applied-бейджи', () => {
-  it('применена и совпадает: версия, хеш, балл и тесты видны', async () => {
+describe('SmartPanel: снимок и статусы героя', () => {
+  it('применена и работает: версия v5 без удвоения, хеш, балл и тесты видны', async () => {
     const { container } = await panel(makeApp(SNAP()));
     const badge = container.querySelector('.smrt-badge');
     expect(badge).toBeTruthy();
     expect(badge.className).toContain('ok');
-    expect(badge.textContent).toContain('применена и совпадает');
+    expect(badge.textContent).toContain('Применена и работает');
+    // Бэк кладёт готовый маркер "v5" — рендер как есть, без префикса (фикс «vv5»)
     expect(container.querySelector('.smrt-ver').textContent).toBe('v5');
     // Хеш показывается укороченным (первые 7 знаков)
     expect(container.querySelector('.smrt-hash').textContent).toBe('abcdef1');
@@ -105,52 +114,117 @@ describe('SmartPanel: снимок и applied-бейджи', () => {
     expect(score.textContent).toContain('87');
     expect(score.className).toContain('ok');
     const tests = [...container.querySelectorAll('.smrt-test')];
-    expect(tests).toHaveLength(3);
+    expect(tests).toHaveLength(2);
     expect(tests[0].textContent).toContain('Заморозка');
     expect(tests[0].textContent).toContain('91%');
-    expect(tests[2].textContent).toContain('Доступность');
+    // Доступность вынесена в метрику героя: число + мини-бар
+    const availMetric = [...container.querySelectorAll('.smrt-metric')]
+      .find((m) => m.textContent.includes('Доступность'));
+    expect(availMetric).toBeTruthy();
+    expect(availMetric.querySelector('.smrt-avail').textContent).toContain('96');
   });
 
-  it('файл устарел: жёлтый бейдж с призывом перестроить', async () => {
+  it('грейд из снимка рендерится бейджем; без грейда — бейджа нет', async () => {
+    const { container } = await panel(makeApp(SNAP({ grade: 'S' })));
+    const g = container.querySelector('.smrt-grade');
+    expect(g).toBeTruthy();
+    expect(g.textContent).toBe('S');
+    expect(g.className).toContain('g-S');
+    const { container: c2 } = await panel(makeApp(SNAP()));
+    expect(c2.querySelector('.smrt-grade')).toBeNull();
+  });
+
+  it('файл обновлён: жёлтый статус с призывом перестроить', async () => {
     const { container } = await panel(makeApp(SNAP({ applied: false, applied_reason: 'file_stale' })));
     const badge = container.querySelector('.smrt-badge');
     expect(badge.className).toContain('warn');
-    expect(badge.textContent).toContain('файл устарел — перестрой');
+    expect(badge.textContent).toContain('Файл обновлён');
   });
 
-  it('служба не тот набор: красный бейдж + пояснение под ним', async () => {
+  it('нужна переустановка (служба не тот набор): красный статус + пояснение под ним', async () => {
     const { container } = await panel(makeApp(SNAP({ applied: false, applied_reason: 'service_mismatch' })));
     const badge = container.querySelector('.smrt-badge');
     expect(badge.className).toContain('bad');
-    expect(badge.textContent).toContain('служба не тот набор');
-    // Пояснение прямо под бейджем: что случилось и что нажать
+    expect(badge.textContent).toContain('Нужна переустановка');
+    // Пояснение прямо под статусом: что случилось и что нажать
     const hint = container.querySelector('.smrt-badge-hint');
     expect(hint).toBeTruthy();
     expect(hint.textContent).toContain('прежнем наборе');
     expect(hint.textContent).toContain('Применить');
   });
 
-  it('служба переустанавливается (applying): нейтральный бейдж-прогресс', async () => {
+  it('служба переустанавливается (applying): нейтральный статус-прогресс', async () => {
     const { container } = await panel(makeApp(SNAP({ applied: false, applied_reason: 'applying' })));
     const badge = container.querySelector('.smrt-badge');
     expect(badge.className).toContain('neutral');
     expect(badge.classList.contains('bad')).toBe(false);
     expect(badge.classList.contains('warn')).toBe(false);
-    expect(badge.textContent).toContain('переустанавливается');
+    expect(badge.textContent).toContain('Переустанавливается');
     // Прогресс: спиннер вместо тревожной иконки
     expect(badge.querySelector('.spinner, [class*="spin"]')).toBeTruthy();
   });
 
-  it('файла нет: жёлтый бейдж «файла нет», без пояснения', async () => {
+  it('файла нет: жёлтый статус «Файла нет», без пояснения', async () => {
     const { container } = await panel(makeApp(SNAP({ applied: false, applied_reason: 'file_missing' })));
     const badge = container.querySelector('.smrt-badge');
     expect(badge.className).toContain('warn');
-    expect(badge.textContent).toContain('файла нет');
+    expect(badge.textContent).toContain('Файла нет');
     expect(container.querySelector('.smrt-badge-hint')).toBeNull();
   });
 });
 
-describe('SmartPanel: редактор параметров', () => {
+describe('SmartPanel: «Авто» (TuneModal) и статус тюнера', () => {
+  it('кнопка «Авто» открывает модалку тюнера', async () => {
+    const app = makeApp(SNAP());
+    const { container } = await panel(app);
+    fireEvent.click(screen.getByText('Авто-настройка'));
+    await screen.findByText('Авто-настройка SMART');
+    expect(app.SmartTuneStatus).toHaveBeenCalled();
+    expect(screen.getByText('Запустить')).toBeTruthy();
+    // Панель осталась на месте
+    expect(container.querySelector('.smrt-hero')).toBeTruthy();
+  });
+
+  it('тюнер работает: «Авто» становится пилюлей «тюнер работает»', async () => {
+    const app = makeApp(SNAP());
+    app.SmartTuneStatus.mockResolvedValue({ status: 'running', running: true, phase: 'audit', progress: 40 });
+    const { container } = await panel(app);
+    await waitFor(() => {
+      expect(container.querySelector('.smrt-tune-on')).toBeTruthy();
+    });
+    expect(container.querySelector('.smrt-tune-on').textContent).toContain('тюнер работает');
+  });
+});
+
+describe('SmartPanel: параметры по группам', () => {
+  it('три панели-группы в порядке доменов: YouTube / Discord и голос / Общие', async () => {
+    const { container } = await panel(makeApp(SNAP()));
+    const heads = [...container.querySelectorAll('.smrt-group-name')].map((h) => h.textContent);
+    expect(heads).toContain('YouTube');
+    expect(heads).toContain('Discord и голос');
+    expect(heads).toContain('Общие');
+    const ytIdx = heads.indexOf('YouTube');
+    const disIdx = heads.indexOf('Discord и голос');
+    const genIdx = heads.indexOf('Общие');
+    expect(ytIdx).toBeLessThan(disIdx);
+    expect(disIdx).toBeLessThan(genIdx);
+    // У группы есть резюме состояния («4 приёма активны»)
+    const sums = [...container.querySelectorAll('.smrt-group-sum')].map((s) => s.textContent);
+    expect(sums.some((s) => s.includes('приёма активны'))).toBe(true);
+    // Крупные строки — класс группы на контейнере рядов
+    expect(container.querySelectorAll('.smrt-group .smrt-row').length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('незнакомые ключи снимка уходят в «Прочее»', async () => {
+    const snap = SNAP({ config: { ...SNAP().config, future_key: 'thing' } });
+    const { container } = await panel(makeApp(snap));
+    const heads = [...container.querySelectorAll('.smrt-group-name')].map((h) => h.textContent);
+    expect(heads[heads.length - 1]).toBe('Прочее');
+    const unknownRow = rowByName(container, 'future_key');
+    expect(unknownRow).toBeTruthy();
+    expect(unknownRow.closest('.smrt-group').textContent).toContain('Прочее');
+  });
+
   it('подписи и описания человекочитаемые: название + вторичная строка', async () => {
     const { container } = await panel(makeApp(SNAP()));
     const names = rows(container).map((r) => r.textContent).join(' ');
@@ -199,20 +273,50 @@ describe('SmartPanel: редактор параметров', () => {
     expect(txt.value).toBe('1,sld+2,midsld+2');
   });
 
-  it('незнакомые ключи и значения деградируют к сырому имени', async () => {
+  it('без schema рецепты деградируют к сырому значению (без клиентских фолбэков)', async () => {
     const snap = SNAP({
-      config: { ...SNAP().config, future_key: 'thing', googlevideo_recipe: 'vX' },
+      config: { ...SNAP().config, googlevideo_recipe: 'vX' },
       schema: SCHEMA.filter((s) => s.key !== 'googlevideo_recipe'),
     });
     const { container } = await panel(makeApp(snap));
-    const unknownRow = rowByName(container, 'future_key');
-    expect(unknownRow).toBeTruthy();
-    expect(unknownRow.querySelector('.smrt-row-desc')).toBeNull();
-    expect(unknownRow.querySelector('.smrt-raw').textContent).toBe('thing');
-    // Незнакомое значение рецепта без schema: селект по фолбэку-контракту,
-    // текущее значение показывается как есть
-    const gvBtn = rowByName(container, 'Рецепт googlevideo').querySelector('.ui-select-btn');
-    expect(gvBtn.textContent).toBe('vX');
+    const row = rowByName(container, 'Рецепт googlevideo');
+    expect(row.querySelector('.ui-select-btn')).toBeNull();
+    expect(row.querySelector('.smrt-raw').textContent).toBe('vX');
+  });
+});
+
+describe('SmartPanel: DNS-чип', () => {
+  it('нет блока dns в снимке — чип не рендерится (старые бэкенды)', async () => {
+    const { container } = await panel(makeApp(SNAP()));
+    expect(container.querySelector('.smrt-dns-chip')).toBeNull();
+    expect(screen.queryByText('Вернуть рекомендации SMART')).toBeNull();
+  });
+
+  it('mode=user: чип «ваши настройки» + возврат рекомендации через подтверждение', async () => {
+    const app = makeApp(SNAP({ dns: { mode: 'user', applied: ['x'], recommended: ['y'] } }));
+    const { container } = await panel(app);
+    const chip = container.querySelector('.smrt-dns-chip');
+    expect(chip.textContent).toContain('ваши настройки');
+    fireEvent.click(screen.getByText('Вернуть рекомендации SMART'));
+    // ConfirmDialog — подтверждение действия (кнопка внутри .cfm-modal,
+    // имя совпадает с кнопкой-инициатором — берём именно диалоговую)
+    const dlgBtn = await waitFor(() => {
+      const btns = [...screen.getAllByRole('button', { name: 'Вернуть рекомендации SMART' })]
+        .filter((b) => b.closest('.cfm-modal'));
+      expect(btns).toHaveLength(1);
+      return btns[0];
+    });
+    fireEvent.click(dlgBtn);
+    await waitFor(() => {
+      expect(app.SmartDnsReset).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('mode=auto: чип «по рекомендации SMART», кнопки возврата нет', async () => {
+    const app = makeApp(SNAP({ dns: { mode: 'auto', applied: ['y'], recommended: ['y'] } }));
+    const { container } = await panel(app);
+    expect(container.querySelector('.smrt-dns-chip').textContent).toContain('по рекомендации SMART');
+    expect(screen.queryByText('Вернуть рекомендации SMART')).toBeNull();
   });
 });
 
@@ -261,7 +365,7 @@ describe('SmartPanel: действия', () => {
   it('движок выключен: «Применить» заблокирован, «Перестроить» доступен', async () => {
     const app = makeApp(SNAP());
     const { container } = renderPanel(app, { zRun: false });
-    await screen.findByText('Наша стратегия');
+    await screen.findByText('Применена и работает');
     const buttons = [...container.querySelectorAll('.smrt-actions .btn')];
     const rebuild = buttons.find((b) => b.textContent.includes('Перестроить'));
     const apply = buttons.find((b) => b.textContent.includes('Применить'));
@@ -287,20 +391,24 @@ describe('SmartPanel: graceful fallback', () => {
   });
 
   it('фолбэк на снимок статуса: бейдж из status.zapret.smart', async () => {
-    const app = { SmartGet: vi.fn().mockResolvedValue({ error: 'x' }) };
+    const app = {
+      SmartGet: vi.fn().mockResolvedValue({ error: 'x' }),
+      SmartTuneStatus: vi.fn().mockResolvedValue({ running: false }),
+    };
     window.go = { app: { App: app } };
     const { container, unmount } = render(
       <I18nProvider>
         <ToastProvider value={() => {}}>
-          <SmartPanel zRun={true} status={{ zapret: { smart: SNAP({ applied: false, applied_reason: 'file_stale' }) } }} />
+          <ConfirmProvider>
+            <SmartPanel zRun={true} status={{ zapret: { smart: SNAP({ applied: false, applied_reason: 'file_stale' }) } }} />
+          </ConfirmProvider>
         </ToastProvider>
       </I18nProvider>
     );
-    await screen.findByText('Наша стратегия');
     await waitFor(() => {
       const badge = container.querySelector('.smrt-badge');
       expect(badge).toBeTruthy();
-      expect(badge.textContent).toContain('файл устарел');
+      expect(badge.textContent).toContain('Файл обновлён');
     });
     unmount();
     delete window.go;

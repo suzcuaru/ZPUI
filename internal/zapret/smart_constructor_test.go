@@ -1,6 +1,7 @@
 package zapret
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -323,5 +324,68 @@ func TestSmartSchemaLabels(t *testing.T) {
 		if !ok || item["label"] == "" {
 			t.Errorf("field %q must carry a human label", key)
 		}
+	}
+}
+
+// fakeSvcImage — ImagePath службы, как его собирает serviceCreate: путь
+// движка в кавычках + аргументы файла с указанными портами игрового фильтра.
+func fakeSvcImage(t *testing.T, m *Manager, gfTCP, gfUDP string) string {
+	t.Helper()
+	path := filepath.Join(m.cfg.GetZapretPath(), customStrategyFile)
+	args, err := parseStrategyArgs(path, m.cfg.BinDir(), m.cfg.ListsDir(), gfTCP, gfUDP, m.cfg.GetIpsetMode())
+	if err != nil {
+		t.Fatalf("parse strategy: %v", err)
+	}
+	return fmt.Sprintf(`"%s" %s`, engineBinInPath(m.cfg.BinDir()), args)
+}
+
+// fakeService подменяет applied-проверке факт «служба есть» и её ImagePath:
+// ZPUI_TEST_NO_SYSTEM запрещает SCM/реестр, реальную службу машины не трогаем.
+func fakeService(t *testing.T, image string) {
+	t.Helper()
+	oldExists, oldImage := serviceExistsFn, serviceImagePathFn
+	serviceExistsFn = func(string) bool { return true }
+	serviceImagePathFn = func(string) (string, error) { return image, nil }
+	t.Cleanup(func() { serviceExistsFn, serviceImagePathFn = oldExists, oldImage })
+}
+
+// A2 (R6): applied-сверка службы и файла идёт по РЕАЛЬНЫМ активным портам
+// игрового фильтра (настройки + пер-стратегийный override), как их ставит
+// serviceCreate. Дефолт 1024-65535 и override — applied=true; расхождение
+// аргументов (служба ещё на 12/12) — service_mismatch.
+func TestSmartAppliedCheckServiceRealPorts(t *testing.T) {
+	m, cfg, dir := newTestManagerNext(t)
+	smartPath := filepath.Join(dir, customStrategyFile)
+	def := cfg.GetSmartConfig()
+	if err := os.WriteFile(smartPath, []byte(buildSmartFile(def)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SetCurrentStrategy(customStrategyFile); err != nil {
+		t.Fatal(err)
+	}
+
+	// Служба с дефолтными портами настроек — ложного service_mismatch нет.
+	fakeService(t, fakeSvcImage(t, m, "1024-65535", "1024-65535"))
+	res := m.SmartAppliedCheck()
+	if !res.Applied || res.Reason != SmartReasonOK {
+		t.Fatalf("default ports 1024-65535 must be applied, got %+v", res)
+	}
+
+	// Пер-стратегийный override (игровой подбор): порты ImagePath и файла
+	// совпадают — applied.
+	m.SetGameFilterPortsOverride(customStrategyFile, "49152-65535", "40000-40010")
+	fakeService(t, fakeSvcImage(t, m, "49152-65535", "40000-40010"))
+	if res = m.SmartAppliedCheck(); !res.Applied || res.Reason != SmartReasonOK {
+		t.Fatalf("override ports must be applied, got %+v", res)
+	}
+
+	// Реальное расхождение: служба стоит на старом наборе (12/12 — фильтр
+	// выключен), файл ждёт портов из настроек — честный service_mismatch.
+	fakeService(t, fakeSvcImage(t, m, "12", "12"))
+	if res = m.SmartAppliedCheck(); res.Applied || res.Reason != SmartReasonArgsMismatch {
+		t.Fatalf("real args mismatch must be %s, got %+v", SmartReasonArgsMismatch, res)
+	}
+	if appliedReasonCoarse(res) != AppliedReasonServiceDiffer {
+		t.Fatalf("coarse reason = %q, want %q", appliedReasonCoarse(res), AppliedReasonServiceDiffer)
 	}
 }

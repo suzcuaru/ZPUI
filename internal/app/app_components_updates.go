@@ -456,7 +456,9 @@ func (a *App) UpdateComponent(id string) map[string]interface{} {
 		f.source = source
 		f.blocked = ""
 	})
-	emitUpdateInstall(a, id, "done", 100)
+	// Финал: update:install-done (а не сырой step="done" в update:install —
+	// иначе модалка остаётся в installing и не закрывается, владелец 06.12).
+	emitUpdateInstallDone(a, id, mf.Version, source)
 	return okRespWithData(map[string]interface{}{"component": id, "version": mf.Version, "source": source})
 }
 
@@ -538,6 +540,20 @@ func (a *App) SetComponentUpdateMode(id, mode string) map[string]interface{} {
 
 // emitUpdateInstall — прогресс установки компонента (расширение update:*,
 // R8: поле component).
+// emitUpdateInstallDone — успешное завершение установки компонента:
+// событие update:install-done (фронт переводит модалку в фазу done).
+func emitUpdateInstallDone(a *App, component, version, source string) {
+	if a.getContext() == nil {
+		return
+	}
+	runtime.EventsEmit(a.getContext(), "update:install-done", map[string]interface{}{
+		"ok":        true,
+		"component": component,
+		"version":   version,
+		"source":    source,
+	})
+}
+
 func emitUpdateInstall(a *App, component, step string, pct int) {
 	runtime.EventsEmit(a.getContext(), "update:install", map[string]interface{}{
 		"component": component,

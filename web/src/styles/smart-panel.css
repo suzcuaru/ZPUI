@@ -1,146 +1,411 @@
 /* ── SMART-конструктор: подвкладка «Наша стратегия» на вкладке Запрета ──
-   Каркас — язык вкладки: карточки на --bg-card/--bg-inset без обводок,
-   моно-чипы версии/хеша, пилюли-метрики как в стратегии (тиры/баллы). */
+   Композиция (редизайн 06.12): герой-статус (первое место для глаза:
+   статус применённости + балл/тесты + действия) → панели-группы
+   параметров (bg-card + бордер, контролы единой колонкой) → узкая
+   DNS-панель. Моно-чипы версии/хеша, мягкие входы на токенах MOTION. */
 
 .smrt-wrap {
   flex:1; min-height:0; display:flex; flex-direction:column;
-  gap:8px; overflow-y:auto;
+  gap:10px; overflow-y:auto;
 }
 
-/* Карточка снимка: версия · хеш · applied-бейдж · балл и тесты */
-.smrt-card {
-  flex:none; display:flex; align-items:center; gap:10px;
-  padding:12px 14px; border-radius:var(--radius-md);
-  background:var(--bg-inset); min-width:0;
+/* Каскад входа: герой первым, панели за ним шагом 50мс (--ci ставит
+   рендер). Только opacity+translateY; hover панелей — без transform. */
+.smrt-wrap > * {
+  animation:smrtRise 130ms var(--ease-soft) backwards;
+  animation-delay:calc(var(--ci, 0) * 50ms);
 }
-.smrt-ico {
-  width:32px; height:32px; border-radius:var(--radius-sm); flex:none;
+@keyframes smrtRise { from { opacity:0; transform:translateY(7px); } }
+
+/* ── A. Герой-статус (образец — ui/StatusHero, .dns-hero-*) ── */
+.smrt-hero {
+  flex:none; display:flex; flex-direction:column; gap:10px;
+  padding:12px 14px; border-radius:var(--radius-lg);
+  background:var(--bg-card); box-shadow:var(--shadow-sm);
+  border:var(--border-w) solid transparent; min-width:0;
+}
+.smrt-hero-top { display:flex; align-items:center; gap:14px; min-width:0; }
+.smrt-hero-id { display:flex; align-items:center; gap:11px; flex:1; min-width:0; }
+
+/* Глиф в цветном чипе 44px: тон статуса красит чип и заголовок —
+   отдельной цветной полосы нет */
+.smrt-hero-glyph {
+  width:44px; height:44px; border-radius:var(--radius-md); flex:none;
   display:flex; align-items:center; justify-content:center;
   background:var(--accent-soft); color:var(--accent);
 }
-.smrt-head-info { display:flex; flex-direction:column; gap:4px; min-width:0; flex:1; }
-.smrt-head-row { display:flex; align-items:center; gap:8px; min-width:0; }
-.smrt-title { font-size:13px; font-weight:600; color:var(--text-primary); white-space:nowrap; }
+.smrt-hero-glyph .spinner { color:var(--accent); }
+.smrt-hero.tone-ok .smrt-hero-glyph { background:var(--success-bg); color:var(--success); }
+.smrt-hero.tone-ok .smrt-hero-glyph .spinner { color:var(--success); }
+.smrt-hero.tone-warn .smrt-hero-glyph { background:var(--warning-bg); color:var(--warning); }
+.smrt-hero.tone-warn .smrt-hero-glyph .spinner { color:var(--warning); }
+.smrt-hero.tone-bad .smrt-hero-glyph { background:var(--danger-bg); color:var(--danger); }
+.smrt-hero.tone-neutral .smrt-hero-glyph { background:var(--bg-hover); color:var(--text-secondary); }
+
+.smrt-hero-info { display:flex; flex-direction:column; gap:3px; min-width:0; }
+
+/* Заголовок-статус применённости: главный текст карточки, тон статуса */
+.smrt-badge {
+  display:inline-flex; align-items:center; gap:7px; align-self:flex-start;
+  font-size:15px; font-weight:600; line-height:1.25;
+  color:var(--text-primary); white-space:nowrap; cursor:help;
+}
+.smrt-badge svg, .smrt-badge .spinner { flex:none; }
+.smrt-badge.ok { color:var(--success); }
+.smrt-badge.warn { color:var(--warning); }
+.smrt-badge.bad { color:var(--danger); }
+.smrt-badge.neutral { color:var(--text-secondary); }
+
+.smrt-hero-desc { font-size:11.5px; color:var(--text-secondary); line-height:1.4; }
+.smrt-badge-hint { max-width:420px; }
+
+/* Чип-ряд: версия · хеш · грейд */
+.smrt-hero-chips { display:flex; align-items:center; gap:6px; min-width:0; }
 .smrt-ver {
   font-size:10.5px; font-weight:600; color:var(--accent);
-  background:var(--bg-card); padding:2px 6px; border-radius:4px;
+  background:var(--bg-inset); padding:2px 7px; border-radius:6px; white-space:nowrap;
 }
 .smrt-hash {
   font-size:10.5px; color:var(--text-tertiary); cursor:help;
-  white-space:nowrap;
+  white-space:nowrap; background:var(--bg-inset); padding:2px 7px; border-radius:6px;
 }
-.smrt-sub { display:flex; align-items:flex-start; gap:6px; min-width:0; }
-
-/* Applied-блок: бейдж + (для «служба не тот набор») пояснение-призыв
-   под ним — состояние правдивое, пугает только без объяснения */
-.smrt-applied { display:flex; flex-direction:column; gap:3px; min-width:0; }
-.smrt-badge-hint {
-  font-size:10px; color:var(--text-secondary); line-height:1.45;
-  max-width:400px;
+/* Грейд конфигурации S–D (цвета — общие zapret-grades.css через .g-*) */
+.smrt-grade {
+  font-size:11px; font-weight:800; padding:2px 8px; border-radius:6px;
+  background:var(--bg-inset); flex:none; line-height:1.4;
 }
 
-/* Applied-бейдж: зелёный — применена и совпадает, жёлтый — файл устарел/
-   файла нет, красный — служба не тот набор, нейтральный со спиннером —
-   служба переустанавливается (краткоживущий, не тревожный) */
-.smrt-badge {
-  display:inline-flex; align-items:center; gap:5px; flex:none;
-  font-size:10.5px; font-weight:600; padding:3px 9px; border-radius:12px;
-  white-space:nowrap; cursor:help;
+/* Правая колонка метрик: Балл (крупно) и Доступность + мини-бары,
+   под ними чипы тестов (точка-статус + подпись) */
+.smrt-hero-metrics {
+  margin-left:auto; display:flex; flex-direction:column;
+  align-items:flex-end; gap:6px; flex:none;
 }
-.smrt-badge.ok { background:var(--success-bg); color:var(--success); }
-.smrt-badge.warn { background:var(--warning-bg); color:var(--warning); }
-.smrt-badge.bad { background:var(--danger-bg); color:var(--danger); }
-.smrt-badge.neutral { background:var(--bg-hover); color:var(--text-secondary); }
-
-/* Метрики справа: балл + результаты тестов (freeze/video/avail) */
-.smrt-metrics {
-  margin-left:auto; display:flex; align-items:center; gap:5px; flex:none;
-  flex-wrap:wrap; justify-content:flex-end;
+.smrt-metric-row { display:flex; align-items:flex-end; gap:16px; }
+.smrt-metric { display:flex; flex-direction:column; gap:3px; cursor:help; }
+.smrt-metric-label {
+  font-size:9.5px; font-weight:600; letter-spacing:0.05em; text-transform:uppercase;
+  color:var(--text-tertiary); white-space:nowrap;
 }
-.smrt-metrics-empty { font-size:10.5px; color:var(--text-tertiary); white-space:nowrap; }
+.smrt-metric-body { display:flex; align-items:center; gap:8px; }
 .smrt-score {
-  font-size:10.5px; font-weight:700; padding:3px 9px; border-radius:12px;
-  white-space:nowrap; cursor:help; font-variant-numeric:tabular-nums;
+  font-size:28px; font-weight:700; line-height:1;
+  color:var(--text-primary); font-variant-numeric:tabular-nums;
 }
-.smrt-score.ok { background:var(--success-bg); color:var(--success); }
-.smrt-score.warn { background:var(--warning-bg); color:var(--warning); }
-.smrt-score.bad { background:var(--danger-bg); color:var(--danger); }
+.smrt-score.ok { color:var(--success); }
+.smrt-score.warn { color:var(--warning); }
+.smrt-score.bad { color:var(--danger); }
+.smrt-avail {
+  font-size:16px; font-weight:700; line-height:1;
+  color:var(--text-primary); font-variant-numeric:tabular-nums;
+}
+.smrt-avail.ok { color:var(--success); }
+.smrt-avail.warn { color:var(--warning); }
+.smrt-avail.bad { color:var(--danger); }
+.smrt-mini { width:90px; flex:none; }
+.smrt-metrics-empty { font-size:10.5px; color:var(--text-tertiary); white-space:nowrap; }
+
+.smrt-tests { display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
 .smrt-test {
   display:inline-flex; align-items:center; gap:5px;
   font-size:10px; padding:3px 8px; border-radius:10px;
-  background:var(--bg-card); white-space:nowrap;
+  background:var(--bg-inset); white-space:nowrap;
 }
+.smrt-test-dot { width:7px; height:7px; border-radius:50%; background:var(--text-tertiary); flex:none; }
+.smrt-test.ok .smrt-test-dot {
+  background:var(--success);
+  box-shadow:0 0 4px color-mix(in srgb, var(--success) 50%, transparent);
+}
+.smrt-test.warn .smrt-test-dot { background:var(--warning); }
+.smrt-test.bad .smrt-test-dot { background:var(--danger); }
 .smrt-test-label { color:var(--text-tertiary); font-weight:500; }
 .smrt-test-val { font-weight:700; font-variant-numeric:tabular-nums; }
 .smrt-test.ok .smrt-test-val { color:var(--success); }
 .smrt-test.warn .smrt-test-val { color:var(--warning); }
 .smrt-test.bad .smrt-test-val { color:var(--danger); }
 
-/* Редактор параметров: ряды «название — контрол» как на вкладке DNS */
-.smrt-editor { display:flex; flex-direction:column; gap:4px; padding:2px; min-width:0; }
-.smrt-editor-head { display:flex; align-items:center; gap:8px; }
+/* Действия героя: «Авто» 34px primary + компактные Перестроить/Применить.
+   Левый хвост (dirty/lock) сжимается с многоточием — кнопки не ломаются. */
+.smrt-actions { display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap; row-gap:6px; }
+.smrt-actions .btn { display:inline-flex; align-items:center; gap:6px; flex:none; }
+.smrt-actions .btn svg, .smrt-actions .btn .spinner { flex-shrink:0; }
 .smrt-dirty {
   font-size:10px; font-weight:600; color:var(--warning);
   background:var(--warning-bg); padding:2px 8px; border-radius:10px;
-  white-space:nowrap;
+  white-space:nowrap; flex:none;
 }
-.smrt-rows { display:flex; flex-direction:column; }
+.smrt-lock {
+  font-size:10.5px; color:var(--text-tertiary);
+  min-width:0; flex:0 1 auto;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.smrt-actions > .smrt-dirty:first-child,
+.smrt-actions > .smrt-lock:first-child { margin-right:auto; }
+.smrt-auto { height:34px; padding:0 14px; font-size:12px; font-weight:600; }
+/* Тюнер работает: заливка сменяется мягкой «пилюлей»-статусом,
+   hover-подъём primary выключен — это состояние, а не призыв */
+button.smrt-auto.smrt-tune-on,
+button.smrt-auto.smrt-tune-on:hover {
+  background:var(--accent-soft); border-color:transparent; color:var(--accent);
+  transform:none; box-shadow:none;
+}
+.smrt-tune-on .spinner { color:var(--accent); }
+
+/* ── B. Параметры: панели-группы (bg-card + бордер, паддинг 12) ── */
+.smrt-group {
+  flex:none; display:flex; flex-direction:column; gap:4px;
+  padding:12px; border-radius:var(--radius-lg);
+  background:var(--bg-card); border:1px solid var(--border); min-width:0;
+}
+.smrt-group-h {
+  display:flex; align-items:center; gap:8px; min-height:24px;
+  user-select:none; cursor:default; min-width:0;
+}
+summary.smrt-group-h { list-style:none; }
+summary.smrt-group-h::-webkit-details-marker { display:none; }
+.smrt-group-chev { display:none; color:var(--text-tertiary); flex:none; }
+.smrt-group-other .smrt-group-h { cursor:pointer; }
+.smrt-group-other .smrt-group-chev { display:block; transition:transform var(--dur-fast) var(--ease-out); }
+.smrt-group-other[open] .smrt-group-chev { transform:rotate(180deg); }
+.smrt-group-ico {
+  width:22px; height:22px; border-radius:var(--radius-sm); flex:none;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--bg-inset); color:var(--text-secondary);
+}
+.smrt-group-name { font-size:13px; font-weight:600; color:var(--text-primary); }
+.smrt-group-sum { margin-left:auto; font-size:11px; color:var(--text-tertiary); white-space:nowrap; }
+
+/* Строки: label 12.5px + desc 11px слева (≤55%), контролы справа
+   единой колонкой: селекты/текст 240px, числа-степпер 96px, тумблер 34×18 */
+.smrt-rows { display:flex; flex-direction:column; gap:4px; }
 .smrt-row {
   display:flex; align-items:center; justify-content:space-between; gap:10px;
-  padding:5px 8px; border-radius:8px; min-width:0;
+  min-height:42px; padding:5px 10px; border-radius:var(--radius-sm); min-width:0;
   transition:background-color var(--dur-fast) ease;
 }
 .smrt-row:hover { background:var(--bg-hover); }
-/* Название параметра + вторичная строка-описание (как в настройках) */
-.smrt-row-namebox { display:flex; flex-direction:column; gap:1px; min-width:0; }
+.smrt-row-namebox { display:flex; flex-direction:column; gap:2px; min-width:0; max-width:55%; }
 .smrt-row-name {
-  font-size:12px; font-weight:500; color:var(--text-secondary);
+  font-size:12.5px; font-weight:500; color:var(--text-primary);
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;
 }
 .smrt-row-desc {
-  font-size:10px; color:var(--text-tertiary); line-height:1.35;
+  font-size:11px; color:var(--text-secondary); line-height:1.35;
   white-space:normal;
 }
+.smrt-row-hint { font-size:10.5px; color:var(--text-tertiary); }
 .smrt-row-ctl { display:flex; align-items:center; gap:6px; flex:none; }
+
+/* Числовое поле со степперами −/+ 26px по бокам, значение по центру */
+.smrt-step { display:inline-flex; align-items:center; gap:4px; width:96px; }
+.smrt-step-btn {
+  width:26px; height:26px; flex:none; display:flex; align-items:center; justify-content:center;
+  border-radius:var(--radius-sm); cursor:pointer;
+  border:var(--border-w) solid var(--border); background:var(--bg-card);
+  color:var(--text-secondary); padding:0;
+  transition:all var(--dur-fast) var(--ease-out);
+}
+.smrt-step-btn:hover { background:var(--bg-hover); border-color:var(--accent); color:var(--accent); }
+.smrt-step-btn:active { transform:scale(0.94); }
+.smrt-step-btn:focus-visible { box-shadow:0 0 0 var(--border-w-strong) var(--accent); outline:none; }
+.smrt-step-btn:disabled { opacity:0.55; cursor:default; transform:none; }
 .smrt-num {
-  width:64px; padding:4px 8px; text-align:right;
-  font-size:12px; color:var(--text-primary);
-  background:var(--bg-card); border:var(--border-w) solid var(--border);
-  border-radius:var(--radius-sm); outline:none;
+  flex:1; min-width:0; height:26px; padding:0; text-align:center;
+  font-size:12px; color:var(--text-primary); font-variant-numeric:tabular-nums;
+  background:var(--bg-inset); border:none; outline:none; border-radius:var(--radius-sm);
 }
-.smrt-num:focus { border-color:var(--accent); }
+.smrt-num::-webkit-outer-spin-button, .smrt-num::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+.smrt-num[type="number"] { -moz-appearance:textfield; appearance:textfield; }
+.smrt-num:focus { background:var(--bg-card); box-shadow:0 0 0 var(--border-w-strong) var(--accent); }
 .smrt-num:disabled { opacity:0.55; }
+
 .smrt-txt {
-  width:180px; padding:4px 8px;
-  font-size:11.5px; color:var(--text-primary);
-  background:var(--bg-card); border:var(--border-w) solid var(--border);
-  border-radius:var(--radius-sm); outline:none;
+  width:240px; height:26px; padding:0 9px;
+  font-size:11px; color:var(--text-primary);
+  background:var(--bg-inset); border:none; outline:none; border-radius:var(--radius-sm);
 }
-.smrt-txt:focus { border-color:var(--accent); }
+.smrt-txt:focus { background:var(--bg-card); box-shadow:0 0 0 var(--border-w-strong) var(--accent); }
 .smrt-txt:disabled { opacity:0.55; }
 .smrt-raw { font-size:11px; color:var(--text-secondary); }
 
-/* Рецепты — ui/Select в компактном исполнении панели */
+/* Рецепты — ui/Select в исполнении панели: 240px, как текстовые поля */
 .smrt-select .ui-select-btn {
-  height:24px; padding:0 9px; font-size:11px; border-radius:var(--radius-sm);
-  max-width:280px;
+  height:26px; padding:0 10px; font-size:11.5px; border-radius:var(--radius-sm);
+  width:240px; max-width:240px;
 }
 .smrt-select .ui-select-btn > span {
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 .smrt-sel-dis { pointer-events:none; opacity:0.55; }
 
-/* Действия: Перестроить / Применить + подсказка о выключенном движке */
-.smrt-actions { display:flex; align-items:center; gap:8px; padding:6px 8px 2px; }
-.smrt-actions .btn { display:inline-flex; align-items:center; gap:6px; }
-.smrt-actions .btn svg { flex-shrink:0; }
-.smrt-lock { font-size:10.5px; color:var(--text-tertiary); margin-right:auto; }
+/* ── C. DNS-рекомендация: узкая панель после групп ── */
+.smrt-dns {
+  flex:none; display:flex; align-items:center; gap:10px;
+  padding:10px 12px; border-radius:var(--radius-lg);
+  background:var(--bg-card); border:1px solid var(--border); min-width:0;
+}
+.smrt-dns-ico {
+  width:22px; height:22px; border-radius:var(--radius-sm); flex:none;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--bg-inset); color:var(--text-secondary);
+}
+.smrt-dns-namebox { display:flex; flex-direction:column; gap:2px; min-width:0; max-width:55%; }
+.smrt-dns-name { font-size:13px; font-weight:600; color:var(--text-primary); }
+.smrt-dns-desc { font-size:11px; color:var(--text-secondary); line-height:1.35; }
+.smrt-dns-side { margin-left:auto; display:flex; align-items:center; gap:8px; flex:none; }
+.smrt-dns-chip {
+  display:inline-flex; align-items:center; gap:5px;
+  font-size:10.5px; font-weight:600; padding:3px 9px; border-radius:12px;
+  background:var(--bg-inset); color:var(--text-secondary); white-space:nowrap;
+  cursor:help;
+}
+.smrt-dns-chip.auto { background:var(--success-bg); color:var(--success); }
 
 /* Заглушка: маршрут/конфига SMART ещё нет */
 .smrt-stub {
   flex:none; display:flex; align-items:center; gap:10px;
-  padding:16px 14px; border-radius:var(--radius-md);
+  padding:16px 14px; border-radius:var(--radius-lg);
   background:var(--bg-card); color:var(--text-tertiary);
 }
 .smrt-stub-text strong { display:block; font-size:12.5px; color:var(--text-secondary); margin-bottom:2px; }
 .smrt-stub-text p { margin:0; font-size:11px; line-height:1.45; }
+
+/* ── TuneModal: авто-тюнер SMART (фазы, живой лог, итог «было → стало») ── */
+
+.tune-body { display:flex; flex-direction:column; gap:10px; }
+.tune-intro { margin:0; font-size:12px; line-height:1.5; color:var(--text-secondary); }
+
+.tune-phase { display:flex; flex-direction:column; gap:6px; }
+.tune-phase-title {
+  display:flex; align-items:center; gap:6px;
+  font-size:12.5px; font-weight:600; color:var(--text-primary);
+}
+.tune-phase-num {
+  font-size:10px; color:var(--text-tertiary);
+  background:var(--bg-hover); padding:1px 6px; border-radius:8px;
+}
+
+.tune-sec-h {
+  font-size:9.5px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase;
+  color:var(--text-tertiary); padding-bottom:2px; user-select:none;
+}
+
+.tune-logbox { display:flex; flex-direction:column; gap:3px; }
+.tune-log {
+  display:flex; flex-direction:column; gap:1px;
+  font-size:10px; line-height:1.55; color:var(--text-secondary);
+  background:var(--bg-inset); border-radius:var(--radius-sm);
+  padding:8px 10px; max-height:160px; overflow-y:auto; min-height:40px;
+}
+.tune-log-line { white-space:pre-wrap; word-break:break-word; }
+.tune-log-empty { color:var(--text-tertiary); }
+
+.tune-error {
+  display:flex; align-items:flex-start; gap:8px;
+  background:var(--danger-bg); color:var(--danger);
+  padding:10px 12px; border-radius:var(--radius-md);
+}
+.tune-error svg { flex:none; margin-top:1px; }
+.tune-error strong { display:block; font-size:12px; margin-bottom:2px; }
+.tune-error p { margin:0; font-size:11px; line-height:1.45; color:var(--text-secondary); }
+
+.tune-result {
+  display:flex; align-items:center; gap:7px;
+  font-size:12px; font-weight:600; color:var(--text-secondary);
+  background:var(--bg-inset); padding:9px 12px; border-radius:var(--radius-md);
+}
+.tune-result.ok { background:var(--success-bg); color:var(--success); }
+
+.tune-sec { display:flex; flex-direction:column; gap:4px; }
+.tune-diff, .tune-blocked, .tune-top { display:flex; flex-direction:column; gap:1px; }
+.tune-diff-row, .tune-blocked-row, .tune-top-row {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:4px 8px; border-radius:6px; font-size:11px; min-width:0;
+  transition:background-color var(--dur-fast) ease;
+}
+.tune-diff-row:hover, .tune-blocked-row:hover, .tune-top-row:hover { background:var(--bg-hover); }
+.tune-diff-name {
+  color:var(--text-secondary); min-width:0;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.tune-diff-vals { display:flex; align-items:center; gap:6px; color:var(--text-tertiary); flex:none; }
+.tune-diff-old { text-decoration:line-through; }
+.tune-diff-new { color:var(--text-primary); font-weight:700; }
+.tune-nochange { margin:0; font-size:11px; color:var(--text-tertiary); }
+
+.tune-blocked-host { color:var(--danger); font-size:10.5px; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.tune-blocked-group {
+  flex:none; font-size:9.5px; font-weight:600; color:var(--text-tertiary);
+  background:var(--bg-hover); padding:2px 7px; border-radius:10px; white-space:nowrap;
+}
+.tune-top-row { justify-content:flex-start; }
+.tune-top-name {
+  color:var(--text-primary); min-width:0;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.tune-top-score { color:var(--text-tertiary); margin-left:auto; flex:none; }
+
+.tune-remain {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  flex-wrap:wrap; background:var(--warning-bg);
+  padding:10px 12px; border-radius:var(--radius-md);
+}
+.tune-remain p { margin:0; font-size:11.5px; line-height:1.45; color:var(--text-secondary); }
+
+/* ── LuaTab: список файлов каталога <zapret>/lua ── */
+
+.lua-wrap { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; overflow-y:auto; }
+.lua-head {
+  display:flex; align-items:center; gap:10px; justify-content:space-between;
+  padding:10px 12px; border-radius:var(--radius-md); background:var(--bg-inset);
+}
+.lua-head-text strong { display:block; font-size:12.5px; color:var(--text-primary); margin-bottom:2px; }
+.lua-head-text p { margin:0; font-size:10.5px; line-height:1.45; color:var(--text-tertiary); }
+.lua-head-actions { display:flex; align-items:center; gap:8px; flex:none; }
+.lua-head-actions .btn { display:inline-flex; align-items:center; gap:6px; }
+.lua-head-actions .btn svg { flex-shrink:0; }
+
+.lua-list { display:flex; flex-direction:column; gap:2px; }
+.lua-row {
+  display:flex; align-items:center; gap:9px;
+  padding:7px 10px; border-radius:8px; background:var(--bg-card); min-width:0;
+  transition:background-color var(--dur-fast) ease;
+}
+.lua-row:hover { background:var(--bg-hover); }
+.lua-row-ico { flex:none; color:var(--text-tertiary); }
+.lua-name {
+  font-size:11.5px; color:var(--text-primary); min-width:0;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.lua-badge {
+  display:inline-flex; align-items:center; gap:4px; flex:none;
+  font-size:9.5px; font-weight:600; padding:2px 7px; border-radius:10px;
+  background:var(--bg-hover); color:var(--text-secondary); white-space:nowrap;
+  cursor:help;
+}
+.lua-meta {
+  margin-left:auto; display:inline-flex; align-items:center; gap:5px; flex:none;
+  font-size:10px; color:var(--text-tertiary); white-space:nowrap;
+}
+.lua-meta-dot { color:var(--text-tertiary); }
+.lua-del { flex:none; color:var(--text-tertiary); }
+.lua-del:hover { color:var(--danger); }
+
+.lua-add-form { display:flex; flex-direction:column; gap:8px; }
+.lua-field { display:flex; flex-direction:column; gap:4px; }
+.lua-field-label { font-size:10.5px; font-weight:600; color:var(--text-secondary); }
+.lua-name-input { width:100%; }
+.lua-file { display:none; }
+.lua-content {
+  min-height:140px; resize:vertical; padding:8px 10px;
+  font-size:11px; line-height:1.5; color:var(--text-primary);
+  background:var(--bg-card); border:var(--border-w) solid var(--border);
+  border-radius:var(--radius-sm); outline:none;
+}
+.lua-content:focus { border-color:var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .smrt-wrap > * { animation:none; }
+  .smrt-row, .smrt-step-btn, .smrt-group-other .smrt-group-chev { transition:none; }
+  .lua-row, .tune-diff-row, .tune-blocked-row, .tune-top-row { transition:none; }
+}

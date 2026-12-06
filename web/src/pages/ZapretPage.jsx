@@ -9,6 +9,7 @@ import AutoSwitchToggle from '../components/zapret/AutoSwitchToggle';
 import StrategiesTab from '../components/zapret/StrategiesTab';
 import ListsTab from '../components/zapret/ListsTab';
 import SmartPanel from '../components/zapret/SmartPanel';
+import LuaTab from '../components/zapret/LuaTab';
 import FiltersPanel from '../components/zapret/FiltersPanel';
 
 export default function ZapretPage({ status, onOpenDiagnostics, zapretLoading, onZapretToggle }) {
@@ -72,6 +73,9 @@ export default function ZapretPage({ status, onOpenDiagnostics, zapretLoading, o
   const zRun = status?.zapret?.status === 'running';
   const zVersion = status?.zapret?.version || '—';
   const busy = serviceBusy || zapretLoading;
+  // Lua-списки — только на zapret2 ≥ 2.0.0: бэк отдаёт zapret.lua.available
+  // в /api/status; поля нет (старая сборка) — вкладку не показываем.
+  const luaAvailable = status?.zapret?.lua?.available === true;
 
   return (
     <>
@@ -113,6 +117,9 @@ export default function ZapretPage({ status, onOpenDiagnostics, zapretLoading, o
         <button className={'subtab' + (subtab === 'strategies' ? ' active' : '')} onClick={() => setSubtab('strategies')}>{t('zapret.strategies')}</button>
         <button className={'subtab' + (subtab === 'smart' ? ' active' : '')} onClick={() => setSubtab('smart')}>{t('zapret.smart.tab')}</button>
         <button className={'subtab' + (subtab === 'lists' ? ' active' : '')} onClick={() => setSubtab('lists')}>{t('zapret.lists')}</button>
+        {luaAvailable && (
+          <button className={'subtab' + (subtab === 'lua' ? ' active' : '')} onClick={() => setSubtab('lua')}>{t('zapret.lua.tab')}</button>
+        )}
         <span id="strat-hide-slot" className="subtabs-right" />
       </div>
 
@@ -120,6 +127,7 @@ export default function ZapretPage({ status, onOpenDiagnostics, zapretLoading, o
         {subtab === 'strategies' && <StrategiesTab status={status} zRun={zRun} />}
         {subtab === 'smart' && <SmartPanel status={status} zRun={zRun} />}
         {subtab === 'lists' && <ListsTab />}
+        {subtab === 'lua' && luaAvailable && <LuaTab />}
       </div>
 
       {/* Полоса фильтров прижата книзу вкладки и живёт на обеих подвкладках

@@ -138,6 +138,10 @@ const GET_ROUTES = {
   '/api/zapret/strategy-validate-live': (app, p) => app.ValidateStrategyLive((p && p.filename) || ''),
   // ── SMART-конструктор (MCP smart_get): снимок конфига + applied-верификация ──
   '/api/zapret/smart': (app) => app.SmartGet(),
+  // ── Авто-тюнер SMART (MCP smart_tune_status): фазы/прогресс/лог последнего и текущего прогона ──
+  '/api/zapret/smart/tune/status': (app) => app.SmartTuneStatus(),
+  // ── Lua-списки движка zapret2 (каталог <zapret>/lua) ──
+  '/api/zapret/lua': (app) => app.LuaList(),
   '/api/zapret/lua-scripts': (app) => app.GetLuaScripts(),
   '/api/zapret/lua-script': (app, p) => app.GetLuaScript((p && p.scope) || 'user', (p && p.name) || ''),
   '/api/service/panel': (app) => app.GetZsvcPanel(),
@@ -200,6 +204,16 @@ const POST_ROUTES = {
   // регенерация файла → установка через штатный SetStrategy/InstallService ──
   '/api/zapret/smart/set': (app, b) => app.SmartSet((b && b.config) || {}),
   '/api/zapret/smart/apply': (app) => app.SmartApply(),
+  // ── Авто-тюнер SMART: старт/отмена прогона; применение лучшего — на бэкенде,
+  // без шага подтверждения (спека 06.12, R4) ──
+  '/api/zapret/smart/tune/start': (app) => app.SmartTuneStart(),
+  '/api/zapret/smart/tune/cancel': (app) => app.SmartTuneCancel(),
+  // ── Связка SMART ↔ DNS: вернуть рекомендацию тюнера (config smart_dns.mode → auto) ──
+  '/api/zapret/smart/dns-reset': (app) => app.SmartDnsReset(),
+  // ── Lua-списки: добавить/удалить пользовательский .lua (дистрибутивные защищены), открыть папку ──
+  '/api/zapret/lua/add': (app, b) => app.LuaAdd((b && b.name) || '', (b && b.content) || ''),
+  '/api/zapret/lua/remove': (app, b) => app.LuaRemove((b && b.name) || ''),
+  '/api/zapret/lua/open': (app) => app.LuaOpenFolder(),
   '/api/zapret/strategy-lua/toggle': (app, b) => app.SetStrategyLuaToggle((b && b.filename) || '', (b && b.fn) || '', !!(b && b.enabled)),
   '/api/zapret/lua-script/save': (app, b) => app.SaveLuaScript((b && b.scope) || 'user', (b && b.name) || '', (b && b.content) || ''),
   '/api/zapret/lua-script/create': (app, b) => app.CreateLuaScript((b && b.name) || ''),

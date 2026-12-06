@@ -986,6 +986,13 @@ export default function App() {
     setAutoSelectOpen(false);
     setAutoSelectAutoStart(false);
   }, []);
+  // «Запустить Умный подбор» из авто-тюнера SMART (TuneModal) — тот же
+  // паттерн, что zpui:open-extension: window-событие → открытие модалки.
+  useEffect(() => {
+    const onOpenAutoSelect = () => setAutoSelectOpen(true);
+    window.addEventListener('zpui:open-autoselect', onOpenAutoSelect);
+    return () => window.removeEventListener('zpui:open-autoselect', onOpenAutoSelect);
+  }, []);
   const closeDiagnostics = useCallback(() => setDiagOpen(false), []);
   const closeCache = useCallback(() => setCacheOpen(false), []);
   const closeHealth = useCallback(() => setHealthOpen(false), []);
