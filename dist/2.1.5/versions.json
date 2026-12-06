@@ -1,9 +1,9 @@
 {
     "zpui":  "2.1.5",
-    "build":  "74",
+    "build":  "75",
     "tgproxy":  "1.11.3",
     "service":  "1.1.0",
     "extension":  "1.0.11",
-    "tray":  "1.1.0",
+    "tray":  "1.1.1",
     "smarttune":  "0.1.0"
 }
