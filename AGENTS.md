@@ -149,6 +149,13 @@ ZPUI/
 > (макеты/стенды UI — свой git). Воркспейс целиком описан в [`../README.md`](../README.md);
 > бекапы всех проектов — в [`../ZPUI-Backups`](../ZPUI-Backups).
 >
+> **Панель трея 06.12.2026:** исходники фронта панели — соседний проект
+> [`../ZPUI-Tray`](../ZPUI-Tray) (React+Vite → один `dist/index.html`, свой git);
+> `build.bat` (цели `full`/`tray`) собирает его и кладёт в `internal/tray/assets/index.html`
+> (embed `cmd/trayapp`) и `components/tray/index.html`. Окно ZPUI-Tray.exe — 350×450.
+> Контракты панели — `../ZPUI-Tray/PROTOCOL.md` (MCP: tray_get_state/tray_action/
+> tray_settings_set), стиль — `../ZPUI-Tray/STYLE.md`.
+>
 > **Git + CI/CD ZPUI-Server (05.12):** приватный `github.com/suzcuaru/ZPUI-Server`,
 > ветка `main` — общий срез; ветки `core/crm/guard/edge` — код одного контейнера,
 > **push в ветку = автодеплой на прод** (self-hosted раннер на сервере, CI/CD-вкладка
@@ -418,6 +425,7 @@ backup.bat          # точечный бекап этого проекта (о�
 | `figma-integration` | синхронизация токенов с Figma Variables (нужен Figma MCP) |
 | `governance` | эволюция дизайн-системы: SemVer токенов/компонентов, деприкейшены |
 | `performance` | перформанс UI: Core Web Vitals (LCP/INP/CLS), код-сплиттинг, анимации |
+| `web-design-guidelines` | ревью UI-кода по Web Interface Guidelines Vercel (a11y, UX, дизайн-гигиена): «ревью UI», аудит панели/страницы. Установлен 06.12 из vercel-labs/agent-skills (SKILL.md + references/command.md локально, сеть не нужна) |
 
 Скиллы дополняют AGENTS.md, а не заменяют его: при расхождении приоритет — за AGENTS.md и [`Документы/`](./Документы/).
 

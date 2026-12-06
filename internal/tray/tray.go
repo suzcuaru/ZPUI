@@ -3,8 +3,8 @@
 package tray
 
 import (
-	"encoding/json"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -12,55 +12,44 @@ import (
 
 	"zpui/internal/config"
 	"zpui/internal/logger"
-	"zpui/internal/power"
 
-	"github.com/wailsapp/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
 )
 
-// HoverPanelEnabled — сборочный флаг hover-превью иконки (мини-панель при
-// наведении). По решению владельца дефолт OFF: при наведении показывается
-// только классический текстовый тултип (NIF_TIP). Включается инъекцией
-// ldflags: -X zpui/internal/tray.HoverPanelEnabled=true
-var HoverPanelEnabled = false
+// TrayInstanceMutex — именованный мьютекс единственного экземпляра тонкого
+// клиента ZPUI-Tray.exe. Стабильный контракт между процессами: плагин им
+// гарантирует единственность (cmd/trayapp), базовый трей ZPUI по нему
+// снимает/возвращает свою иконку (handoffLoop).
+const TrayInstanceMutex = `Local\ZPUI-Tray-Instance`
 
-// Controller — интерфейс управления окном и состоянием приложения.
-// Реализуется main.App / internal/app.App (Wails runtime).
+const (
+	// handoffEvery — период проверки мьютекса плагина (спека: раз в 3 с).
+	handoffEvery = 3 * time.Second
+	// tipRefreshEvery — период обновления тултипа иконки.
+	tipRefreshEvery = 5 * time.Second
+
+	trayClassName = "ZPUITray"
+
+	// id пунктов нативного меню (см. menuItems / menuAction).
+	menuCmdOpen       = 1
+	menuCmdRestart    = 2
+	menuCmdQuitSimple = 3
+	menuCmdQuitFull   = 4
+)
+
+// Controller — интерфейс управления приложением из трея (нативное меню,
+// тултип). Реализуется internal/app.App (Wails runtime); полный набор данных
+// и действий панели живёт в MCP-мосте (internal/app/app_tray_mcp.go).
 type Controller interface {
 	GetCachedResourcePercent() int
 	ShowWindow()
-	ToggleWindow()
-	Quit()
-	CloseApp()
-	HasZPUIUpdateAvailable() bool
-	HasZapretUpdateAvailable() bool
-	StartTrayUpdate(component string)
-
-	// Данные и действия меню трея (спека tray-menu-rework R1–R5).
 	EngineState() string
-	EngineStrategy() string
-	StartEngine()
-	StopEngine()
 	RestartAppTray()
-	Strategies() []Strategy
-	ApplyStrategy(filename string) error
-	AutostartEnabled() bool
-	ToggleAutostart() error
-	TrafficSpeed() (down, up float64)
-	ResolvedTheme() string
-
-	// Мини-дашборд и быстрые тумблеры вкладки «Запрет» (tray-mini-dashboard).
-	TrayDashboard() Dashboard
-	DnsOn() bool
-	SocksOn() bool
-	TgOn() bool
-	DnsSetEnabled(enabled bool) error
-	ProxySetEnabled(enabled bool) error
-	TgSetEnabled(enabled bool) error
+	CloseApp()
+	FullExit()
 }
 
-// Strategy — пункт подменю «Смена стратегии» меню трея. Score валиден
-// только при HasScore (нет замера — строка с «—» в конце списка).
+// Strategy — пункт списка стратегий (используется MCP-мостом tray_get_state).
 type Strategy struct {
 	Name     string
 	Filename string
@@ -70,7 +59,7 @@ type Strategy struct {
 }
 
 // DashSeries — серия графика доступности (как «Доступность ресурсов» на
-// дашборде): точки-бакеты за 24ч (-1 — нет данных), текущий процент и
+// дашборде): точки-бакеты за час (-1 — нет данных), текущий процент и
 // счётчик ok/total для легенды.
 type DashSeries struct {
 	ID     string    `json:"id"`
@@ -80,13 +69,13 @@ type DashSeries struct {
 	Total  int       `json:"total"`
 }
 
-// DashService — строка секции «Состояние» и тумблер вкладки «Запрет».
+// DashService — строка секции «Состояние» панели.
 type DashService struct {
 	On     bool   `json:"on"`
 	Detail string `json:"detail"`
 }
 
-// Dashboard — данные мини-дашборда панели: три серии доступности
+// Dashboard — данные мини-дашборда: три серии доступности
 // (standard/key/user — как на дашборде приложения) и статусы сервисов.
 type Dashboard struct {
 	Series []DashSeries `json:"series"`
@@ -96,89 +85,23 @@ type Dashboard struct {
 	Tg     DashService  `json:"tg"`
 }
 
-const (
-	panelHideFade = 160 * time.Millisecond
-	modeHidden = 0
-	modeMini   = 1
-	modeFull   = 2
-
-	viewMenu       = 0
-	viewStrategies = 1
-
-	panelClassName = "ZPUIPanel"
-
-	// Логические размеры (масштабируются по DPI окна). panelW/panelH —
-	// стартовый размер окна до первого resize-сообщения от HTML меню.
-	panelW, panelH = 380, 560
-	menuW          = 340
-	menuHDefault   = 420
-	menuHMax       = 640
-	miniW, miniH   = 400, 68
-
-	hoverDelay = 450 * time.Millisecond
-	pushEvery  = 3 * time.Second
-
-	// hideFade — длительность fade-out панели; реальное скрытие окна
-	// откладывается на это время (после показа — мгновенно из кэша).
-	hideFade = 160 * time.Millisecond
-	// pendingTTL — клик по иконке до готовности панели открывается, когда
-	// WebView прогрузится, если клик был не старше этого окна.
-	pendingTTL = 2 * time.Second
-	// cacheEvery — базовый интервал пересборки кэша состояния и данных
-	// дашборда при скрытой панели (растягивается экономным режимом).
-	cacheEvery = time.Minute
-
-	stateFile = "tray-panel-state.json"
-)
-
 type App struct {
 	cfg        *config.Config
 	log        *logger.Logger
 	controller Controller
 	version    string
 	iconData   []byte
-	sandbox    bool
-	quitting   atomic.Bool
 
-	hwnd              uintptr
-	hicon             uintptr
+	mu       sync.Mutex
+	hwnd     uintptr
+	hicon    uintptr
+	iconUp   bool
+	quitting atomic.Bool
+
 	taskbarCreatedMsg uint32
-
-	panel      *edge.Chromium
-	panelReady bool
-	pageReady  bool
-	panelMode  int
-	panelScale float64
-	panelTheme string
-	anchor     point
-	lastPush   time.Time
-	mouseHook  uintptr
-	menuH      int
-
-	startedAt   time.Time
-	firstShow   bool
-	view        int
-	pendingShow point
-	pendingAt   time.Time
-	hideTimer   *time.Timer
-
-	// lastState — последний отрисованный снимок состояния (память + диск):
-	// панель открывается мгновенно из него, свежие данные подтягиваются
-	// сразу после показа.
-	lastState   map[string]interface{}
-	statePath   string
-	stateSaving atomic.Bool
-
-	dash      Dashboard
-	dashAt    time.Time
-	lastCache time.Time
-
-	hoverPt    point
-	hoverValid bool
-	hoverSince time.Time
 }
 
-// activeTray — единственный экземпляр трея в процессе; нужен WndProc и хуку.
+// activeTray — единственный экземпляр трея в процессе (нужен WndProc).
 var activeTray *App
 
 var trayWndProcPtr = syscall.NewCallback(trayWndProc)
@@ -196,38 +119,32 @@ func New(
 		controller: controller,
 		version:    version,
 		iconData:   iconData,
-		panelMode:  modeHidden,
-		menuH:      menuHDefault,
 	}
 }
 
 // Run блокирует поток до завершения процесса. Вызывать на залоченном
 // OS-потоке (main.go делает LockOSThread).
 func (a *App) Run() error {
-	if !comInitialize() {
-		a.logf("COM already initialized with another threading model — WebView2 panel may fail")
-	} else {
-		defer comUninitialize()
-	}
 	activeTray = a
-	a.startedAt = time.Now()
 	a.taskbarCreatedMsg = registerWindowMessage("TaskbarCreated")
 
-	if !registerPanelClass(panelClassName, trayWndProcPtr) {
+	if !registerTrayClass(trayClassName, trayWndProcPtr) {
 		return fmt.Errorf("tray: RegisterClassEx failed")
 	}
-	a.hwnd = createPanelWindow(panelClassName, int32(panelW), int32(panelH))
-	if a.hwnd == 0 {
+	a.mu.Lock()
+	a.hwnd = createTrayWindow(trayClassName)
+	hwnd := a.hwnd
+	a.mu.Unlock()
+	if hwnd == 0 {
 		return fmt.Errorf("tray: CreateWindowEx failed")
 	}
-	if !a.addTrayIcon() {
-		a.logf("tray icon add failed")
-	}
-	setTimer(a.hwnd, timerTick, 150)
+	a.mu.Lock()
+	a.addTrayIcon()
+	a.mu.Unlock()
+	a.logf("tray: classic tray started (v%s)", a.version)
 
-	go a.updateInfoLoop()
-
-	a.initPanel() // пампит сообщения, пока WebView2 создаётся; при фейле не возвращается
+	go a.tipLoop()
+	go a.handoffLoop()
 
 	for {
 		var m msg
@@ -247,123 +164,133 @@ func trayWndProc(hwnd, m, wp, lp uintptr) uintptr {
 		switch m {
 		case uintptr(wmTrayCallback):
 			a.onTrayMouse(uint32(lp))
-		case uintptr(wmOutsideClick):
-			a.onOutsideClick()
-		case uintptr(wmHidePanel):
-			a.finishHide()
 		case uintptr(a.taskbarCreatedMsg):
-			// Перезапуск explorer / смена DPI — иконку надо поставить заново.
-			a.destroyTrayIcon()
-			a.addTrayIcon()
-		case 0x0113: // WM_TIMER
-			if wp == timerTick {
-				a.tick()
+			// Перезапуск explorer / смена DPI: иконку, стоявшую до этого,
+			// надо поставить заново (если она снята handoff'ом — не трогаем).
+			a.mu.Lock()
+			if a.iconUp {
+				a.addTrayIcon()
 			}
-		case 0x0005: // WM_SIZE
-			if a.panel != nil && a.panelReady {
-				a.panel.Resize()
-			}
+			a.mu.Unlock()
 		case uintptr(wmDestroy):
-			a.removeHook()
-			a.destroyTrayIcon()
-			killTimer(hwnd, timerTick)
-			a.stopHideTimer()
+			a.mu.Lock()
+			a.removeTrayIcon()
+			a.mu.Unlock()
 			procPostQuitMessage.Call(0)
 		}
 	}
-	r, _, _ := procDefWindowProcW.Call(hwnd, m, wp, lp)
-	return r
+	return defWindowProc(hwnd, m, wp, lp)
 }
 
+// onTrayMouse — базовый классический трей (спека tray-plugin-redesign §2.3):
+// ЛКМ — показать окно ZPUI, ПКМ — нативное меню.
 func (a *App) onTrayMouse(ev uint32) {
 	switch ev {
-	case wmMouseMove:
-		if pt, ok := getCursorPos(); ok {
-			a.hoverPt = pt
-			a.hoverValid = true
-		}
 	case wmLButtonUp:
-		// ЛКМ открывает/закрывает главное окно (R3), панель при этом убираем.
-		if a.panelMode != modeHidden {
-			a.hidePanel()
-		}
-		a.controller.ToggleWindow()
+		a.controller.ShowWindow()
 	case wmRButtonUp:
 		pt, ok := getCursorPos()
 		if !ok {
-			return
-		}
-		if !a.sandbox && notificationBlocked() {
-			return
-		}
-		if a.panelMode == modeFull {
-			a.hidePanel()
 			return
 		}
 		a.showMenu(pt)
 	}
 }
 
-func (a *App) onOutsideClick() {
-	if a.panelMode != modeHidden {
-		a.hidePanel()
-	}
-	a.hoverSince = time.Time{}
+// ── Нативное меню ПКМ ──
+
+// menuItem — пункт нативного меню; ID 0 — разделитель.
+type menuItem struct {
+	ID      uint32
+	Label   string
+	Default bool
 }
 
-// tick — единый таймер 150 мс: закрытие меню по ESC, гейт fullscreen,
-// периодическое обновление данных и (только при HoverPanelEnabled) ховер
-// мини-панели.
-func (a *App) tick() {
-	if !a.panelReady {
+// menuItems — подписи пунктов по языку приложения (локалей Go-стороны для
+// этих строк нет — локальный мини-словарь).
+func menuItems(lang string) []menuItem {
+	if lang == "en" {
+		return []menuItem{
+			{ID: menuCmdOpen, Label: "Open ZPUI", Default: true},
+			{ID: menuCmdRestart, Label: "Restart"},
+			{ID: 0},
+			{ID: menuCmdQuitSimple, Label: "Quit"},
+			{ID: menuCmdQuitFull, Label: "Full exit"},
+		}
+	}
+	return []menuItem{
+		{ID: menuCmdOpen, Label: "Открыть ZPUI", Default: true},
+		{ID: menuCmdRestart, Label: "Перезапустить"},
+		{ID: 0},
+		{ID: menuCmdQuitSimple, Label: "Выход"},
+		{ID: menuCmdQuitFull, Label: "Полный выход"},
+	}
+}
+
+// menuAction — действие по id пункта (чистая функция — покрыта тестами).
+func menuAction(id uint32) string {
+	switch id {
+	case menuCmdOpen:
+		return "open"
+	case menuCmdRestart:
+		return "restart"
+	case menuCmdQuitSimple:
+		return "quit_simple"
+	case menuCmdQuitFull:
+		return "quit_full"
+	}
+	return ""
+}
+
+// showMenu — нативное Win32-меню у курсора: TrackPopupMenu с TPM_RETURNCMD.
+// SetForegroundWindow + WM_NULL — классический трюк MSDN: без перевода
+// фокуса меню не закрывается по клику вне, без WM_NULL второй показ
+// залипает.
+func (a *App) showMenu(pt point) {
+	hMenu := createPopupMenu()
+	if hMenu == 0 {
 		return
 	}
-	// В песочнице гейт fullscreen отключён: её задача — показывать UI
-	// на любой машине, включая заблокированную консоль.
-	if !a.sandbox && notificationBlocked() {
-		if a.panelMode != modeHidden {
-			a.hidePanel()
+	for _, it := range menuItems(a.lang()) {
+		if it.ID == 0 {
+			appendMenu(hMenu, mfSeparator, 0, "")
+			continue
 		}
-		a.hoverSince = time.Time{}
-		return
+		appendMenu(hMenu, mfString, it.ID, it.Label)
 	}
-	pt, ok := getCursorPos()
-	switch a.panelMode {
-	case modeMini:
-		mini, _ := getWindowRect(a.hwnd)
-		zone := a.hoverZone()
-		if !ok || !(ptInRect(zone, pt) || ptInRect(mini, pt)) {
-			a.hidePanel()
-			a.hoverSince = time.Time{}
-		}
-	case modeFull:
-		// Закрытие — только тумблер иконки и клик вне окна (политика
-		// владельца): Esc панель не закрывает.
-		if time.Since(a.lastPush) >= pushEvery {
-			a.pushState()
-		}
-	default:
-		a.maybeCacheState()
-		if !HoverPanelEnabled {
-			return
-		}
-		if a.hoverValid && ok && ptInRect(a.hoverZone(), pt) {
-			if a.hoverSince.IsZero() {
-				a.hoverSince = time.Now()
-			} else if time.Since(a.hoverSince) >= hoverDelay {
-				a.showMini(pt)
+	setMenuDefaultItem(hMenu, menuCmdOpen)
+
+	setForegroundWindow(a.hwnd)
+	cmd := trackPopupMenu(hMenu, tpmRightButton|tpmRightAlign|tpmBottomAlign|tpmRetCmd, pt, a.hwnd)
+	destroyMenu(hMenu)
+	postMessage(a.hwnd, 0, 0, 0) // WM_NULL
+	if cmd != 0 {
+		a.handleMenuCommand(cmd)
+	}
+}
+
+// handleMenuCommand — исполнение выбранного пункта. Выход/перезапуск убивают
+// процесс — в фоне, чтобы не блокировать message-поток трея.
+func (a *App) handleMenuCommand(id uint32) {
+	switch menuAction(id) {
+	case "open":
+		a.controller.ShowWindow()
+	case "restart":
+		go a.controller.RestartAppTray()
+	case "quit_simple":
+		go a.controller.CloseApp()
+	case "quit_full":
+		go func() {
+			if ConfirmEngineStop() {
+				a.controller.FullExit()
 			}
-		} else {
-			a.hoverSince = time.Time{}
-		}
+		}()
 	}
 }
 
-func (a *App) hoverZone() rect {
-	return inflateRect(rect{a.hoverPt.X, a.hoverPt.Y, a.hoverPt.X, a.hoverPt.Y},
-		int32(16*a.panelScale), int32(16*a.panelScale))
-}
+// ── Иконка и тултип ──
 
+// addTrayIcon ставит иконку и отмечает iconUp. Вызов под a.mu.
 func (a *App) addTrayIcon() bool {
 	hicon, ok := createIconFromData(a.iconData)
 	if !ok {
@@ -381,10 +308,12 @@ func (a *App) addTrayIcon() bool {
 		HIcon:            a.hicon,
 	}
 	a.setTipText(&nid)
-	return shellNotifyIcon(nimAdd, &nid)
+	a.iconUp = shellNotifyIcon(nimAdd, &nid)
+	return a.iconUp
 }
 
-func (a *App) destroyTrayIcon() {
+// removeTrayIcon снимает иконку (Shell_NotifyIcon NIM_DELETE). Вызов под a.mu.
+func (a *App) removeTrayIcon() {
 	if a.hwnd == 0 {
 		return
 	}
@@ -394,47 +323,35 @@ func (a *App) destroyTrayIcon() {
 		UID:    1,
 	}
 	shellNotifyIcon(nimDelete, &nid)
+	destroyIconSafe(a.hicon)
+	a.hicon = 0
+	a.iconUp = false
+}
+
+func (a *App) lang() string {
+	if a.cfg == nil {
+		return "ru"
+	}
+	return a.cfg.GetLanguage()
 }
 
 // setTipText заполняет SzTip нидаты: классический тултип иконки —
-// состояние движка + доступность (hover-превью выключено, tray-menu-rework).
+// состояние движка + доступность.
 func (a *App) setTipText(nid *notifyIconData) {
-	lang := "ru"
-	if a.cfg != nil {
-		lang = a.cfg.GetLanguage()
-	}
-	tip := "ZPUI — " + engineStateLabel(a.controller.EngineState(), lang)
+	tip := "ZPUI — " + engineStateLabel(a.controller.EngineState(), a.lang())
 	if pct := a.controller.GetCachedResourcePercent(); pct >= 0 {
 		tip += fmt.Sprintf(" · %d%%", pct)
 	}
 	copyUTF16(nid.SzTip[:], tip)
 }
 
-func engineStateLabel(state, lang string) string {
-	ru := [...]string{"Работает", "Остановлен", "Запускается", "Перезапуск", "Ошибка"}
-	en := [...]string{"Running", "Stopped", "Starting", "Restarting", "Error"}
-	l := ru
-	if lang == "en" {
-		l = en
-	}
-	switch state {
-	case "running":
-		return l[0]
-	case "starting":
-		return l[2]
-	case "restarting":
-		return l[3]
-	case "error":
-		return l[4]
-	default:
-		return l[1]
-	}
-}
-
-// updateInfoLoop — периодическое обновление тултипа иконки.
-func (a *App) updateInfoLoop() {
-	for {
-		if a.hwnd != 0 {
+// tipLoop — периодическое обновление тултипа; при снятой handoff'ом иконке
+// ничего не делает (не спамит Shell_NotifyIcon).
+func (a *App) tipLoop() {
+	for !a.quitting.Load() {
+		time.Sleep(tipRefreshEvery)
+		a.mu.Lock()
+		if a.iconUp && a.hwnd != 0 {
 			nid := notifyIconData{
 				CbSize: uint32(unsafe.Sizeof(notifyIconData{})),
 				HWnd:   a.hwnd,
@@ -445,7 +362,52 @@ func (a *App) updateInfoLoop() {
 			a.setTipText(&nid)
 			shellNotifyIcon(nimModify, &nid)
 		}
-		time.Sleep(5 * time.Second)
+		a.mu.Unlock()
+	}
+}
+
+// ── Handoff с плагином ZPUI-Tray ──
+
+// trayInstanceRunning — жив ли плагин по его instance-мьютексу (OpenMutex:
+// существование объекта — единственный факт, который нужен).
+func trayInstanceRunning(name string) bool {
+	p, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return false
+	}
+	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, p)
+	if h != 0 {
+		windows.CloseHandle(h)
+	}
+	return err == nil
+}
+
+// handoffIconState — целевое состояние своей иконки (чистая функция —
+// покрыта тестами): плагин запущен → своя иконка снимается (двойной иконки
+// нет); плагин закрыт → возвращается. changed=false — состояние не менялось,
+// Shell_NotifyIcon не дёргаем.
+func handoffIconState(pluginRunning, iconUp bool) (wantUp, changed bool) {
+	wantUp = !pluginRunning
+	return wantUp, wantUp != iconUp
+}
+
+// handoffLoop — горутина handoff: раз в 3 с сверяет факт жизни плагина со
+// своей иконкой и приводит их в соответствие.
+func (a *App) handoffLoop() {
+	for !a.quitting.Load() {
+		plugin := trayInstanceRunning(TrayInstanceMutex)
+		a.mu.Lock()
+		want, changed := handoffIconState(plugin, a.iconUp)
+		if changed {
+			if want {
+				a.addTrayIcon()
+			} else {
+				a.removeTrayIcon()
+				a.logf("tray: icon handed off to ZPUI-Tray plugin")
+			}
+		}
+		a.mu.Unlock()
+		time.Sleep(handoffEvery)
 	}
 }
 
@@ -471,24 +433,8 @@ func copyUTF16(dst []uint16, s string) {
 // confirmEngineStop — подтверждение полного выхода: диалог предупреждает,
 // что движок запрета будет выключен. true — пользователь согласился.
 // ConfirmEngineStop — экспортированная обёртка подтверждения полного
-// выхода (тонкий клиент ZPUI-Tray через MCP tray_action quit_full).
+// выхода (MCP tray_action quit_full и классическое меню зовут её).
 func ConfirmEngineStop() bool {
-	return confirmEngineStop()
-}
-
-// quitAfterFade — скрыть панель (fade 160 мс) и исполнить действие в фоне:
-// тяжёлые quit/restart-операции не блокируют STA-поток панели (иначе
-// Windows рисует ghost-копию — «серость»).
-func (t *App) quitAfterFade(action func()) {
-	t.quitting.Store(true)
-	t.hidePanel()
-	go func() {
-		time.Sleep(panelHideFade)
-		action()
-	}()
-}
-
-func confirmEngineStop() bool {
 	title, _ := windows.UTF16PtrFromString("ZPUI — Выход")
 	msg, _ := windows.UTF16PtrFromString(
 		"Полный выход выключит движок Запрета — обход блокировок остановится.\n\n" +
@@ -501,222 +447,23 @@ func confirmEngineStop() bool {
 	return err == nil && btn == idYes
 }
 
-// buildState — снимок состояния приложения для меню трея (R4: данные из
-// internal, тот же процесс, без сети).
-func (a *App) buildState() map[string]interface{} {
-	lang := "ru"
-	if a.cfg != nil {
-		lang = a.cfg.GetLanguage()
+func engineStateLabel(state, lang string) string {
+	ru := [...]string{"Работает", "Остановлен", "Запускается", "Перезапуск", "Ошибка"}
+	en := [...]string{"Running", "Stopped", "Starting", "Restarting", "Error"}
+	l := ru
+	if lang == "en" {
+		l = en
 	}
-
-	dl, ul := a.controller.TrafficSpeed()
-	return map[string]interface{}{
-		"lang":    lang,
-		"version": a.version,
-		"sandbox": a.sandbox,
-		"engine": map[string]interface{}{
-			"state":    a.controller.EngineState(),
-			"strategy": a.controller.EngineStrategy(),
-		},
-		"updates": map[string]interface{}{
-			"zpui":   a.controller.HasZPUIUpdateAvailable(),
-			"zapret": a.controller.HasZapretUpdateAvailable(),
-		},
-		"autostart":  a.controller.AutostartEnabled(),
-		"strategies": a.controller.Strategies(),
-		"theme":      a.controller.ResolvedTheme(),
-		"availability": map[string]interface{}{
-			"percent": a.controller.GetCachedResourcePercent(),
-		},
-		"speed": map[string]interface{}{
-			"down": dl,
-			"up":   ul,
-		},
-		"dns":       map[string]interface{}{"on": a.controller.DnsOn()},
-		"socks":     map[string]interface{}{"on": a.controller.SocksOn()},
-		"tg":        map[string]interface{}{"on": a.controller.TgOn()},
-		"dashboard": a.dashData(),
-	}
-}
-
-// dashData — снимок мини-дашборда с кэшем: DB-запросы истории доступности
-// не должны идти на каждый pushState (раз в ~минуту, интервал растягивается
-// экономным режимом).
-func (a *App) dashData() Dashboard {
-	if a.dashAt.IsZero() || time.Since(a.dashAt) >= power.Stretch(cacheEvery) {
-		a.dash = a.controller.TrayDashboard()
-		a.dashAt = time.Now()
-	}
-	return a.dash
-}
-
-// maybeCacheState — панель скрыта: освежаем кэш состояния, чтобы открытие
-// рисовало свежие данные до первого pushState.
-func (a *App) maybeCacheState() {
-	if !a.lastCache.IsZero() && time.Since(a.lastCache) < power.Stretch(cacheEvery) {
-		return
-	}
-	a.lastCache = time.Now()
-	st := a.buildState()
-	a.lastState = st
-	a.persistState()
-}
-
-// panelMessage — колбэк WebMessageReceived: HTML панели присылает JSON
-// {"type":"...","name":"...","arg":"..."} (выполняется на tray-потоке).
-func (a *App) panelMessage(message string) {
-	var m struct {
-		Type string `json:"type"`
-		Name string `json:"name"`
-		Arg  string `json:"arg"`
-		H    int    `json:"h"`
-	}
-	if json.Unmarshal([]byte(message), &m) != nil {
-		return
-	}
-	switch m.Type {
-	case "ready":
-		a.pageReady = true
-		a.logf("panel: page ready in %s", time.Since(a.startedAt).Round(time.Millisecond))
-		if !a.sandbox && a.lastState != nil {
-			// Мгновенный контент: последнее состояние рисуется до показа окна.
-			a.applyPanelTheme(a.lastState)
-			a.evalApply(a.lastState)
-		}
-		// Песочница показывает панель сразу после загрузки страницы; клик
-		// по иконке до готовности — открываем, если он ещё свежий.
-		if a.sandbox {
-			a.showMenu(a.anchor)
-		} else if a.pendingFresh() {
-			a.showMenu(a.pendingShow)
-			a.clearPending()
-			return
-		}
-		a.pushState()
-	case "action":
-		a.panelAction(m.Name, m.Arg)
-	case "view":
-		// Любое подменю (strategies/zapret) — фиксированный размер окна:
-		// resize из него игнорируется.
-		if m.Name == "menu" {
-			a.view = viewMenu
-		} else {
-			a.view = viewStrategies
-		}
-	case "resize":
-		a.onMenuResize(m.H)
-	}
-}
-
-// onMenuResize — HTML меню сообщает свою фактическую высоту (CSS px),
-// окно подгоняется под контент. Подменю стратегий размер окна не меняет
-// (список скроллится внутри фиксированной высоты).
-func (a *App) onMenuResize(h int) {
-	if a.view == viewStrategies {
-		return
-	}
-	if h < 80 {
-		h = 80
-	}
-	if h > menuHMax {
-		h = menuHMax
-	}
-	if h == a.menuH {
-		return
-	}
-	a.menuH = h
-	if a.panelMode == modeFull {
-		a.layoutPanel(menuW, a.menuH, a.anchor)
-	}
-}
-
-func (a *App) panelAction(name, arg string) {
-	switch name {
-	case "open":
-		// «Открыть ZPUI» из старого дискового HTML (components\tray) —
-		// просто открыть окно.
-		a.hidePanel()
-		a.controller.ShowWindow()
-	case "dns", "socks", "tg":
-		// Тумблеры вкладки «Запрет»: применяются сразу, панель не закрывается.
-		on := arg != "off"
-		go func() {
-			var err error
-			switch name {
-			case "dns":
-				err = a.controller.DnsSetEnabled(on)
-			case "socks":
-				err = a.controller.ProxySetEnabled(on)
-			case "tg":
-				err = a.controller.TgSetEnabled(on)
-			}
-			if err != nil {
-				a.logf("%s -> %v: %v", name, on, err)
-			}
-		}()
-		// Свежие состояния подтянутся на ближайшем тике (150 мс).
-		a.lastPush = time.Time{}
-	case "engine":
-		// Политика закрытия: панель остаётся открытой (закрывают только
-		// тумблер иконки и клик вне окна).
-		if a.controller.EngineState() == "running" {
-			a.controller.StopEngine()
-		} else {
-			a.controller.StartEngine()
-		}
-		a.lastPush = time.Time{}
-	case "app":
-		if arg != "restart" {
-			return
-		}
-		// Перезапуск закрывает процесс — панель уходит вместе с ним.
-		a.hidePanel()
-		a.controller.RestartAppTray()
-	case "setStrategy":
-		if arg == "" {
-			return
-		}
-		go func() {
-			if err := a.controller.ApplyStrategy(arg); err != nil {
-				a.logf("strategy %s: %v", arg, err)
-			}
-		}()
-		a.lastPush = time.Time{}
-	case "updateZpui":
-		a.controller.StartTrayUpdate("ZPUI")
-	case "updateZapret":
-		a.controller.StartTrayUpdate("zapret")
-	case "autostart":
-		go func() {
-			if err := a.controller.ToggleAutostart(); err != nil {
-				a.logf("autostart toggle failed: %v", err)
-			}
-		}()
-		a.lastPush = time.Time{}
-	case "quitSimple":
-		// Простой выход: закрыть приложение, движок/служба продолжают работать.
-		a.quitAfterFade(func() {
-			if a.sandbox {
-				a.controller.Quit()
-			} else {
-				a.controller.CloseApp()
-			}
-		})
-	case "quitFull":
-		// Полный выход: закрыть приложение, выключить движок, вернуть DNS.
-		a.quitAfterFade(func() {
-			if a.sandbox || confirmEngineStop() {
-				a.controller.Quit()
-			}
-		})
-	case "toggleMini":
-		if !a.sandbox {
-			return
-		}
-		if a.panelMode == modeMini {
-			a.showMenu(a.anchor)
-		} else {
-			a.showMini(a.anchor)
-		}
+	switch state {
+	case "running":
+		return l[0]
+	case "starting":
+		return l[2]
+	case "restarting":
+		return l[3]
+	case "error":
+		return l[4]
+	default:
+		return l[1]
 	}
 }

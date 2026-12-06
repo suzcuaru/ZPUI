@@ -1,10 +1,11 @@
-// ZPUI-Tray — тонкий клиент трея (спека
-// Документы/Задачи/2026-12-05-tray-thin-client.md, путь A, фаза 1).
-// Отдельное малое приложение: иконка в трее + панель (та же вёрстка
-// internal/tray/assets/index.html), живёт в трее даже когда ZPUI закрыт.
-// Данные и действия — через локальный MCP-сервер ZPUI
+// ZPUI-Tray — тонкий клиент трея (спеки
+// Документы/Задачи/2026-12-05-tray-thin-client.md и
+// Документы/Задачи/2026-12-06-tray-plugin-redesign.md).
+// Отдельное малое приложение: иконка в трее + панель 350×450 (embed —
+// internal/tray PanelHTML, либо стенд -panel-url), живёт в трее даже когда
+// ZPUI закрыт. Данные и действия — через локальный MCP-сервер ZPUI
 // (127.0.0.1:<порт>/mcp, Bearer-ключ из config.json); офлайн — панель
-// «ZPUI закрыт» с запуском ZPUI и выходом трея.
+// «ZPUI не запущен» с запуском ZPUI и выходом трея.
 
 package main
 
@@ -12,13 +13,16 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,11 +39,14 @@ import (
 //go:embed all:assets
 var assetsFS embed.FS
 
-const (
-	windowTitle    = "ZPUI-Tray"
-	panelW, panelH = 350, 540 // CSS-размер главного меню (.menu-view)
-	trayMutexName  = "Local\\ZPUI-Tray-Instance"
-)
+const windowTitle = "ZPUI-Tray"
+
+// Окно трея — ровно 350×450 (спека tray-plugin-redesign, DisableResize).
+const panelW, panelH = 350, 450
+
+// flPanelURL — стенд разработки: панель грузится с URL, а не из embed
+// (точка MCP подмешивается в query — см. panelHandler).
+var flPanelURL = flag.String("panel-url", "", "загрузить панель с URL стенда разработки вместо embed")
 
 func main() {
 	exePath, err := os.Executable()
@@ -47,8 +54,10 @@ func main() {
 		return
 	}
 	exeDir := filepath.Dir(exePath)
+	flag.Parse()
 
-	// Вторая иконка в трее недопустима: один экземпляр трея на сеанс.
+	// Вторая иконка в трее недопустима: один экземпляр трея на сеанс
+	// (мьютекс — общий контракт с базовым треем ZPUI, handoff).
 	if alreadyRunning() {
 		return
 	}
@@ -62,7 +71,7 @@ func main() {
 	if err != nil {
 		log.Warn("trayapp: icon asset missing", "error", err.Error())
 	}
-	app := &uiApp{conn: conn, host: host, cfg: cfg, log: log}
+	app := &uiApp{conn: conn, host: host, cfg: cfg, log: log, panelURL: strings.TrimSpace(*flPanelURL)}
 	app.icon = newTrayIcon(app, cfg.Language, iconData, log)
 
 	stub, err := fs.Sub(assetsFS, "assets")
@@ -101,9 +110,11 @@ func main() {
 	}
 }
 
-// alreadyRunning — именованный мьютекс единственного экземпляра трея.
+// alreadyRunning — именованный мьютекс единственного экземпляра трея
+// (имя — общий контракт internal/tray.TrayInstanceMutex, handoff базового
+// трея ZPUI снимает свою иконку по его появлению).
 func alreadyRunning() bool {
-	name, _ := winsys.UTF16PtrFromString(trayMutexName)
+	name, _ := winsys.UTF16PtrFromString(tray.TrayInstanceMutex)
 	h, err := winsys.CreateMutex(nil, false, name)
 	if h != 0 {
 		winsys.CloseHandle(h)
@@ -125,15 +136,16 @@ func newTrayLog(exeDir string) *slog.Logger {
 // ── uiApp: связка окна Wails, иконки трея и MCP-опроса ──
 
 type uiApp struct {
-	conn  *Connector
-	host  *App
-	cfg   trayConfig
-	log   *slog.Logger
-	icon  *trayIcon
-	ctx   context.Context
-	mu    sync.Mutex
-	hwnd  uintptr
-	visib bool
+	conn     *Connector
+	host     *App
+	cfg      trayConfig
+	log      *slog.Logger
+	icon     *trayIcon
+	panelURL string
+	ctx      context.Context
+	mu       sync.Mutex
+	hwnd     uintptr
+	visib    bool
 }
 
 func (a *uiApp) onStartup() func(context.Context) {
@@ -234,13 +246,20 @@ func (a *uiApp) togglePanel() {
 }
 
 // panelHandler — раздаёт панель и MCP-адаптер, пробрасывая точку MCP
-// (порт+ключ из config.json) в window.__TRAY_MCP до старта клиента.
+// (порт+ключ из config.json). С флагом -panel-url корень отдаёт 302 на
+// стенд разработки, добавляя в query mcpPort/mcpToken (те же значения, что
+// в режиме embed инжектятся в window.__TRAY_MCP); клиентский скрипт
+// mcp-tray-client.js раздаётся всегда из embed.
 func (a *uiApp) panelHandler() http.Handler {
 	html := trayMcpHTML(a.cfg.mcpPort(), a.cfg.Mcp.Key)
 	js := tray.PanelClientJS()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch strings.Trim(r.URL.Path, "/") {
 		case "", "index.html":
+			if a.panelURL != "" {
+				http.Redirect(w, r, withMcpQuery(a.panelURL, a.cfg.mcpPort(), a.cfg.Mcp.Key), http.StatusFound)
+				return
+			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store, must-revalidate")
 			_, _ = io.WriteString(w, html)
@@ -251,6 +270,20 @@ func (a *uiApp) panelHandler() http.Handler {
 			http.NotFound(w, r)
 		}
 	})
+}
+
+// withMcpQuery — добавляет (или перезаписывает) в URL стенда query-параметры
+// точки MCP; протокол парсинга панели — window.__TRAY_MCP / URL-параметры.
+func withMcpQuery(rawURL string, port int, token string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	q := u.Query()
+	q.Set("mcpPort", strconv.Itoa(port))
+	q.Set("mcpToken", token)
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 // trayMcpHTML — панель с инжектом window.__TRAY_MCP перед клиентским

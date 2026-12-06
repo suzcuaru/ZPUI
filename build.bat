@@ -345,6 +345,7 @@ echo [WARN] ZPUI-Extension-Setup build failed, skipping
 REM --- Tray component: самостоятельный процесс ZPUI-Tray.exe (тонкий клиент
 REM     панели) + index.html панели. Обе битности. ВАЖНО: echo без круглых
 REM     скобок внутри блоков.
+call :tray_front
 mkdir "%VERDIR%\x86\components\tray" 2>nul
 mkdir "%VERDIR%\x64\components\tray" 2>nul
 set "GOOS=windows"
@@ -854,6 +855,7 @@ goto comp_finish
 set "CDIST=%BAT_DIR%dist\components\tray\%VER_TRAY%"
 if exist "%CDIST%" rmdir /s /q "%CDIST%"
 mkdir "%CDIST%" 2>nul
+call :tray_front
 set "GOOS=windows"
 set "GOARCH=amd64"
 go build -trimpath -tags desktop,production -ldflags "-s -w -H windowsgui" -o "%CDIST%\ZPUI-Tray.exe" .\cmd\trayapp
@@ -929,6 +931,33 @@ copy /y "build\bin\ZPUI.exe" "%CDIST%\ZPUI.exe" > nul
 call :comp_manifest app "%VERSION%"
 echo   [OK] app v%VERSION% -> %CDIST%
 goto comp_finish
+
+:tray_front
+REM --- Панель трея: React+Vite сборка из соседнего проекта ../ZPUI-Tray
+REM     (самодостаточный dist/index.html). НЕ валит сборку: при ошибке
+REM     остаётся предыдущая embed-копия.
+if not exist "%BAT_DIR%..\ZPUI-Tray\package.json" (
+    echo [WARN] ZPUI-Tray sources not found - panel embed stays as-is >> "%BUILDLOG%"
+    echo [WARN] ZPUI-Tray sources not found - panel embed stays as-is
+    goto :eof
+)
+echo   [..] Building ZPUI-Tray panel...
+pushd "%BAT_DIR%..\ZPUI-Tray"
+call npm install --silent 2>nul
+call npm run build
+set "TRAYFRONT_RC=!errorlevel!"
+popd
+if not "!TRAYFRONT_RC!"=="0" (
+    echo [WARN] ZPUI-Tray panel build failed - panel embed stays as-is >> "%BUILDLOG%"
+    echo [WARN] ZPUI-Tray panel build failed - panel embed stays as-is
+    goto :eof
+)
+if exist "%BAT_DIR%..\ZPUI-Tray\dist\index.html" (
+    copy /y "%BAT_DIR%..\ZPUI-Tray\dist\index.html" "%BAT_DIR%internal\tray\assets\index.html" > nul
+    echo   [OK] ZPUI-Tray panel -^> internal\tray\assets\index.html >> "%BUILDLOG%"
+    echo   [OK] ZPUI-Tray panel copied to internal\tray\assets\index.html
+)
+goto :eof
 
 :comp_manifest
 go run ./cmd/buildtool manifest --component %~1 --version %~2 --root "%BAT_DIR:~0,-1%"

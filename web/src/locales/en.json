@@ -1599,7 +1599,9 @@
     "autoInstallUpdatesDesc": "The app downloads available updates and applies them on its next launch",
     "compAvailable": "Available",
     "compUpdate": "Update",
-    "compUpdateStarted": "Component update started"
+    "compUpdateStarted": "Component update started",
+    "compAuto": "Auto",
+    "compModeTip": "Auto-update: the component updates itself when new versions are released"
   },
   "themeEditor": {
     "title": "Custom theme",

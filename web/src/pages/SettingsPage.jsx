@@ -26,6 +26,9 @@ import Select from '../components/ui/Select';
 const POWER_LEVEL_KEYS = ['settings.powerLow', 'settings.powerMedium', 'settings.powerMax'];
 const POWER_THRESHOLDS = [0, -1, 50, 45, 40, 35, 30, 25, 20, 15, 10];
 const EXT_INFO_ROUTE = '/api/extension/info';
+// Компонентные ряды панели обновлений (R6): карточка видна всегда —
+// версия или «—», режим авто/вручную тумблером (решение владельца 06.12).
+const COMP_UPD_IDS = ['tray', 'tgproxy', 'service'];
 
 function thresholdLabel(threshold, t) {
   if (threshold === 0) return t('settings.powerThresholdAlways');
@@ -48,9 +51,10 @@ export default function SettingsPage({ status, onOpenLogs }) {
   const [syncInfo, setSyncInfo] = useState(null); // канал ZPUI Sync: recommended для карточки ZAPRET
   const [updSource, setUpdSource] = useState(null); // источник обновлений: auto/server/yandex/github/ghproxy
   const [extInfo, setExtInfo] = useState(null); // браузерный плагин: пакет, версии, обновление (/api/extension/info)
-  // Компонентные обновления (tray/tgproxy/service): /api/updates/components.
-  // Биндингов go-агента может ещё не быть — api() вернёт null → ряды скрыты.
+  // Компонентные обновления (tray/tgproxy/service): /api/updates/components
+  // + per-component статус (update_needed/mode). Ряды видны всегда.
   const [compUpd, setCompUpd] = useState(null);
+  const [compModeBusy, setCompModeBusy] = useState(null); // id компонента со спиннером тумблера
   // Оптимистичные оверлеи тумблера автозапуска и режима службы: сами значения
   // приходят из /api/status мгновенно (конфиг и кэш бэкенда), оверлей держится
   // до подтверждения очередным тиком статуса — скелетоны не нужны.
@@ -113,18 +117,30 @@ export default function SettingsPage({ status, onOpenLogs }) {
       return;
     }
     const raw = r.components !== undefined ? r.components : r;
+    let map = null;
     if (Array.isArray(raw)) {
-      const map = {};
+      map = {};
       for (const c of raw) {
         const key = c.name || c.id;
         if (key) map[key] = c;
       }
-      setCompUpd(map);
     } else if (raw && typeof raw === 'object') {
-      setCompUpd(raw);
-    } else {
-      setCompUpd(null);
+      map = { ...raw };
     }
+    if (!map) {
+      setCompUpd(null);
+      return;
+    }
+    // Живой статус per-компонента (update_needed/mode/blocked_reason/busy):
+    // без него ряд молча деградирует до «актуально». Ошибка статуса не
+    // валидна как fatal — ряд остаётся на данных каталога.
+    await Promise.all(COMP_UPD_IDS.map(async (id) => {
+      const s = await api('GET', '/api/updates/component/status?id=' + encodeURIComponent(id));
+      if (s && !s.error) {
+        map[id] = { ...(map[id] || { id, version: s.version }), ...s, id };
+      }
+    }));
+    setCompUpd(map);
   };
 
   const updateComponent = async (name) => {
@@ -136,6 +152,19 @@ export default function SettingsPage({ status, onOpenLogs }) {
     }
     showToast(t('settings.compUpdateStarted'), 'success');
     loadCompUpd();
+  };
+
+  const setComponentMode = async (name, mode) => {
+    // R12: авто/вручную per-компонент. Оптимистично в compUpd, следующий
+    // тик статуса подтвердит (setCompUpd здесь — только мгновенный отклик).
+    setCompModeBusy(name);
+    const r = await api('POST', '/api/updates/component/mode', { id: name, mode });
+    setCompModeBusy(null);
+    if (!r || r.error) {
+      showToast((r && r.error) || t('toast.requestFailed'), 'error');
+      return;
+    }
+    setCompUpd((prev) => (prev ? { ...prev, [name]: { ...(prev[name] || {}), mode } } : prev));
   };
 
   const loadExtInfo = async () => {
@@ -714,15 +743,16 @@ export default function SettingsPage({ status, onOpenLogs }) {
             t={t}
           />
 
-          {['tray', 'tgproxy', 'service'].map((name) => {
+          {COMP_UPD_IDS.map((name) => {
             const c = compUpd ? compUpd[name] : null;
-            if (!c || (!c.version && !c.latest && !c.update_needed)) return null;
             return (
               <ComponentUpdateCard
                 key={name}
                 name={name}
-                info={c}
+                info={c || {}}
                 onUpdate={() => updateComponent(name)}
+                onMode={setComponentMode}
+                modeBusy={compModeBusy}
                 t={t}
               />
             );
@@ -1007,15 +1037,17 @@ function SimpleUpdateCard({ name, current, latest, checkState, updateNeeded, dow
 }
 
 // ComponentUpdateCard — ряд компонентного обновления (Трей/TG-прокси/
-// Служба) в панели «Обновления»: версия, статус по правилу владельца
-// (update_needed считает бэкенд — при новом ПРИЛОЖЕНИИ компонентные
+// Служба) в панели «Обновления»: ряд виден ВСЕГДА (версия или «—»),
+// тумблер авто/вручную (R12, mode считает бэкенд), статус по правилу
+// владельца (update_needed — при новом ПРИЛОЖЕНИИ компонентные
 // предложения не показываются), «Обновить» через тихий установщик.
 // blocked_reason — человекочитаемая причина от бэка (например, git-фолбэк).
-function ComponentUpdateCard({ name, info, onUpdate, t }) {
+function ComponentUpdateCard({ name, info, onUpdate, onMode, modeBusy, t }) {
   const names = { tray: 'ZPUI-Tray', tgproxy: 'TG-прокси', service: 'ZPUI-Service' };
   const fmtVer = (v) => (v ? (v.startsWith('v') ? v : 'v' + v) : '—');
   const need = info.update_needed === true;
   const blocked = !!info.blocked_reason;
+  const auto = info.mode !== 'manual';
 
   return (
     <div className="upd-card">
@@ -1033,6 +1065,15 @@ function ComponentUpdateCard({ name, info, onUpdate, t }) {
         {blocked && <span className="upd-ext-sub">{info.blocked_reason}</span>}
       </div>
       <div className="upd-actions">
+        <span className="upd-mode" data-tooltip={t('settings.compModeTip')}>
+          <Switch
+            checked={auto}
+            hideState
+            label={t('settings.compAuto')}
+            loading={modeBusy === name}
+            onChange={() => onMode(name, auto ? 'manual' : 'auto')}
+          />
+        </span>
         {need ? (
           <>
             <span className="upd-status available">{t('settings.compAvailable')}</span>

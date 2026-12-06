@@ -56,6 +56,7 @@ func (a *App) mcpTrayState() map[string]interface{} {
 		"socks":     map[string]interface{}{"on": a.SocksOn()},
 		"tg":        map[string]interface{}{"on": a.TgOn()},
 		"dashboard": a.cachedTrayDashboard(),
+		"settings":  a.mcpTraySettingsState(),
 	})
 }
 
@@ -79,9 +80,10 @@ const (
 )
 
 type trayAct struct {
-	kind string
-	arg  string
-	on   bool
+	kind    string
+	arg     string
+	on      bool
+	confirm bool
 }
 
 // resolveTrayAction — канонизация имени и аргумента действия.
@@ -145,6 +147,18 @@ func resolveTrayAction(name, arg string) (trayAct, error) {
 	}
 }
 
+// quitFullConfirm — подтверждение quit_full из arg: панель присылает
+// {confirm: true} (свой React-confirm, нативный диалог не нужен). Отсутствие
+// arg / не-объект / нет ключа — подтверждения нет.
+func quitFullConfirm(arg interface{}) bool {
+	m, ok := arg.(map[string]interface{})
+	if !ok {
+		return false
+	}
+	b, _ := m["confirm"].(bool)
+	return b
+}
+
 // mcpTrayAction — исполнение tray_action поверх существующих методов (те же
 // пути, что у host-трея и других MCP-инструментов). Медленные применения
 // (DNS/стратегия/автозапуск) — в фоне: свежее состояние подтянется на
@@ -155,6 +169,9 @@ func (a *App) mcpTrayAction(args map[string]interface{}) (interface{}, error) {
 	t, err := resolveTrayAction(name, arg)
 	if err != nil {
 		return nil, err
+	}
+	if t.kind == actQuitFull {
+		t.confirm = quitFullConfirm(args["arg"])
 	}
 	return a.runTrayAction(t), nil
 }
@@ -222,11 +239,12 @@ func (a *App) runTrayAction(t trayAct) map[string]interface{} {
 		a.CloseApp()
 		return okResp()
 	case actQuitFull:
-		// Разрушительное действие: то же подтверждение, что у host-трея,
-		// но в фоне — MCP-вызов не должен ждать ответа диалога.
+		// Разрушительное действие: confirm из панели — сразу честный полный
+		// выход; без него — то же нативное подтверждение, что у классического
+		// меню трея. В фоне — MCP-вызов не должен ждать ответа диалога.
 		go func() {
-			if tray.ConfirmEngineStop() {
-				a.Quit()
+			if t.confirm || tray.ConfirmEngineStop() {
+				a.FullExit()
 			}
 		}()
 		return okResp()

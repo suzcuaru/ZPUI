@@ -48,7 +48,9 @@ function makeApp(info, accountMe) {
     GetComponents: vi.fn().mockResolvedValue(
       info && info.compUpdates !== undefined ? { components: info.compUpdates } : null,
     ),
+    GetComponentUpdateStatus: vi.fn().mockResolvedValue(null),
     UpdateComponent: vi.fn().mockResolvedValue({ status: 'ok' }),
+    SetComponentUpdateMode: vi.fn().mockResolvedValue({ status: 'ok' }),
     SetConfig: vi.fn().mockResolvedValue({ status: 'ok' }),
   };
 }
@@ -170,11 +172,11 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     expect(screen.queryByRole('tab', { name: 'Данные и диагностика' })).toBeNull();
   });
 
-  it('компонентные ряды: tray/tgproxy/service, «Обновить» гонит UpdateComponent(id)', async () => {
+  it('компонентные ряды: tray/tgproxy/service, «Обновить» гонит UpdateComponent(id), тумблер режима гонит SetComponentUpdateMode', async () => {
     const app = makeApp(INFO({
       compUpdates: {
-        tray: { version: '1.0.0', latest: '1.1.0', update_needed: true },
-        tgproxy: { version: '2.0.0', latest: '2.0.0', update_needed: false },
+        tray: { version: '1.0.0', latest: '1.1.0', update_needed: true, mode: 'auto' },
+        tgproxy: { version: '2.0.0', latest: '2.0.0', update_needed: false, mode: 'manual' },
         service: { version: '', latest: '', update_needed: false },
       },
     }));
@@ -188,16 +190,26 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     fireEvent.click(updBtn);
     // биндинг go-агента передаёт в UpdateComponent строку id компонента
     await waitFor(() => expect(app.UpdateComponent).toHaveBeenCalledWith('tray'));
+    // тумблер авто/вручную: у tray mode=auto → клик ставит manual
+    // (тумблер «Авто» у каждого компонентного ряда, tray — первый)
+    const sw = screen.getAllByRole('switch', { name: 'Авто' })[0];
+    fireEvent.click(sw);
+    await waitFor(() => expect(app.SetComponentUpdateMode).toHaveBeenCalledWith('tray', 'manual'));
   });
 
-  it('нет данных компонентных обновлений (биндинга нет): ряды скрыты', async () => {
+  it('нет данных компонентных обновлений: ряды всё равно видны, версия «—», режим авто по умолчанию', async () => {
     const app = makeApp(INFO());
     window.go = { app: { App: app } };
     renderPage();
     await waitFor(() => expect(app.GetExtensionInfo).toHaveBeenCalled());
-    expect(screen.queryByText('ZPUI-Tray')).toBeNull();
-    expect(screen.queryByText('TG-прокси')).toBeNull();
-    expect(screen.queryByText('ZPUI-Service')).toBeNull();
+    expect(screen.getByText('ZPUI-Tray')).toBeTruthy();
+    expect(screen.getByText('TG-прокси')).toBeTruthy();
+    expect(screen.getByText('ZPUI-Service')).toBeTruthy();
+    const switches = screen.getAllByRole('switch', { name: 'Авто' });
+    expect(switches.length).toBe(3);
+    for (const sw of switches) {
+      expect(sw.getAttribute('aria-checked')).toBe('true');
+    }
   });
 
   it('поведение и запуск: «Проверка обновлений» нет, «Авто-установка обновлений» пишет auto_install_updates', async () => {

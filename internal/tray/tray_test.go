@@ -1,8 +1,12 @@
+//go:build windows
+
 package tray
 
 import (
 	"encoding/binary"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 // buildTestICO собирает .ico-контейнер с заданными кадрами (w,h,bpp).
@@ -103,42 +107,6 @@ func TestPickIconImageRejectsGarbage(t *testing.T) {
 	}
 }
 
-func TestBuildStateShape(t *testing.T) {
-	a := New(nil, nil, sandboxController{}, "9.9.9", nil)
-	st := a.buildState()
-	if st["version"] != "9.9.9" {
-		t.Fatalf("version: %v", st["version"])
-	}
-	if st["lang"] != "ru" {
-		t.Fatalf("lang default: %v", st["lang"])
-	}
-	if st["autostart"] != true {
-		t.Fatalf("autostart: %v", st["autostart"])
-	}
-	av := st["availability"].(map[string]interface{})
-	if av["percent"] != 87 {
-		t.Fatalf("percent: %v", av["percent"])
-	}
-	e := st["engine"].(map[string]interface{})
-	if e["state"] != "running" {
-		t.Fatalf("engine state: %v", e["state"])
-	}
-	if e["strategy"] != "general (ALT13)" {
-		t.Fatalf("engine strategy: %v", e["strategy"])
-	}
-	strats := st["strategies"].([]Strategy)
-	if len(strats) == 0 || !strats[0].Current {
-		t.Fatalf("strategies: %v", strats)
-	}
-	if _, ok := st["speed"].(map[string]interface{}); !ok {
-		t.Fatal("speed missing")
-	}
-	upd := st["updates"].(map[string]interface{})
-	if !upd["zapret"].(bool) || upd["zpui"].(bool) {
-		t.Fatalf("updates flags: %v", upd)
-	}
-}
-
 func TestEngineStateLabel(t *testing.T) {
 	cases := map[string]string{
 		"running":    "Работает",
@@ -155,5 +123,107 @@ func TestEngineStateLabel(t *testing.T) {
 	}
 	if got := engineStateLabel("running", "en"); got != "Running" {
 		t.Fatalf("en running: %q", got)
+	}
+}
+
+// TestMenuItems — состав и подписи нативного меню: 4 пункта + разделитель,
+// «Открыть» — default, язык приложения выбирает словарь.
+func TestMenuItems(t *testing.T) {
+	ru := menuItems("ru")
+	wantRu := []string{"Открыть ZPUI", "Перезапустить", "", "Выход", "Полный выход"}
+	if len(ru) != len(wantRu) {
+		t.Fatalf("ru items: %d", len(ru))
+	}
+	for i, it := range ru {
+		if it.Label != wantRu[i] {
+			t.Errorf("ru[%d] label: %q, want %q", i, it.Label, wantRu[i])
+		}
+	}
+	if !ru[0].Default || ru[0].ID != menuCmdOpen {
+		t.Fatalf("first item must be default Open: %+v", ru[0])
+	}
+	if ru[2].ID != 0 {
+		t.Fatalf("third item must be separator: %+v", ru[2])
+	}
+
+	en := menuItems("en")
+	wantEn := []string{"Open ZPUI", "Restart", "", "Quit", "Full exit"}
+	for i, it := range en {
+		if it.Label != wantEn[i] {
+			t.Errorf("en[%d] label: %q, want %q", i, it.Label, wantEn[i])
+		}
+	}
+	// Неизвестный язык — русский (дефолт).
+	if menuItems("fr")[0].Label != wantRu[0] {
+		t.Fatal("unknown lang must fall back to ru")
+	}
+}
+
+// TestMenuActionMapping — маппинг id пункта меню → действие.
+func TestMenuActionMapping(t *testing.T) {
+	cases := map[uint32]string{
+		menuCmdOpen:       "open",
+		menuCmdRestart:    "restart",
+		menuCmdQuitSimple: "quit_simple",
+		menuCmdQuitFull:   "quit_full",
+		0:                 "", // разделитель
+		99:                "", // неизвестный id
+	}
+	for id, want := range cases {
+		if got := menuAction(id); got != want {
+			t.Errorf("menuAction(%d): got %q, want %q", id, got, want)
+		}
+	}
+	// Каждому не-разделителю пунктов меню отвечает известное действие.
+	for _, it := range menuItems("ru") {
+		if it.ID == 0 {
+			continue
+		}
+		if menuAction(it.ID) == "" {
+			t.Errorf("menu item %q has no action", it.Label)
+		}
+	}
+}
+
+// TestHandoffIconState — чистая логика handoff: плагин запущен → своя иконка
+// снимается; закрыт → возвращается; changed=false — Shell_NotifyIcon не
+// дёргаем (не спамить при неизменном состоянии).
+func TestHandoffIconState(t *testing.T) {
+	cases := []struct {
+		plugin, up     bool
+		wantUp, change bool
+	}{
+		{plugin: true, up: true, wantUp: false, change: true},   // плагин встал — снять свою
+		{plugin: true, up: false, wantUp: false, change: false}, // уже снята — не трогать
+		{plugin: false, up: true, wantUp: true, change: false},  // своя стоит — не трогать
+		{plugin: false, up: false, wantUp: true, change: true},  // плагин ушёл — вернуть
+	}
+	for i, c := range cases {
+		want, changed := handoffIconState(c.plugin, c.up)
+		if want != c.wantUp || changed != c.change {
+			t.Errorf("case %d (plugin=%v up=%v): got (%v,%v), want (%v,%v)",
+				i, c.plugin, c.up, want, changed, c.wantUp, c.change)
+		}
+	}
+}
+
+// TestTrayInstanceRunning — детект по реальному kernel-мьютексу: создали →
+// жив, закрыли последний хендл → объекта нет.
+func TestTrayInstanceRunning(t *testing.T) {
+	name := `Local\ZPUI-Tray-Instance-Test-5f3a`
+	if trayInstanceRunning(name) {
+		t.Fatal("absent mutex must not be reported running")
+	}
+	p, _ := windows.UTF16PtrFromString(name)
+	h, err := windows.CreateMutex(nil, false, p)
+	if err != nil || h == 0 {
+		t.Fatalf("CreateMutex: %v", err)
+	}
+	if !trayInstanceRunning(name) {
+		t.Error("created mutex must be detected")
+	}
+	windows.CloseHandle(h)
+	if trayInstanceRunning(name) {
+		t.Error("closed mutex must not be detected")
 	}
 }

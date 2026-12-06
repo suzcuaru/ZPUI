@@ -133,8 +133,12 @@ func (a *App) mcpTools() []mcpserver.Tool {
 		{Name: "tray_get_state", Description: "Состояние для трей-панели ZPUI-Tray: движок, стратегия, обновления, автозапуск, доступность, скорость, DNS/SOCKS/TG, язык и тема.", InputSchema: obj(nil)},
 		{Name: "tray_action", Description: "Действие из трей-панели: engine (start/stop), dns/socks/tg (on/off), set_strategy (arg — имя файла), autostart, open, open_updates, restart_app, quit_simple, quit_full.", InputSchema: obj(map[string]interface{}{
 			"name": str("действие: engine | dns | socks | tg | set_strategy | autostart | open | open_updates | restart_app | quit_simple | quit_full"),
-			"arg":  str("аргумент действия: start/stop, on/off, имя стратегии"),
+			"arg":  str("аргумент действия: start/stop, on/off, имя стратегии; для quit_full — объект {confirm: bool}"),
 		}, "name")},
+		{Name: "tray_settings_set", Description: "Настройка из панели трея (вкладка «Управление»): lang (ru|en), sound, autostart, start_minimized, close_to_tray, auto_install_updates, socks_auto, tg_auto, power_saving (bool), check_interval (5m|10m|15m|30m). Читается обратно в tray_get_state.settings.", InputSchema: obj(map[string]interface{}{
+			"key":   str("ключ: lang | sound | autostart | start_minimized | close_to_tray | auto_install_updates | socks_auto | tg_auto | power_saving | check_interval"),
+			"value": map[string]interface{}{"description": "значение: boolean для тумблеров, строка для lang и check_interval"},
+		}, "key")},
 	}
 }
 
@@ -327,6 +331,8 @@ func (a *App) mcpDispatch(name string, args map[string]interface{}) (interface{}
 		return a.mcpTrayState(), nil
 	case "tray_action":
 		return a.mcpTrayAction(args)
+	case "tray_settings_set":
+		return a.mcpTraySettingsSet(args)
 	}
 	return nil, fmt.Errorf("неизвестный инструмент: %s", name)
 }
