@@ -10,6 +10,7 @@ set "VER_TGPROXY="
 set "VER_SERVICE="
 set "VER_EXT="
 set "VER_TRAY="
+set "VER_SMARTTUNE="
 
 if not exist "%BAT_DIR%versions.txt" (
     echo [ERROR] versions.txt not found
@@ -27,6 +28,7 @@ for /f "usebackq tokens=1,* delims==" %%a in ("%BAT_DIR%versions.txt") do (
     if "!key!"=="service" set "VER_SERVICE=!val!"
     if "!key!"=="extension" set "VER_EXT=!val!"
     if "!key!"=="tray" set "VER_TRAY=!val!"
+    if "!key!"=="smarttune" set "VER_SMARTTUNE=!val!"
     if "!key!"=="server" set "SERVER_URL=!val!"
 )
 
@@ -39,6 +41,7 @@ if not defined VERSION (
 if not defined VER_SERVICE set "VER_SERVICE=1.0.0"
 if not defined VER_EXT set "VER_EXT=1.0.0"
 if not defined VER_TRAY set "VER_TRAY=1.0.0"
+if not defined VER_SMARTTUNE set "VER_SMARTTUNE=0.0.0"
 
 REM === Мьютекс сборки: две одновременные сборки (параллельные сессии) молча
 REM === ломают dist и payload — вторая должна валиться сразу.
@@ -75,18 +78,19 @@ echo   TgProxy:    %VER_TGPROXY% (tg-ws-proxy upstream)
 echo   Service:    %VER_SERVICE%
 echo   Extension:  %VER_EXT%
 echo   Tray:       %VER_TRAY%
+echo   SmartTune:  %VER_SMARTTUNE%
 
-REM === Build target: build.bat [full|app|tray|tgproxy|service|extension] ===
+REM === Build target: build.bat [full|app|tray|tgproxy|service|extension|smarttune] ===
 REM     Без аргумента — полная сборка (приложение + все компоненты).
 REM     Компонентные цели собирают один компонент в dist\components\<id>\<ver>.
 set "TARGET=%~1"
 if not defined TARGET set "TARGET=full"
 if /i "%TARGET%"=="all" set "TARGET=full"
 set "TARGET_OK=0"
-for %%t in (full app tray tgproxy service extension) do if /i "%TARGET%"=="%%t" set "TARGET_OK=1"
+for %%t in (full app tray tgproxy service extension smarttune) do if /i "%TARGET%"=="%%t" set "TARGET_OK=1"
 if "%TARGET_OK%"=="0" (
     echo [ERROR] unknown build target "%TARGET%"
-    echo         targets: full ^(default^), app, tray, tgproxy, service, extension
+    echo         targets: full ^(default^), app, tray, tgproxy, service, extension, smarttune
     rmdir /s /q "%BUILDLOCK%" 2>nul
     exit /b 1
 )
@@ -94,6 +98,7 @@ if /i "%TARGET%"=="tray" goto :comp_tray
 if /i "%TARGET%"=="tgproxy" goto :comp_tgproxy
 if /i "%TARGET%"=="service" goto :comp_service
 if /i "%TARGET%"=="extension" goto :comp_extension
+if /i "%TARGET%"=="smarttune" goto :comp_smarttune
 if /i "%TARGET%"=="app" goto :comp_app
 echo [INFO] Build target: full ^(app + all components^)
 
@@ -373,6 +378,22 @@ set "GOARCH=386"
 
 :tray_done
 
+REM --- SmartTune component: правила авто-тюнера SMART (данные, без exe).
+REM     Источник движка — embedded-копия в exe; этот файл — обновляемый
+REM     компонент с более свежей политикой. В оба дерева dist.
+if exist "%BAT_DIR%internal\smarttune\rules.json" (
+    for %%a in (x86 x64) do (
+        mkdir "%VERDIR%\%%a\components\smarttune" 2>nul
+        copy /y "%BAT_DIR%internal\smarttune\rules.json" "%VERDIR%\%%a\components\smarttune\rules.json" > nul
+        echo %VER_SMARTTUNE% > "%VERDIR%\%%a\components\smarttune\version.txt"
+    )
+    echo   [OK] smarttune rules v%VER_SMARTTUNE% ^(data component^) >> "%BUILDLOG%"
+    echo   [OK] smarttune rules v%VER_SMARTTUNE% (data component)
+) else (
+    echo [WARN] smarttune rules.json not found - tuner runs on embedded defaults >> "%BUILDLOG%"
+    echo [WARN] smarttune rules.json not found - tuner runs on embedded defaults
+)
+
 REM --- TgProxy component: headless-мост Telegram из родной кодовой базы
 REM     tg-ws-proxy, без правок их файлов. Собирается integration\build.bat
 REM     проекта ..\ZPUI-TgProxy; версия берётся из proxy\__init__.py апстрима.
@@ -508,7 +529,7 @@ if exist "%BAT_DIR%.agents\skills\zpui-mcp\SKILL.md" (
     copy /y "%BAT_DIR%.agents\skills\zpui-mcp\SKILL.md" "%VERDIR%\x86\skills\zpui-mcp\SKILL.md" > nul
     copy /y "%BAT_DIR%.agents\skills\zpui-mcp\SKILL.md" "%VERDIR%\x64\skills\zpui-mcp\SKILL.md" > nul
 )
-powershell -NoProfile -Command "$j=[ordered]@{zpui='%VERSION%';build='%BUILDNUM%';tgproxy='%VER_TGPROXY%';service='%VER_SERVICE%';extension='%VER_EXT%';tray='%VER_TRAY%'}|ConvertTo-Json; foreach($p in @('%VERDIR%\versions.json','%VERDIR%\x86\versions.json','%VERDIR%\x64\versions.json')){[IO.File]::WriteAllText($p,$j,(New-Object Text.UTF8Encoding $false))}"
+powershell -NoProfile -Command "$j=[ordered]@{zpui='%VERSION%';build='%BUILDNUM%';tgproxy='%VER_TGPROXY%';service='%VER_SERVICE%';extension='%VER_EXT%';tray='%VER_TRAY%';smarttune='%VER_SMARTTUNE%'}|ConvertTo-Json; foreach($p in @('%VERDIR%\versions.json','%VERDIR%\x86\versions.json','%VERDIR%\x64\versions.json')){[IO.File]::WriteAllText($p,$j,(New-Object Text.UTF8Encoding $false))}"
 if errorlevel 1 (echo [ERROR] versions.json generation failed >> "%BUILDLOG%" & echo [ERROR] versions.json generation failed & timeout /t 10 > nul & exit /b 1)
 echo Done.
 echo.
@@ -801,6 +822,7 @@ if exist "%VERDIR%\x64\components\tray\ZPUI-Tray.exe" (echo   [OK] tray      v%V
 if exist "%VERDIR%\x64\components\tgproxy\ZPUI-TgProxy.exe" (echo   [OK] tgproxy   v%VER_TGPROXY%  ZPUI-TgProxy.exe) else (echo   [--] tgproxy   v%VER_TGPROXY%  not built)
 if exist "%VERDIR%\x64\components\service\ZPUI-Service.exe" (echo   [OK] service   v%VER_SERVICE%  ZPUI-Service.exe) else (echo   [--] service   v%VER_SERVICE%  not built)
 if exist "%VERDIR%\x64\components\extension\zpui-extension.crx" (echo   [OK] extension v%VER_EXT%  zpui-extension.crx) else (echo   [--] extension v%VER_EXT%  not built)
+if exist "%VERDIR%\x64\components\smarttune\rules.json" (echo   [OK] smarttune v%VER_SMARTTUNE%  rules.json ^(data^)) else (echo   [--] smarttune v%VER_SMARTTUNE%  not built)
 echo   versions.json
 echo   checksums.sha256
 echo.
@@ -849,6 +871,26 @@ if errorlevel 1 goto comp_error
 set "GOARCH="
 call :comp_manifest service "%VER_SERVICE%"
 echo   [OK] service v%VER_SERVICE% -> %CDIST%
+goto comp_finish
+
+:comp_smarttune
+REM --- Компонент smarttune: правила авто-тюнера (данные). Артефакт —
+REM     rules.json + version.txt + manifest.json + smarttune.zip
+REM     (release-component.bat ждёт zip артефакта сборки).
+set "CDIST=%BAT_DIR%dist\components\smarttune\%VER_SMARTTUNE%"
+if exist "%CDIST%" rmdir /s /q "%CDIST%"
+mkdir "%CDIST%" 2>nul
+if not exist "%BAT_DIR%internal\smarttune\rules.json" (
+    echo [ERROR] internal\smarttune\rules.json not found
+    goto comp_error
+)
+copy /y "%BAT_DIR%internal\smarttune\rules.json" "%CDIST%\rules.json" > nul
+call :comp_manifest smarttune "%VER_SMARTTUNE%"
+powershell -NoProfile -Command "Compress-Archive -Path (Get-ChildItem -File '%CDIST%' | Where-Object { $_.Name -ne 'smarttune.zip' }).FullName -DestinationPath '%CDIST%\smarttune.zip' -Force" > nul 2>nul
+if not exist "%CDIST%\smarttune.zip" (
+    echo [WARN] smarttune.zip packing failed - release will repack
+)
+echo   [OK] smarttune v%VER_SMARTTUNE% -> %CDIST%
 goto comp_finish
 
 :comp_tray
@@ -954,8 +996,9 @@ if not "!TRAYFRONT_RC!"=="0" (
 )
 if exist "%BAT_DIR%..\ZPUI-Tray\dist\index.html" (
     copy /y "%BAT_DIR%..\ZPUI-Tray\dist\index.html" "%BAT_DIR%internal\tray\assets\index.html" > nul
-    echo   [OK] ZPUI-Tray panel -^> internal\tray\assets\index.html >> "%BUILDLOG%"
-    echo   [OK] ZPUI-Tray panel copied to internal\tray\assets\index.html
+    copy /y "%BAT_DIR%..\ZPUI-Tray\dist\index.html" "%BAT_DIR%cmd\trayapp\assets\index.html" > nul
+    echo   [OK] ZPUI-Tray panel -^> internal\tray\assets + cmd\trayapp\assets >> "%BUILDLOG%"
+    echo   [OK] ZPUI-Tray panel copied to internal\tray\assets + cmd\trayapp\assets
 )
 goto :eof
 
