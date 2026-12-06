@@ -29,6 +29,7 @@ const (
 
 	swpNoActivate = 0x0010
 	swpShowWindow = 0x0040
+	swRestore     = 9
 
 	nimAdd    = 0
 	nimModify = 1
@@ -130,6 +131,9 @@ var (
 	procGetMonitorInfoW     = modUser32.NewProc("GetMonitorInfoW")
 	procSetWindowPos        = modUser32.NewProc("SetWindowPos")
 	procShowWindow          = modUser32.NewProc("ShowWindow")
+	procSetForegroundWindow = modUser32.NewProc("SetForegroundWindow")
+	procGetWindowLongPtrW  = modUser32.NewProc("GetWindowLongPtrW")
+	procSetWindowLongPtrW = modUser32.NewProc("SetWindowLongPtrW")
 	procFindWindowW         = modUser32.NewProc("FindWindowW")
 	procSetWindowsHookExW   = modUser32.NewProc("SetWindowsHookExW")
 	procUnhookWindowsHookEx = modUser32.NewProc("UnhookWindowsHookEx")
@@ -234,8 +238,16 @@ var mouseHookProc = syscall.NewCallback(func(nCode int, wp, lp uintptr) uintptr 
 	if nCode >= 0 && hookTarget != 0 {
 		switch uint32(wp) {
 		case wmLButtonDown, wmRButtonDown, mButtonDown, xButtonDown:
-			if pt, ok := getCursorPos(); ok && !clickInsidePanel(pt) {
-				postMessage(hookTarget, wmOutsideClick, 0, 0)
+			// «Внешний клик» значим только при видимой панели: при скрытой
+			// ложный wmOutsideClick глушил последующие клики.
+			t := activeTrayIcon
+			if t != nil {
+				t.app.mu.Lock()
+				visib := t.app.visib
+				t.app.mu.Unlock()
+				if pt, ok := getCursorPos(); ok && visib && !clickInsidePanel(pt) {
+					postMessage(hookTarget, wmOutsideClick, 0, 0)
+				}
 			}
 		}
 	}
@@ -283,7 +295,7 @@ func (t *trayIcon) refreshHookRect() {
 	hookTarget = t.hwnd
 	hookRect = cr
 	hookZone = inflateRect(rect{t.hoverPt.X, t.hoverPt.Y, t.hoverPt.X, t.hoverPt.Y},
-		int32(16*t.scale()), int32(16*t.scale()))
+		int32(24*t.scale()), int32(24*t.scale()))
 	hookMu.Unlock()
 }
 
@@ -400,14 +412,48 @@ func (t *trayIcon) onTrayMouse(ev uint32) {
 			t.refreshHookRect()
 		}
 	case wmLButtonUp:
-		t.app.togglePanel()
+		// ЛКМ: панель открыта → закрыть её; закрыта → открыть панель
+		// (владелец 06.12: «если окно открыто — ЛКМ закрывает его»).
+		t.app.mu.Lock()
+		visib := t.app.visib
+		t.app.mu.Unlock()
+		if visib {
+			t.app.hidePanel()
+			return
+		}
+		pt, ok := getCursorPos()
+		if !ok {
+			return
+		}
+		t.app.showPanelAt(pt)
 	case wmRButtonUp:
+		// ПКМ: закрыта → показать у курсора; открыта → закрыть (тоггл).
+		t.app.mu.Lock()
+		visib := t.app.visib
+		t.app.mu.Unlock()
+		if visib {
+			t.app.hidePanel()
+			return
+		}
 		pt, ok := getCursorPos()
 		if !ok {
 			return
 		}
 		t.app.showPanelAt(pt)
 	}
+}
+
+// openZPUIWindow — поднять существующее главное окно ZPUI (по заголовку
+// «ZPUI»); окна нет — запустить приложение.
+func (a *uiApp) openZPUIWindow() {
+	title, _ := windows.UTF16PtrFromString("ZPUI")
+	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title)))
+	if hwnd != 0 {
+		procShowWindow.Call(hwnd, swRestore)
+		procSetForegroundWindow.Call(hwnd)
+		return
+	}
+	go a.host.LaunchZPUI()
 }
 
 // applyTip — тултип иконки из свежего состояния (горутина опроса).

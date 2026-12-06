@@ -118,7 +118,14 @@ func main() {
 		// Фон = фон панели тёмной темы: без вспышки до первой отрисовки.
 		BackgroundColour: &options.RGBA{R: 0x14, G: 0x14, B: 0x18, A: 0xff},
 		AssetServer: &assetserver.Options{
-			Assets:  stub,
+			// injectedFS: index.html отдаётся С __TRAY_MCP (статический
+			// stub перехватывал / раньше Handler — панель вечно офлайн).
+			Assets: injectedFS{
+				inner: stub,
+				index: func() []byte {
+					return []byte(trayMcpHTML(cfg.mcpPort(), cfg.mcpToken()))
+				},
+			},
 			Handler: app.panelHandler(),
 		},
 		Logger:     wailsLogAdapter{log},
@@ -206,6 +213,16 @@ type uiApp struct {
 }
 
 
+
+// applyPanelToolWindowStyle — панель вне панели задач и alt-tab.
+func applyPanelToolWindowStyle(hwnd uintptr) {
+	const gwlExstyle = ^uintptr(19) // GWL_EXSTYLE = -20
+	const wsExToolWindow = 0x00000080
+	const wsExAppWindow = 0x00040000
+	ex, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExstyle)
+	procSetWindowLongPtrW.Call(hwnd, gwlExstyle, (ex&^wsExAppWindow)|wsExToolWindow)
+}
+
 // redirectNativeLogs — stdout/stderr (windowsgui: невидимые хендлы) и std
 // log.go в файл: туда падают Printf/log.Fatal нативного go-webview2 и
 // стектрейсы крэшей WebView2 — иначе смерть окна немая.
@@ -254,8 +271,12 @@ func (a *uiApp) onShutdown(ctx context.Context) {
 // ищем по заголовку до готовности.
 func (a *uiApp) watchHWND() {
 	for i := 0; i < 100; i++ {
-		if a.ensureHWND() != 0 {
-			a.log.Info("trayapp: panel window found", "hwnd", a.ensureHWND())
+		if hwnd := a.ensureHWND(); hwnd != 0 {
+			a.log.Info("trayapp: panel window found", "hwnd", hwnd)
+			// Панель не должна появляться в панели задач и alt-tab:
+			// TOOLWINDOW ставим и APPWINDOW снимаем, повторяем при каждом
+			// показе (владелец 06.12: миниатюра всё равно появлялась).
+			applyPanelToolWindowStyle(hwnd)
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -286,6 +307,7 @@ func (a *uiApp) showPanelAt(pt point) {
 		return
 	}
 	layoutPanelNear(h, pt, panelW, panelH)
+	applyPanelToolWindowStyle(h)
 	a.mu.Lock()
 	a.visib = true
 	a.mu.Unlock()
@@ -367,10 +389,12 @@ func withMcpQuery(rawURL string, port int, token string) string {
 // по его отсутствию не сработал бы) + актуальные порт и Bearer-ключ.
 func trayMcpHTML(port int, token string) string {
 	cfg := fmt.Sprintf(`<script>window.__TRAY_MCP={mode:'mcp',port:%d,token:%q};</script>`, port, token)
-	return strings.Replace(
-		tray.PanelHTML(),
-		`<script src="mcp-tray-client.js"></script>`,
-		cfg+`<script src="mcp-tray-client.js"></script>`,
-		1,
-	)
+	html := tray.PanelHTML()
+	// Инжект перед ПЕРВЫМ <script>: работает и для старого HTML (якорь
+	// mcp-tray-client.js), и для React-бандла (модульный script в конце
+	// body исполняется после парсинга — __TRAY_MCP уже определён).
+	if i := strings.Index(html, "<script"); i >= 0 {
+		return html[:i] + cfg + html[i:]
+	}
+	return strings.Replace(html, "<head>", "<head>"+cfg, 1)
 }

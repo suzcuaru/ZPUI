@@ -9,6 +9,9 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"os/exec"
+	"syscall"
+	"time"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"golang.org/x/sys/windows"
@@ -85,4 +88,25 @@ func (a *App) QuitTray() map[string]interface{} {
 		go wailsruntime.Quit(a.ctx)
 	}
 	return okResp()
+}
+
+// RestartZPUI — жёстко перезапустить ZPUI (taskkill + запуск), работает
+// даже когда MCP-коннекта нет (панель офлайн; владелец 06.12).
+func (a *App) RestartZPUI() map[string]interface{} {
+	kill := exec.Command("taskkill", "/IM", "ZPUI.exe", "/F")
+	kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	_ = kill.Run()
+	go func() {
+		time.Sleep(800 * time.Millisecond)
+		a.LaunchZPUI()
+	}()
+	return map[string]interface{}{"ok": true}
+}
+
+// CloseZPUI — закрыть ZPUI (taskkill), движок/службу не трогает.
+func (a *App) CloseZPUI() map[string]interface{} {
+	kill := exec.Command("taskkill", "/IM", "ZPUI.exe", "/F")
+	kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	_ = kill.Run()
+	return map[string]interface{}{"ok": true}
 }
