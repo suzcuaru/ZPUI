@@ -15,13 +15,20 @@ import (
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
 
 	"zpui/internal/executil"
+	"zpui/internal/zsvc"
 )
 
 // zpuiMutexName — именованный мьютекс единственного экземпляра ZPUI
 // (internal/singleinstance); имя — стабильный контракт между процессами.
 const zpuiMutexName = "Local\\ZPUI-Instance-Mutex"
+
+// fullExitServiceTimeout — гард ожидания стопа службы ZPUI (тот же, что в
+// internal/app FullExit: graceful-стоп сам ограничен 10 с + запас).
+const fullExitServiceTimeout = 15 * time.Second
 
 type App struct {
 	exeDir string
@@ -109,4 +116,63 @@ func (a *App) CloseZPUI() map[string]interface{} {
 	kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	_ = kill.Run()
 	return map[string]interface{}{"ok": true}
+}
+
+// FullExitZPUI — нативный «Выключить всё» без MCP (владелец 06.12: кнопки
+// панели должны отрабатывать даже при отсутствии связи): стоп службы ZPUI
+// (watchdog иначе оживит winws через ~30 с) → стоп службы движка (SCM) →
+// taskkill winws2/winws/ZPUI. Асинхронно — UI кнопки не ждёт.
+func (a *App) FullExitZPUI() map[string]interface{} {
+	a.log.Info("trayapp: full exit ZPUI requested")
+	go a.fullExitZPUI()
+	return map[string]interface{}{"ok": true}
+}
+
+func (a *App) fullExitZPUI() {
+	if installed, err := zsvc.IsInstalled(); err == nil && installed {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if err := zsvc.Stop(); err != nil {
+				a.log.Warn("trayapp: full exit: stop service: " + err.Error())
+			}
+		}()
+		select {
+		case <-done:
+		case <-time.After(fullExitServiceTimeout):
+			a.log.Warn("trayapp: full exit: service stop timed out — continuing")
+		}
+	}
+	for _, name := range []string{"winws2", "zapret"} {
+		stopSystemService(name)
+	}
+	for _, exe := range []string{"winws2.exe", "winws.exe", "ZPUI.exe"} {
+		kill := exec.Command("taskkill", "/IM", exe, "/F")
+		kill.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		if err := kill.Run(); err != nil {
+			a.log.Debug("trayapp: taskkill " + exe + ": " + err.Error())
+		}
+	}
+}
+
+// stopSystemService — остановка службы движка через SCM, best-effort
+// (копия логики internal/app/app_exit.go: службы может не быть).
+func stopSystemService(name string) {
+	m, err := mgr.Connect()
+	if err != nil {
+		return
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(name)
+	if err != nil {
+		return
+	}
+	defer s.Close()
+	st, err := s.Query()
+	if err != nil {
+		return
+	}
+	if st.State != svc.Stopped {
+		_, _ = s.Control(svc.Stop)
+	}
 }

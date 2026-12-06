@@ -413,22 +413,13 @@ func (t *trayIcon) onTrayMouse(ev uint32) {
 			t.refreshHookRect()
 		}
 	case wmLButtonUp:
-		// ЛКМ — тоггл ПАНЕЛИ (владелец 06.12, уточнение: «ЛКМ открывает
-		// трей и закрывает», а не управляет окном ZPUI).
-		t.app.mu.Lock()
-		visib := t.app.visib
-		t.app.mu.Unlock()
-		if visib {
-			t.app.hidePanel()
-			return
-		}
-		pt, ok := getCursorPos()
-		if !ok {
-			return
-		}
-		t.app.showPanelAt(pt)
+		// ЛКМ — тоггл ОКНА ZPUI (владелец 06.12, финальная семантика:
+		// «ЛКМ должно открывать и закрывать окно основного приложения
+		// ZPUI, не трея»); окна нет — запуск ZPUI.
+		t.app.toggleZPUIWindow()
 	case wmRButtonUp:
-		// ПКМ: закрыта → показать у курсора; открыта → закрыть (тоггл).
+		// ПКМ — тоггл ПАНЕЛИ трея: закрыта → показать у курсора,
+		// открыта → закрыть.
 		t.app.mu.Lock()
 		visib := t.app.visib
 		t.app.mu.Unlock()
@@ -442,24 +433,11 @@ func (t *trayIcon) onTrayMouse(ev uint32) {
 		}
 		t.app.showPanelAt(pt)
 	}
-}
-
-// openZPUIWindow — поднять существующее главное окно ZPUI (по заголовку
-// «ZPUI»); окна нет — запустить приложение.
-func (a *uiApp) openZPUIWindow() {
-	title, _ := windows.UTF16PtrFromString("ZPUI")
-	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title)))
-	if hwnd != 0 {
-		procShowWindow.Call(hwnd, swRestore)
-		procSetForegroundWindow.Call(hwnd)
-		return
-	}
-	go a.host.LaunchZPUI()
 }
 
 // toggleZPUIWindow — ЛКМ по значку: главное окно видимо → скрыть в трей;
 // скрыто/свёрнуто → показать с фокусом; окна нет → запустить ZPUI
-// (владелец 06.12: «ЛКМ управляет основным окном приложения»).
+// (владелец 06.12: «ЛКМ открывает и закрывает окно основного приложения»).
 func (a *uiApp) toggleZPUIWindow() {
 	title, _ := windows.UTF16PtrFromString("ZPUI")
 	hwnd, _, _ := procFindWindowW.Call(0, uintptr(unsafe.Pointer(title)))
@@ -467,12 +445,10 @@ func (a *uiApp) toggleZPUIWindow() {
 		go a.host.LaunchZPUI()
 		return
 	}
-	var visible uintptr
-	procIsWindowVisible.Call(hwnd, uintptr(unsafe.Pointer(&visible)))
-	// GetWindowPlacement: развёрнутое из трея окно восстанавливаем
-	const swRestore = 9
-	const swHide = 0
-	if visible != 0 {
+	// BOOL возвращается результатом Call (второй аргумент у функции нет —
+	// прежний вызов с указателем всегда давал «скрыто»).
+	vis, _, _ := procIsWindowVisible.Call(hwnd)
+	if vis != 0 {
 		procShowWindow.Call(hwnd, uintptr(swHide))
 		return
 	}
