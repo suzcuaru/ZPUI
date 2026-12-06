@@ -41,9 +41,13 @@ func TrayIconFromICO(data []byte) (uintptr, bool) {
 		return 0, false
 	}
 	img := data[bestOff : bestOff+bestSize]
+	// Сигнатура CreateIconFromResourceEx: (presbits, dwSize, fIcon, dwVer,
+	// cx, cy, Flags) — 7 аргументов; dwVer = 0x00030000. Прежний вызов
+	// терял Flags и передавал dwVer=0 → CreateIcon всегда возвращал 0
+	// (плагин не мог добавить значок, «tray icon add failed»).
 	hicon, _, err := procCreateIconFromResourceEx.Call(
 		uintptr(unsafe.Pointer(&img[0])), uintptr(len(img)),
-		1, 0, 0x00030000, 0)
+		1, 0x00030000, 0, 0, 0)
 	if hicon == 0 {
 		return 0, false
 	}
