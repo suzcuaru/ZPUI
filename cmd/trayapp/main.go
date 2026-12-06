@@ -108,18 +108,45 @@ func main() {
 			Assets:  stub,
 			Handler: app.panelHandler(),
 		},
+		Logger:     wailsLogAdapter{log},
 		OnStartup:  app.onStartup(),
 		OnShutdown: app.onShutdown,
 		Bind:       []interface{}{host},
 		Windows: &wailswindows.Options{
 			WebviewIsTransparent: false,
 			WindowIsTranslucent:  false,
+			// Дефолт Wails — %APPDATA%\<имя exe> (= «...\ZPUI-Tray.exe», путь
+			// с расширением файла) — WebView2 с ним падает сразу (exit 1,
+			// browser process exited). Явный изолированный профиль.
+			WebviewUserDataPath: webviewUserDataPath(),
 		},
 	})
 	log.Info("trayapp: window exited", "err", err != nil)
 	if err != nil {
 		log.Error("trayapp: wails", "error", err.Error())
 	}
+}
+
+
+// wailsLogAdapter — мост slog → Wails logger.Logger: внутренние ошибки
+// Wails (WebView2, preflight, frontend) больше не уходят в невидимый stdout.
+type wailsLogAdapter struct{ l *slog.Logger }
+
+func (w wailsLogAdapter) Print(m string)   { w.l.Info("wails", m) }
+func (w wailsLogAdapter) Trace(m string)   {}
+func (w wailsLogAdapter) Debug(m string)   {}
+func (w wailsLogAdapter) Info(m string)    { w.l.Info("wails", m) }
+func (w wailsLogAdapter) Warning(m string) { w.l.Warn("wails", m) }
+func (w wailsLogAdapter) Error(m string)   { w.l.Error("wails", m) }
+func (w wailsLogAdapter) Fatal(m string)   { w.l.Error("wails FATAL", m) }
+
+// webviewUserDataPath — профиль WebView2 тонкого клиента: изолированная
+// папка в %LOCALAPPDATA%\ZPUI-Tray (как у основного приложения —
+// %LOCALAPPDATA%\ZPUI). Дефолт Wails непригоден: %APPDATA%\ZPUI-Tray.exe.
+func webviewUserDataPath() string {
+	p := filepath.Join(os.Getenv("LOCALAPPDATA"), "ZPUI-Tray", "WebView2")
+	_ = os.MkdirAll(p, 0o755)
+	return p
 }
 
 // alreadyRunning — именованный мьютекс единственного экземпляра трея
@@ -183,6 +210,8 @@ func (a *uiApp) onState() func(bool, json.RawMessage) {
 }
 
 func (a *uiApp) onShutdown(ctx context.Context) {
+	err := ctx.Err()
+	a.log.Warn("trayapp: shutdown called", "ctx_err", err)
 	a.hidePanel()
 	a.icon.removeIcon()
 }
@@ -192,6 +221,7 @@ func (a *uiApp) onShutdown(ctx context.Context) {
 func (a *uiApp) watchHWND() {
 	for i := 0; i < 100; i++ {
 		if a.ensureHWND() != 0 {
+			a.log.Info("trayapp: panel window found", "hwnd", a.ensureHWND())
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
