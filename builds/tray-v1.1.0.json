@@ -1,0 +1,13 @@
+﻿{
+    "component":  "tray",
+    "version":  "1.1.0",
+    "tag":  "tray-v1.1.0",
+    "sha256":  "4f29fa4f100bb8e11a603f3a7f1b96e5deab50c4f529b4fbb04d025cd8b891b9",
+    "built_at":  "2026-12-06T12:31:00Z",
+    "files":  [
+                  "ZPUI-Tray.exe",
+                  "index.html",
+                  "version.txt"
+              ],
+    "artifact":  "ZPUI-Tray.exe"
+}
