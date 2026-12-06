@@ -413,11 +413,20 @@ func (t *trayIcon) onTrayMouse(ev uint32) {
 			t.refreshHookRect()
 		}
 	case wmLButtonUp:
-		// ЛКМ — управление ОСНОВНЫМ окном ZPUI (владелец 06.12: «ЛКМ
-		// управляет основным окном приложения, а ПКМ — треем»): окно
-		// видимо → скрыть в трей; скрыто/закрыто → показать+фокус;
-		// окна нет → запустить ZPUI.
-		t.app.toggleZPUIWindow()
+		// ЛКМ — тоггл ПАНЕЛИ (владелец 06.12, уточнение: «ЛКМ открывает
+		// трей и закрывает», а не управляет окном ZPUI).
+		t.app.mu.Lock()
+		visib := t.app.visib
+		t.app.mu.Unlock()
+		if visib {
+			t.app.hidePanel()
+			return
+		}
+		pt, ok := getCursorPos()
+		if !ok {
+			return
+		}
+		t.app.showPanelAt(pt)
 	case wmRButtonUp:
 		// ПКМ: закрыта → показать у курсора; открыта → закрыть (тоггл).
 		t.app.mu.Lock()
