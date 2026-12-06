@@ -14,17 +14,18 @@ import (
 	"zpui/internal/themes"
 )
 
-// MCP: локальный сервер управления ИИ-агентами (спека
-// Документы/Задачи/2026-11-12-mcp-server.md). По умолчанию выключен,
-// включается тумблером в модалке «MCP» (сайдбар). Инструменты — тонкие
-// обёртки над существующими биндингами: агент получает те же ответы,
-// что и фронт (okResp/errResp).
+// MCP: локальный сервер управления ИИ-агентами и компонентами (спека
+// Документы/Задачи/2026-11-12-mcp-server.md). Работает всегда (решение
+// владельца 06.12); тумблер в модалке «MCP» — opt-out. Инструменты —
+// тонкие обёртки над существующими биндингами: агент получает те же
+// ответы, что и фронт (okResp/errResp).
 
 func (a *App) buildMcpServer() *mcpserver.Server {
 	return mcpserver.New(mcpserver.Options{
-		Version:     a.mcpVersion(),
-		Key:         a.cfg.GetMcpKey,
-		ExtensionID: extension.ID,
+		Version:      a.mcpVersion(),
+		Key:          a.cfg.GetMcpKey,
+		ComponentKey: a.cfg.GetMcpComponentKey,
+		ExtensionID:  extension.ID,
 		Tools:       a.mcpTools,
 		Dispatch:    a.mcpDispatch,
 		Notify: func(level, msg string) {
@@ -131,8 +132,8 @@ func (a *App) mcpTools() []mcpserver.Tool {
 		}, "url")},
 		{Name: "theme", Description: "Тема оформления приложения: активный пресет (light/dark/system/custom) и карта CSS-переменных активной темы (vars) — крась свой UI в стиле ZPUI.", InputSchema: obj(nil)},
 		{Name: "tray_get_state", Description: "Состояние для трей-панели ZPUI-Tray: движок, стратегия, обновления, автозапуск, доступность, скорость, DNS/SOCKS/TG, язык и тема.", InputSchema: obj(nil)},
-		{Name: "tray_action", Description: "Действие из трей-панели: engine (start/stop), dns/socks/tg (on/off), set_strategy (arg — имя файла), autostart, open, open_updates, restart_app, quit_simple, quit_full.", InputSchema: obj(map[string]interface{}{
-			"name": str("действие: engine | dns | socks | tg | set_strategy | autostart | open | open_updates | restart_app | quit_simple | quit_full"),
+		{Name: "tray_action", Description: "Действие из трей-панели: engine (start/stop), dns/socks/tg (on/off), set_strategy (arg — имя файла), autostart, open, open_updates, restart_app, reinstall, full_reinstall, quit_simple, quit_full.", InputSchema: obj(map[string]interface{}{
+			"name": str("действие: engine | dns | socks | tg | set_strategy | autostart | open | open_updates | restart_app | reinstall | full_reinstall | quit_simple | quit_full"),
 			"arg":  str("аргумент действия: start/stop, on/off, имя стратегии; для quit_full — объект {confirm: bool}"),
 		}, "name")},
 		{Name: "tray_settings_set", Description: "Настройка из панели трея (вкладка «Управление»): lang (ru|en), sound, autostart, start_minimized, close_to_tray, auto_install_updates, socks_auto, tg_auto, power_saving (bool), check_interval (5m|10m|15m|30m). Читается обратно в tray_get_state.settings.", InputSchema: obj(map[string]interface{}{
@@ -424,7 +425,7 @@ func (a *App) GetMcpInfo() map[string]interface{} {
 		a.log.Warn("mcp", "skill materialize: "+err.Error())
 	}
 	return okRespWithData(map[string]interface{}{
-		"enabled":     c.Enabled,
+		"enabled":     !c.Disabled,
 		"running":     running,
 		"port":        port,
 		"key":         c.Key,
@@ -529,22 +530,15 @@ func (a *App) mcpStart() error {
 	return nil
 }
 
-// startMcp — стартовый хук: ключ генерируется при первом чтении конфига.
+// startMcp — стартовый хук: сервер работает всегда (решение владельца
+// 06.12), кроме явного opt-out тумблером (mcp.disabled). Ключи (агентский
+// и компонентов) генерируются при первом чтении конфига.
 func (a *App) startMcp() {
 	if _, err := mcpserver.MaterializeSkill(a.exeDir); err != nil {
 		a.log.Warn("mcp", "skill materialize: "+err.Error())
 	}
-	if a.cfg.GetMcpConfig().Enabled {
-		_ = a.mcpStart()
+	if !a.cfg.GetMcpEnabled() {
 		return
 	}
-	// Сервер выключен, а браузерный плагин стоит: он управляется только через
-	// этот сервер. Запускаем его на сеанс (тумблер не трогаем — агентам с
-	// ключом он по-прежнему «выключен»), чтобы плагин связывался сам.
-	for _, b := range extension.List(a.exeDir) {
-		if b.HasExtension {
-			_ = a.mcpStart()
-			return
-		}
-	}
+	_ = a.mcpStart()
 }

@@ -222,6 +222,67 @@ func TestSSEResponse(t *testing.T) {
 	}
 }
 
+// TestCorsLocalOrigins — CORS доверенным локальным клиентам: preflight от
+// локального стенда → 204 + заголовки (echo origin), чужой origin → отказ
+// как раньше, POST из окна Wails (http://wails.localhost) с ключом → 200 с
+// CORS-заголовками, без ключа — по-прежнему 401 (политика не ослаблена).
+func TestCorsLocalOrigins(t *testing.T) {
+	s := newTestServer()
+
+	req := httptest.NewRequest(http.MethodOptions, "http://127.0.0.1:8930/mcp", nil)
+	req.Header.Set("Origin", "http://localhost:3005")
+	req.Header.Set("Access-Control-Request-Method", "POST")
+	rr := httptest.NewRecorder()
+	s.handleMCP(rr, req)
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("local preflight: want 204, got %d", rr.Code)
+	}
+	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:3005" {
+		t.Fatalf("preflight allow-origin: %q", got)
+	}
+	if got := rr.Header().Get("Access-Control-Allow-Methods"); got != "POST, OPTIONS" {
+		t.Fatalf("preflight allow-methods: %q", got)
+	}
+	if got := rr.Header().Get("Access-Control-Allow-Headers"); !strings.Contains(got, "Authorization") ||
+		!strings.Contains(got, "Content-Type") || !strings.Contains(got, "MCP-Protocol-Version") {
+		t.Fatalf("preflight allow-headers: %q", got)
+	}
+	if got := rr.Header().Get("Access-Control-Allow-Private-Network"); got != "true" {
+		t.Fatalf("preflight private-network: %q", got)
+	}
+	if got := rr.Header().Get("Vary"); got != "Origin" {
+		t.Fatalf("preflight vary: %q", got)
+	}
+
+	// Чужой origin — preflight по-прежнему закрыт.
+	req = httptest.NewRequest(http.MethodOptions, "http://127.0.0.1:8930/mcp", nil)
+	req.Header.Set("Origin", "http://evil.com")
+	req.Header.Set("Access-Control-Request-Method", "POST")
+	rr = httptest.NewRecorder()
+	s.handleMCP(rr, req)
+	if rr.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("evil preflight: want 405, got %d", rr.Code)
+	}
+
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`
+	// Окно Wails (WebView2): origin http://wails.localhost — допуск по ключу
+	// + CORS-заголовки в ответе.
+	rr = post(s, "aabbcc", body, map[string]string{"Origin": "http://wails.localhost"})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("wails.localhost POST: want 200, got %d", rr.Code)
+	}
+	if got := rr.Header().Get("Access-Control-Allow-Origin"); got != "http://wails.localhost" {
+		t.Fatalf("POST allow-origin: %q", got)
+	}
+	if got := rr.Header().Get("Access-Control-Allow-Private-Network"); got != "true" {
+		t.Fatalf("POST private-network: %q", got)
+	}
+	// Без ключа — 401 (CORS не заменяет авторизацию).
+	if rr := post(s, "", body, map[string]string{"Origin": "http://wails.localhost"}); rr.Code != http.StatusUnauthorized {
+		t.Fatalf("wails.localhost no key: want 401, got %d", rr.Code)
+	}
+}
+
 func TestSessionReap(t *testing.T) {
 	r := newSessionRegistry()
 	now := time.Now()

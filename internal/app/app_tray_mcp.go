@@ -40,6 +40,9 @@ func (a *App) mcpTrayState() map[string]interface{} {
 		"engine": map[string]interface{}{
 			"state":    a.EngineState(),
 			"strategy": a.EngineStrategy(),
+			// Версия запрета: кэш менеджера с перепроверкой диска не чаще
+			// раза в 15 с — на опросе 200 мс это дешёвое чтение.
+			"version": a.zapret.GetVersion(),
 		},
 		"updates": map[string]interface{}{
 			"zpui":   a.HasZPUIUpdateAvailable(),
@@ -51,8 +54,13 @@ func (a *App) mcpTrayState() map[string]interface{} {
 		"availability": map[string]interface{}{
 			"percent": a.GetCachedResourcePercent(),
 		},
-		"speed":     map[string]interface{}{"down": dl, "up": ul},
-		"dns":       map[string]interface{}{"on": a.DnsOn()},
+		"speed": map[string]interface{}{"down": dl, "up": ul},
+		"dns": map[string]interface{}{
+			"on": a.DnsOn(),
+			// Имя активного провайдера (или «X + Y»), тот же расчёт, что
+			// в карточке DNS мини-дашборда.
+			"provider": trayDnsService(a.cfg.GetXboxDnsConfig()).Detail,
+		},
 		"socks":     map[string]interface{}{"on": a.SocksOn()},
 		"tg":        map[string]interface{}{"on": a.TgOn()},
 		"dashboard": a.cachedTrayDashboard(),
@@ -66,17 +74,19 @@ func (a *App) mcpTrayState() map[string]interface{} {
 // шлёт действия через window.__trayMcp.action с их нативными именами. ──
 
 const (
-	actEngine      = "engine"
-	actDns         = "dns"
-	actSocks       = "socks"
-	actTg          = "tg"
-	actStrategy    = "set_strategy"
-	actAutostart   = "autostart"
-	actOpen        = "open"
-	actOpenUpdates = "open_updates"
-	actRestart     = "restart_app"
-	actQuitSimple  = "quit_simple"
-	actQuitFull    = "quit_full"
+	actEngine        = "engine"
+	actDns           = "dns"
+	actSocks         = "socks"
+	actTg            = "tg"
+	actStrategy      = "set_strategy"
+	actAutostart     = "autostart"
+	actOpen          = "open"
+	actOpenUpdates   = "open_updates"
+	actRestart       = "restart_app"
+	actReinstall     = "reinstall"
+	actFullReinstall = "full_reinstall"
+	actQuitSimple    = "quit_simple"
+	actQuitFull      = "quit_full"
 )
 
 type trayAct struct {
@@ -133,6 +143,12 @@ func resolveTrayAction(name, arg string) (trayAct, error) {
 			return t, fmt.Errorf("restart_app: arg restart или пусто")
 		}
 		t.kind = actRestart
+		return t, nil
+	case actReinstall:
+		t.kind = actReinstall
+		return t, nil
+	case actFullReinstall:
+		t.kind = actFullReinstall
 		return t, nil
 	case "quit_simple", "quitSimple":
 		t.kind = actQuitSimple
@@ -234,6 +250,19 @@ func (a *App) runTrayAction(t trayAct) map[string]interface{} {
 		return okResp()
 	case actRestart:
 		a.RestartAppTray()
+		return okResp()
+	case actReinstall:
+		// Установка/обновление движка (скачивание+распаковка+служба): сам
+		// InstallZapretEngine асинхронный (возвращает сразу), прогресс —
+		// события; отклонение («уже идёт») логируем.
+		if res := a.InstallZapretEngine(); res["error"] != nil {
+			a.log.Warn("tray", fmt.Sprintf("reinstall rejected: %v", res["error"]))
+		}
+		return okResp()
+	case actFullReinstall:
+		// Полная переустановка (снос папки движка + свежее скачивание) —
+		// блокирующая: в фоновой горутине, как другие медленные применения.
+		go a.FullReinstall()
 		return okResp()
 	case actQuitSimple:
 		a.CloseApp()

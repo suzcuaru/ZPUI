@@ -261,9 +261,10 @@ func extFailMsgs(fails map[string]string) string {
 }
 
 // ensureExtLink — плагин управляется через локальный MCP-сервер приложения:
-// при установке включаем его, чтобы связь сработала сама, без ключа руками.
+// при установке включаем его, чтобы связь сработала сама, без ключа руками
+// (установка перекрывает opt-out — прежнее поведение тумблера).
 func (a *App) ensureExtLink() {
-	if a.cfg.GetMcpConfig().Enabled {
+	if a.cfg.GetMcpEnabled() {
 		return
 	}
 	if err := a.cfg.SetMcpEnabled(true); err != nil {

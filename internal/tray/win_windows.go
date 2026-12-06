@@ -12,6 +12,8 @@ const (
 	// WM_APP+1: события мыши на иконке трея.
 	wmTrayCallback = 0x8000 + 1
 
+	wmDestroy = 0x0002
+
 	wmLButtonUp = 0x0202
 	wmRButtonUp = 0x0205
 

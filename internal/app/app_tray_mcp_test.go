@@ -88,6 +88,20 @@ func TestMcpTrayGetState(t *testing.T) {
 	if _, ok := eng["strategy"]; !ok {
 		t.Error("engine.strategy missing")
 	}
+	if _, ok := eng["version"]; !ok {
+		t.Error("engine.version missing")
+	}
+
+	dn, ok := m["dns"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("dns: %v", m["dns"])
+	}
+	if _, ok := dn["on"]; !ok {
+		t.Error("dns.on missing")
+	}
+	if _, ok := dn["provider"]; !ok {
+		t.Error("dns.provider missing")
+	}
 
 	av, ok := m["availability"].(map[string]interface{})
 	if !ok {
@@ -153,6 +167,8 @@ func TestResolveTrayAction(t *testing.T) {
 		{"restartApp", "", actRestart, "", false, false},
 		{"app", "restart", actRestart, "restart", false, false},
 		{"app", "bogus", "", "", false, true},
+		{"reinstall", "", actReinstall, "", false, false},
+		{"full_reinstall", "", actFullReinstall, "", false, false},
 		{"quit_simple", "", actQuitSimple, "", false, false},
 		{"quitSimple", "", actQuitSimple, "", false, false},
 		{"quit_full", "", actQuitFull, "", false, false},
@@ -209,4 +225,36 @@ func TestMcpTrayActionDispatch(t *testing.T) {
 	// Тумблеры dns/socks/tg и автозапуск применяются асинхронно (goroutine)
 	// и в тесте не диспетчируются: марфрутизация покрыта TestResolveTrayAction,
 	// живые применения трогают систему — не для unit-окружения.
+}
+
+// TestQuitFullConfirm — парсинг arg quit_full: панель присылает
+// {confirm: true}; отсутствие arg/ключа/не-объект — подтверждения нет
+// (тогда идёт нативный MessageBox — в тестах его не дождёмся, поэтому
+// dispatch quit_full сюда не кладём: он запустил бы реальный FullExit).
+func TestQuitFullConfirm(t *testing.T) {
+	cases := []struct {
+		name string
+		arg  interface{}
+		want bool
+	}{
+		{"object confirm true", map[string]interface{}{"confirm": true}, true},
+		{"object confirm false", map[string]interface{}{"confirm": false}, false},
+		{"object empty", map[string]interface{}{}, false},
+		{"missing arg", nil, false},
+		{"bool arg", true, false},
+		{"string arg", "confirm", false},
+		{"wrong type in field", map[string]interface{}{"confirm": "true"}, false},
+	}
+	for _, c := range cases {
+		if got := quitFullConfirm(c.arg); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+	// resolveTrayAction принимает quit_full и quitFull (канон + host-алиас).
+	for _, n := range []string{"quit_full", "quitFull"} {
+		got, err := resolveTrayAction(n, "")
+		if err != nil || got.kind != actQuitFull {
+			t.Errorf("%s: got %+v, err %v", n, got, err)
+		}
+	}
 }

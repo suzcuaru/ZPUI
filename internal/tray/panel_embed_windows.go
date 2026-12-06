@@ -4,6 +4,9 @@ package tray
 
 import _ "embed"
 
+//go:embed assets/index.html
+var panelHTML string
+
 //go:embed assets/mcp-tray-client.js
 var panelClientJS string
 

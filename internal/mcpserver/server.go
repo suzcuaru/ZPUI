@@ -27,7 +27,11 @@ type Handler func(args map[string]interface{}) (interface{}, error)
 // internal/app (нет цикла), приложение само собирает реестр инструментов.
 type Options struct {
 	Version string
-	Key     func() string // актуальный Bearer-ключ из config.json
+	Key     func() string // актуальный агентский Bearer-ключ из config.json
+	// ComponentKey — ключ компонентов протокола (трей/панель; решение
+	// владельца 06.12, отдельный от агентского). Валиден наравне с агентским;
+	// вызовы с ним не регистрируются в сессиях агентов.
+	ComponentKey func() string
 	// ExtensionID — ID браузерного расширения ZPUI (выводится из ключа
 	// подписи пакета). Запросы с ровно таким Origin допускаются без ключа:
 	// браузер не даёт страницам подделать Origin, а другой расширение с тем же
@@ -140,36 +144,44 @@ func (s *Server) logf(level, msg string) {
 	}
 }
 
-// authorize — Bearer-ключ в константном времени; запрет чужих Origin
-// (DNS-rebinding): браузерная страница с чужого origin не должна уметь
-// дёргать локальный сервер. Исключение — расширения Chromium
-// (chrome-extension://): fetch из MV3-воркера всегда шлёт такой Origin,
-// доступ по-прежнему только по Bearer-ключу.
-func (s *Server) authorize(r *http.Request) (int, bool) {
+// authResult — исход авторизации: ok + флаг компонентного ключа
+// (компоненты — трей/панель — агентские сессии не создают).
+type authResult struct {
+	ok        bool
+	component bool
+}
+
+// authorize — Bearer-ключ в константном времени (валиден ЛЮБОЙ из ключей:
+// агентский или компонентный); запрет чужих Origin (DNS-rebinding):
+// браузерная страница с чужого origin не должна уметь дёргать локальный
+// сервер. Исключение — расширения Chromium (chrome-extension://): fetch из
+// MV3-воркера всегда шлёт такой Origin, доступ по-прежнему только по
+// Bearer-ключу.
+func (s *Server) authorize(r *http.Request) (int, authResult) {
 	if o := r.Header.Get("Origin"); o != "" && !isLocalOrigin(o) && !isExtensionOrigin(o) {
-		return http.StatusForbidden, false
+		return http.StatusForbidden, authResult{}
 	}
 	// Своё расширение: Origin chrome-extension://<ID> вместо ключа.
 	if s.isOwnExtension(r) {
-		return 0, true
+		return 0, authResult{ok: true}
 	}
 	auth := r.Header.Get("Authorization")
 	const prefix = "Bearer "
 	if len(auth) <= len(prefix) || !strings.EqualFold(auth[:len(prefix)], prefix) {
-		return http.StatusUnauthorized, false
-	}
-	key := ""
-	if s.opts.Key != nil {
-		key = s.opts.Key()
-	}
-	if key == "" {
-		return http.StatusUnauthorized, false
+		return http.StatusUnauthorized, authResult{}
 	}
 	given := auth[len(prefix):]
-	if subtle.ConstantTimeCompare([]byte(given), []byte(key)) == 1 {
-		return 0, true
+	if s.opts.Key != nil {
+		if key := s.opts.Key(); key != "" && subtle.ConstantTimeCompare([]byte(given), []byte(key)) == 1 {
+			return 0, authResult{ok: true}
+		}
 	}
-	return http.StatusUnauthorized, false
+	if s.opts.ComponentKey != nil {
+		if key := s.opts.ComponentKey(); key != "" && subtle.ConstantTimeCompare([]byte(given), []byte(key)) == 1 {
+			return 0, authResult{ok: true, component: true}
+		}
+	}
+	return http.StatusUnauthorized, authResult{}
 }
 
 // extensionOrigin — origin своего расширения: chrome-extension://<ID>.
@@ -188,7 +200,15 @@ func (s *Server) isOwnExtension(r *http.Request) bool {
 // corsExtension — заголовки для своего расширения: ответ читается фоном,
 // preflight закрыт (в т.ч. Private Network Access к 127.0.0.1).
 func (s *Server) corsExtension(w http.ResponseWriter) {
-	origin := s.extensionOrigin()
+	setCorsHeaders(w, s.extensionOrigin())
+}
+
+// setCorsHeaders — CORS-заголовки доверенному локальному клиенту (echo
+// origin): страницы 127.0.0.1/localhost, WebView2-окна Wails
+// (http://wails.localhost — окно трея и стенды) и расширения Chromium.
+// Это только корректный CORS: Bearer-ключ остаётся обязательным для всех,
+// кроме своего расширения (авторизация не ослабляется).
+func setCorsHeaders(w http.ResponseWriter, origin string) {
 	if origin == "" {
 		return
 	}
@@ -200,6 +220,12 @@ func (s *Server) corsExtension(w http.ResponseWriter) {
 	h.Set("Vary", "Origin")
 }
 
+// isAllowedOrigin — origin доверенного локального клиента (см. setCorsHeaders
+// и authorize): локальные хосты + любое расширение Chromium.
+func isAllowedOrigin(origin string) bool {
+	return isLocalOrigin(origin) || isExtensionOrigin(origin)
+}
+
 func isLocalOrigin(origin string) bool {
 	o := strings.ToLower(strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://"))
 	host := o
@@ -209,7 +235,9 @@ func isLocalOrigin(origin string) bool {
 	if strings.HasSuffix(host, "]") && strings.LastIndexByte(host, '[') >= 0 {
 		host = strings.Trim(host, "[]")
 	}
-	return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
+	// wails.localhost — origin WebView2-окон Wails на Windows (не резолвится
+	// в loopback-хост, поэтому перечислен отдельно).
+	return host == "127.0.0.1" || host == "localhost" || host == "wails.localhost" || host == "::1" || host == "[::1]"
 }
 
 // isExtensionOrigin — origin расширения Chromium: схема chrome-extension://<id>

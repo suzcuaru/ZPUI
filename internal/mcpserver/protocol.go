@@ -56,11 +56,22 @@ type callParams struct {
 }
 
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
+	origin := r.Header.Get("Origin")
+	// CORS доверенным локальным клиентам (echo origin): своё расширение —
+	// прежний путь; локальные origin'ы и chrome-extension:// — корректный
+	// preflight и читаемый ответ. Авторизация ниже не ослабляется.
 	if s.isOwnExtension(r) {
 		s.corsExtension(w)
+	} else if isAllowedOrigin(origin) {
+		setCorsHeaders(w, origin)
 	}
-	if r.Method == http.MethodOptions && s.isOwnExtension(r) {
-		w.WriteHeader(http.StatusNoContent)
+	if r.Method == http.MethodOptions {
+		if s.isOwnExtension(r) || isAllowedOrigin(origin) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	switch r.Method {
@@ -74,7 +85,8 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if status, ok := s.authorize(r); !ok {
+	status, auth := s.authorize(r)
+	if !auth.ok {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="zpui-mcp"`)
 		http.Error(w, http.StatusText(status), status)
 		return
@@ -98,11 +110,11 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := s.dispatchRPC(&req, r)
+	resp := s.dispatchRPC(&req, r, auth.component)
 	writeRPC(w, r, resp)
 }
 
-func (s *Server) dispatchRPC(req *rpcRequest, r *http.Request) rpcResponse {
+func (s *Server) dispatchRPC(req *rpcRequest, r *http.Request, component bool) rpcResponse {
 	base := rpcResponse{JSONRPC: "2.0", ID: req.ID}
 	switch req.Method {
 	case "initialize":
@@ -112,8 +124,13 @@ func (s *Server) dispatchRPC(req *rpcRequest, r *http.Request) rpcResponse {
 		if name == "" {
 			name = "agent"
 		}
-		s.sessions.register(r.RemoteAddr, name)
-		s.logf("info", fmt.Sprintf("mcp agent connected: %s (%s)", name, r.RemoteAddr))
+		// Ключ компонентов (трей/панель) в сессиях агентов не числится.
+		if component {
+			s.logf("info", "mcp component connected: "+r.RemoteAddr)
+		} else {
+			s.sessions.register(r.RemoteAddr, name)
+			s.logf("info", fmt.Sprintf("mcp agent connected: %s (%s)", name, r.RemoteAddr))
+		}
 		base.Result = map[string]interface{}{
 			"protocolVersion": mcpProtocolVersion,
 			"capabilities":    map[string]interface{}{"tools": map[string]interface{}{}},
@@ -151,7 +168,9 @@ func (s *Server) dispatchRPC(req *rpcRequest, r *http.Request) rpcResponse {
 		if p.Arguments == nil {
 			p.Arguments = map[string]interface{}{}
 		}
-		s.sessions.touch(r.RemoteAddr)
+		if !component {
+			s.sessions.touch(r.RemoteAddr)
+		}
 		res, err := s.opts.Dispatch(p.Name, p.Arguments)
 		if err != nil {
 			base.Result = map[string]interface{}{

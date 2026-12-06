@@ -64,7 +64,7 @@ func main() {
 
 	log := newTrayLog(exeDir)
 	cfg := loadTrayConfig(exeDir)
-	conn := NewConnector(cfg.mcpPort(), cfg.Mcp.Key)
+	conn := NewConnector(cfg.mcpPort(), cfg.mcpToken())
 	host := newApp(exeDir, cfg, log)
 
 	iconData, err := fs.ReadFile(assetsFS, "assets/appicon.ico")
@@ -80,7 +80,7 @@ func main() {
 		return
 	}
 
-	log.Info("trayapp: starting", "mcp", conn.Endpoint(), "key", cfg.Mcp.Key != "")
+	log.Info("trayapp: starting", "mcp", conn.Endpoint(), "key", cfg.mcpToken() != "")
 
 	err = wails.Run(&options.App{
 		Title:     windowTitle,
@@ -251,13 +251,13 @@ func (a *uiApp) togglePanel() {
 // в режиме embed инжектятся в window.__TRAY_MCP); клиентский скрипт
 // mcp-tray-client.js раздаётся всегда из embed.
 func (a *uiApp) panelHandler() http.Handler {
-	html := trayMcpHTML(a.cfg.mcpPort(), a.cfg.Mcp.Key)
+	html := trayMcpHTML(a.cfg.mcpPort(), a.cfg.mcpToken())
 	js := tray.PanelClientJS()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch strings.Trim(r.URL.Path, "/") {
 		case "", "index.html":
 			if a.panelURL != "" {
-				http.Redirect(w, r, withMcpQuery(a.panelURL, a.cfg.mcpPort(), a.cfg.Mcp.Key), http.StatusFound)
+				http.Redirect(w, r, withMcpQuery(a.panelURL, a.cfg.mcpPort(), a.cfg.mcpToken()), http.StatusFound)
 				return
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")

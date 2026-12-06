@@ -488,8 +488,8 @@ func (a *App) Startup(ctx context.Context) {
 	a.supervisedGo("zapret-backup-promote", a.promoteZapretBackupLoop)
 	a.supervisedGo("socks", a.startSocksProxy)
 	a.supervisedGo("socks-subnets", a.startSocksSubnetWatch)
-	// MCP-сервер управления ИИ-агентами: стартует только если включён
-	// тумблером в модалке «MCP» (config.mcp.enabled).
+	// MCP-сервер управления ИИ-агентами и компонентами: работает всегда,
+	// opt-out — тумблер в модалке «MCP» (config.mcp.disabled).
 	a.supervisedGo("mcp", a.startMcp)
 	a.supervisedGo("server-ping", a.startServerPingLoop)
 	// График «Трафик»: скорости копятся в бэкенде с самого старта — при

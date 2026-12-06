@@ -14,9 +14,9 @@ import (
 type trayConfig struct {
 	Language string `json:"language"`
 	Mcp struct {
-		Enabled bool   `json:"enabled"`
-		Port    int    `json:"port"`
-		Key     string `json:"key"`
+		Port         int    `json:"port"`
+		Key          string `json:"key"`
+		ComponentKey string `json:"component_key"`
 	} `json:"mcp"`
 	Tray struct {
 		ZpuiPath string `json:"zpui_path"`
@@ -37,6 +37,15 @@ func (c trayConfig) mcpPort() int {
 		return c.Mcp.Port
 	}
 	return config.McpDefaultPort
+}
+
+// mcpToken — ключ компонентов протокола (решение владельца 06.12); фолбэк —
+// легаси агентский mcp.key (конфиги старых версий без component_key).
+func (c trayConfig) mcpToken() string {
+	if c.Mcp.ComponentKey != "" {
+		return c.Mcp.ComponentKey
+	}
+	return c.Mcp.Key
 }
 
 // zpuiPath — путь к основному приложению: явный override из конфига

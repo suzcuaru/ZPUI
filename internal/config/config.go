@@ -183,7 +183,7 @@ type Config struct {
 	SyncData SyncDataConfig `json:"sync_data"`
 
 	// Mcp — локальный MCP-сервер для управления ZPUI ИИ-агентами
-	// (по умолчанию выключен; см. internal/mcpserver).
+	// (работает всегда; Disabled — opt-out; см. internal/mcpserver).
 	Mcp McpConfig `json:"mcp"`
 
 	// UpdatesSource — источник обновлений приложения и запретов:
@@ -369,7 +369,7 @@ func defaultConfig(zapretDir string) *Config {
 		FirstRunDone: false,
 		CloseToTray:  true,
 
-		Mcp:           McpConfig{Enabled: false, Port: McpDefaultPort},
+		Mcp:           McpConfig{Port: McpDefaultPort},
 		UpdatesSource: UpdatesSourceAuto,
 
 		NotificationsEnabled: true,
@@ -429,6 +429,12 @@ func Load(configPath, zapretDir string) *Config {
 	}
 
 	cfg.configPath = configPath
+
+	// MCP: перенос легаси-тумблера enabled на disabled (решение владельца
+	// 06.12 — сервер работает всегда, тумблер opt-out). Однократная запись.
+	if migrateMcpDisabled(data, cfg) {
+		cfg.Save()
+	}
 
 	// DNS: миграция легаси-модели (primary_dns/secondary_dns/…) в таблицу
 	// servers. Форс-перезапись адресов сервиса убрана: пользовательские
