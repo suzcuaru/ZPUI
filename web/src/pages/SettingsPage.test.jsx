@@ -190,7 +190,7 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
   it('компонентные ряды: tray/tgproxy/service, «Обновить» гонит UpdateComponent(id); тумблера «Авто» и blocked-подписи нет', async () => {
     const app = makeApp(INFO({
       compUpdates: {
-        tray: { version: '1.0.0', latest: '1.1.0', update_needed: true },
+        tray: { version: '1.0.0', latest: '1.1.0', update_needed: true, notes: '- Новая панель трея' },
         tgproxy: { version: '2.0.0', latest: '2.0.0', update_needed: false },
         service: { version: '', latest: '', update_needed: false, blocked_reason: 'версия X уже входит в полный релиз на этой машине' },
       },
@@ -210,6 +210,21 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     expect(screen.queryAllByRole('switch', { name: 'Авто' }).length).toBe(0);
     // blocked_reason не рендерится вовсе (решение владельца 06.12)
     expect(screen.queryByText('версия X уже входит в полный релиз на этой машине')).toBeNull();
+  });
+
+  it('компонент с notes: клик по версии открывает «Что нового» без запроса', async () => {
+    const app = makeApp(INFO({
+      compUpdates: {
+        tray: { version: '1.1.0', latest: '', update_needed: false, notes: '- Панель трея обновлена' },
+        tgproxy: { version: '2.0.0', notes: '' },
+      },
+    }));
+    window.go = { app: { App: app } };
+    renderPage();
+    const verBtn = await waitFor(() => screen.getByRole('button', { name: 'v1.1.0' }));
+    fireEvent.click(verBtn);
+    expect(await screen.findByText('- Панель трея обновлена')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'v2.0.0' })).toBeNull();
   });
 
   it('нет данных компонентных обновлений: ряды всё равно видны, версия «—», без свитчей', async () => {

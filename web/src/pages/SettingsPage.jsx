@@ -29,8 +29,12 @@ const EXT_INFO_ROUTE = '/api/extension/info';
 // Компонентные ряды панели обновлений: карточка видна всегда — имя + версия
 // или «—», статус/кнопка «Обновить» (решение владельца 06.12). Отдельного
 // тумблера авто/вручную у ряда нет — управляет глобальный
-// тумблер «Авто-установка обновлений».
-const COMP_UPD_IDS = ['tray', 'tgproxy', 'service'];
+// тумблер «Авто-установка обновлений». smarttune — политика алгоритма
+// авто-тюнера SMART как отдельный компонент (R12); до первого релиза в
+// серверном каталоге ряд показывается с «—», как остальные.
+const COMP_UPD_IDS = ['tray', 'tgproxy', 'service', 'smarttune'];
+// Подписи из i18n (остальные компоненты — продуктовые имена в ComponentUpdateCard).
+const COMP_NAME_KEYS = { smarttune: 'settings.compNameSmarttune' };
 
 function thresholdLabel(threshold, t) {
   if (threshold === 0) return t('settings.powerThresholdAlways');
@@ -1045,17 +1049,33 @@ function SimpleUpdateCard({ name, current, latest, checkState, updateNeeded, dow
 // компонентные предложения не показываются), «Обновить» через тихий
 // установщик. Тумблера авто/вручную нет: режим один на всех — глобальный
 // тумблер «Авто-установка обновлений» (решение владельца 06.12).
+// «Что нового»: notes приходит в статусе компонента (каталог манифестов)
+// — клик по версии открывает ReleaseModal без запроса (решение 06.12).
 function ComponentUpdateCard({ name, info, onUpdate, t }) {
   const names = { tray: 'ZPUI-Tray', tgproxy: 'TG-прокси', service: 'ZPUI-Service' };
   const fmtVer = (v) => (v ? (v.startsWith('v') ? v : 'v' + v) : '—');
   const need = info.update_needed === true;
+  const [notesOpen, setNotesOpen] = useState(false);
+  const notes = info.notes || '';
+  const verClickable = notes !== '';
 
   return (
     <div className="upd-card">
       <div className="upd-info">
         <div className="upd-simple-row">
-          <span className="upd-name">{names[name] || name}</span>
-          <span className="upd-cur-ver">{fmtVer(info.version)}</span>
+          <span className="upd-name">{COMP_NAME_KEYS[name] ? t(COMP_NAME_KEYS[name]) : (names[name] || name)}</span>
+          {verClickable ? (
+            <button
+              type="button"
+              className="upd-ver-btn upd-cur-ver"
+              data-tooltip={t('settings.whatsNewTip')}
+              onClick={() => setNotesOpen(true)}
+            >
+              {fmtVer(info.version)}
+            </button>
+          ) : (
+            <span className="upd-cur-ver">{fmtVer(info.version)}</span>
+          )}
           {need && info.latest && (
             <>
               <ArrowRight size={11} strokeWidth={2.5} style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />
@@ -1079,6 +1099,17 @@ function ComponentUpdateCard({ name, info, onUpdate, t }) {
           <span className="upd-status none">—</span>
         )}
       </div>
+      {verClickable && (
+        <ReleaseModal
+          open={notesOpen}
+          onClose={() => setNotesOpen(false)}
+          currentVersion={info.version || ''}
+          latestVersion={info.latest || ''}
+          version={info.latest || info.version || ''}
+          notes={notes}
+          target="zpui"
+        />
+      )}
     </div>
   );
 }

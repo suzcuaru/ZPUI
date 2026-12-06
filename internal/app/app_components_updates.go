@@ -219,6 +219,7 @@ func (a *App) componentsCatalogTick() {
 			f.errText = ""
 			f.source = sources[mf.Component]
 			f.blocked = updater.ComponentOfferBlockedReason(installed[mf.Component], frozen[mf.Component], mf.Version, false)
+			f.notes = mf.Notes
 		})
 		a.log.Info("components", fmt.Sprintf("%s: предложение %s скрыто (%s)", mf.Component, mf.Version, updater.ComponentOfferBlockedReason(installed[mf.Component], frozen[mf.Component], mf.Version, false)))
 	}
@@ -244,6 +245,7 @@ func (a *App) componentsCatalogTick() {
 			f.available = true
 			f.errText = ""
 			f.source = sources[mf.Component]
+			f.notes = mf.Notes
 		})
 		a.log.Info("components", fmt.Sprintf("%s: доступно обновление %s (manual, %s)", mf.Component, mf.Version, sources[mf.Component]))
 		runtime.EventsEmit(a.getContext(), "update:available", map[string]interface{}{
@@ -265,6 +267,7 @@ func (a *App) componentsCatalogTick() {
 				f.available = true
 				f.errText = err.Error()
 				f.source = sources[mf.Component]
+				f.notes = mf.Notes
 			})
 			continue
 		}
@@ -500,6 +503,7 @@ func (a *App) GetComponentUpdateStatus(id string) map[string]interface{} {
 		"arch32":          zapret.ProcessIs32Bit(),
 		"blocked_version": blockedVer,
 		"blocked_reason":  blockedReason,
+		"notes":           f.notes,
 	})
 }
 
