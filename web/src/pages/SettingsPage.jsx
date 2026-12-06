@@ -26,8 +26,10 @@ import Select from '../components/ui/Select';
 const POWER_LEVEL_KEYS = ['settings.powerLow', 'settings.powerMedium', 'settings.powerMax'];
 const POWER_THRESHOLDS = [0, -1, 50, 45, 40, 35, 30, 25, 20, 15, 10];
 const EXT_INFO_ROUTE = '/api/extension/info';
-// Компонентные ряды панели обновлений (R6): карточка видна всегда —
-// версия или «—», режим авто/вручную тумблером (решение владельца 06.12).
+// Компонентные ряды панели обновлений: карточка видна всегда — имя + версия
+// или «—», статус/кнопка «Обновить» (решение владельца 06.12). Отдельного
+// тумблера авто/вручную у ряда нет — управляет глобальный
+// тумблер «Авто-установка обновлений».
 const COMP_UPD_IDS = ['tray', 'tgproxy', 'service'];
 
 function thresholdLabel(threshold, t) {
@@ -46,15 +48,15 @@ export default function SettingsPage({ status, onOpenLogs }) {
   const [fullReinstalling, setFullReinstalling] = useState(false);
   const [releaseVer, setReleaseVer] = useState(null);          // версия ZPUI, открытая в модалке «что нового»
   const [zapretReleaseVer, setZapretReleaseVer] = useState(null); // версия Zapret
+  const [extReleaseOpen, setExtReleaseOpen] = useState(false); // «что нового» плагина (notes из /api/extension/info)
   const [verPanel, setVerPanel] = useState(null);
   const [zapretVerPanel, setZapretVerPanel] = useState(null);
   const [syncInfo, setSyncInfo] = useState(null); // канал ZPUI Sync: recommended для карточки ZAPRET
   const [updSource, setUpdSource] = useState(null); // источник обновлений: auto/server/yandex/github/ghproxy
   const [extInfo, setExtInfo] = useState(null); // браузерный плагин: пакет, версии, обновление (/api/extension/info)
   // Компонентные обновления (tray/tgproxy/service): /api/updates/components
-  // + per-component статус (update_needed/mode). Ряды видны всегда.
+  // + per-component статус (update_needed/latest). Ряды видны всегда.
   const [compUpd, setCompUpd] = useState(null);
-  const [compModeBusy, setCompModeBusy] = useState(null); // id компонента со спиннером тумблера
   // Оптимистичные оверлеи тумблера автозапуска и режима службы: сами значения
   // приходят из /api/status мгновенно (конфиг и кэш бэкенда), оверлей держится
   // до подтверждения очередным тиком статуса — скелетоны не нужны.
@@ -131,9 +133,10 @@ export default function SettingsPage({ status, onOpenLogs }) {
       setCompUpd(null);
       return;
     }
-    // Живой статус per-компонента (update_needed/mode/blocked_reason/busy):
-    // без него ряд молча деградирует до «актуально». Ошибка статуса не
-    // валидна как fatal — ряд остаётся на данных каталога.
+    // Живой статус per-компонента (update_needed/latest): без него ряд молча
+    // деградирует до «актуально». Ошибка статуса не валидна как fatal —
+    // ряд остаётся на данных каталога. mode из ответа игнорируем: режима
+    // авто/вручную в UI больше нет.
     await Promise.all(COMP_UPD_IDS.map(async (id) => {
       const s = await api('GET', '/api/updates/component/status?id=' + encodeURIComponent(id));
       if (s && !s.error) {
@@ -152,19 +155,6 @@ export default function SettingsPage({ status, onOpenLogs }) {
     }
     showToast(t('settings.compUpdateStarted'), 'success');
     loadCompUpd();
-  };
-
-  const setComponentMode = async (name, mode) => {
-    // R12: авто/вручную per-компонент. Оптимистично в compUpd, следующий
-    // тик статуса подтвердит (setCompUpd здесь — только мгновенный отклик).
-    setCompModeBusy(name);
-    const r = await api('POST', '/api/updates/component/mode', { id: name, mode });
-    setCompModeBusy(null);
-    if (!r || r.error) {
-      showToast((r && r.error) || t('toast.requestFailed'), 'error');
-      return;
-    }
-    setCompUpd((prev) => (prev ? { ...prev, [name]: { ...(prev[name] || {}), mode } } : prev));
   };
 
   const loadExtInfo = async () => {
@@ -629,11 +619,11 @@ export default function SettingsPage({ status, onOpenLogs }) {
             <MiniRow label={t('settings.startMinimized')}><Switch checked={config.start_minimized || false} onChange={() => update({ start_minimized: !config.start_minimized })} /></MiniRow>
             <MiniRow label={t('settings.closeToTray')}><Switch checked={config.close_to_tray !== false} onChange={() => update({ close_to_tray: !config.close_to_tray })} /></MiniRow>
             {/* Проверка обновлений — всегда активна (выключателя нет);
-                вместо неё — тумблер авто-установки доступных обновлений */}
+                вместо неё — тумблер авто-установки доступных обновлений
+                (описание под ним убрано по решению владельца 06.12) */}
             <div className="set-row">
               <div className="set-row-info">
                 <span className="set-row-title">{t('settings.autoInstallUpdates')}</span>
-                <span className="set-row-desc">{t('settings.autoInstallUpdatesDesc')}</span>
               </div>
               <Switch aria-label={t('settings.autoInstallUpdates')} checked={config.auto_install_updates === true} onChange={() => update({ auto_install_updates: !(config.auto_install_updates === true) })} />
             </div>
@@ -740,6 +730,7 @@ export default function SettingsPage({ status, onOpenLogs }) {
             info={extInfo}
             busy={extUpdating}
             onStart={updateExtension}
+            onShowNotes={() => setExtReleaseOpen(true)}
             t={t}
           />
 
@@ -751,8 +742,6 @@ export default function SettingsPage({ status, onOpenLogs }) {
                 name={name}
                 info={c || {}}
                 onUpdate={() => updateComponent(name)}
-                onMode={setComponentMode}
-                modeBusy={compModeBusy}
                 t={t}
               />
             );
@@ -964,6 +953,19 @@ export default function SettingsPage({ status, onOpenLogs }) {
         version={zapretReleaseVer || ''}
         target="zapret"
       />
+      {/* Плагин: notes приходит прямо в /api/extension/info — модалка без
+          запроса (ReleaseModal умеет локальный текст через prop notes) */}
+      {extInfo?.notes && (
+        <ReleaseModal
+          open={extReleaseOpen}
+          onClose={() => setExtReleaseOpen(false)}
+          currentVersion={extInfo?.version || ''}
+          latestVersion={extInfo?.latest || ''}
+          version={extInfo?.latest || extInfo?.version || ''}
+          notes={extInfo.notes}
+          target="zpui"
+        />
+      )}
     </div>
   );
 }
@@ -1038,16 +1040,15 @@ function SimpleUpdateCard({ name, current, latest, checkState, updateNeeded, dow
 
 // ComponentUpdateCard — ряд компонентного обновления (Трей/TG-прокси/
 // Служба) в панели «Обновления»: ряд виден ВСЕГДА (версия или «—»),
-// тумблер авто/вручную (R12, mode считает бэкенд), статус по правилу
-// владельца (update_needed — при новом ПРИЛОЖЕНИИ компонентные
-// предложения не показываются), «Обновить» через тихий установщик.
-// blocked_reason — человекочитаемая причина от бэка (например, git-фолбэк).
-function ComponentUpdateCard({ name, info, onUpdate, onMode, modeBusy, t }) {
+// высота и раскладка — как у рядов ZPUI/ZAPRET (SimpleUpdateCard),
+// статус по правилу владельца (update_needed — при новом ПРИЛОЖЕНИИ
+// компонентные предложения не показываются), «Обновить» через тихий
+// установщик. Тумблера авто/вручную нет: режим один на всех — глобальный
+// тумблер «Авто-установка обновлений» (решение владельца 06.12).
+function ComponentUpdateCard({ name, info, onUpdate, t }) {
   const names = { tray: 'ZPUI-Tray', tgproxy: 'TG-прокси', service: 'ZPUI-Service' };
   const fmtVer = (v) => (v ? (v.startsWith('v') ? v : 'v' + v) : '—');
   const need = info.update_needed === true;
-  const blocked = !!info.blocked_reason;
-  const auto = info.mode !== 'manual';
 
   return (
     <div className="upd-card">
@@ -1062,18 +1063,8 @@ function ComponentUpdateCard({ name, info, onUpdate, onMode, modeBusy, t }) {
             </>
           )}
         </div>
-        {blocked && <span className="upd-ext-sub">{info.blocked_reason}</span>}
       </div>
       <div className="upd-actions">
-        <span className="upd-mode" data-tooltip={t('settings.compModeTip')}>
-          <Switch
-            checked={auto}
-            hideState
-            label={t('settings.compAuto')}
-            loading={modeBusy === name}
-            onChange={() => onMode(name, auto ? 'manual' : 'auto')}
-          />
-        </span>
         {need ? (
           <>
             <span className="upd-status available">{t('settings.compAvailable')}</span>
@@ -1093,18 +1084,20 @@ function ComponentUpdateCard({ name, info, onUpdate, onMode, modeBusy, t }) {
 }
 
 // ExtensionUpdateCard — ряд «Плагин браузера» в панели обновлений: версия
-// пакета (тултип — источник пакета: папка программы/пользователя), сводка
-// по браузерам той же шкалы, что в модалке (включено / ждут перезапуска /
-// ждут подтверждения), кнопка «Обновить»/«Установить» (POST
+// пакета (тултип — источник пакета: папка программы/пользователя; если у
+// выпуска есть notes — клик по версии открывает «что нового», как у ряда
+// ZPUI), сводка по браузерам той же шкалы, что в модалке (включено / ждут
+// перезапуска / ждут подтверждения), кнопка «Обновить»/«Установить» (POST
 // /api/extension/update — установщик с сервера ставится тихо в фоне) и
 // «Настроить» — открывает модалку плагина (сценарии установки, перезапуска
 // и удаления живут там). Раскладка и стили — те же, что у карточек
 // ZPUI/ZAPRET выше (upd-card).
-function ExtensionUpdateCard({ info, busy, onStart, t }) {
+function ExtensionUpdateCard({ info, busy, onStart, onShowNotes, t }) {
   const fmtVer = (v) => (v ? (v.startsWith('v') ? v : 'v' + v) : '—');
   const installed = !!(info && info.version);
   const updateReady = !!(info && info.update_ready);
   const serverOffline = !!(info && info.server_error && !info.latest);
+  const hasNotes = !!(info && info.notes);
   const found = ((info && info.browsers) || []).filter((b) => b.found);
   const summary = [
     { key: 'extension.sumEnabled', n: found.filter((b) => b.enabled).length },
@@ -1119,7 +1112,17 @@ function ExtensionUpdateCard({ info, busy, onStart, t }) {
       <div className="upd-info">
         <div className="upd-simple-row">
           <span className="upd-name">{t('extension.title')}</span>
-          {installed && (
+          {installed && (hasNotes ? (
+            <button
+              type="button"
+              className="upd-ver-btn upd-cur-ver"
+              data-tooltip={t('settings.whatsNewTip')}
+              data-tooltip-pos="bottom"
+              onClick={onShowNotes}
+            >
+              {fmtVer(info.version)}
+            </button>
+          ) : (
             <span
               className="upd-cur-ver"
               data-tooltip={t('extension.packageAt', { version: fmtVer(info.version), source })}
@@ -1127,7 +1130,7 @@ function ExtensionUpdateCard({ info, busy, onStart, t }) {
             >
               {fmtVer(info.version)}
             </span>
-          )}
+          ))}
           {updateReady && installed && info.latest && (
             <>
               <ArrowRight size={11} strokeWidth={2.5} style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />

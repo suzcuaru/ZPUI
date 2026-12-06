@@ -270,8 +270,6 @@
 .upd-ver-btn:hover { text-decoration:underline; }
 .upd-best-ver { font-size:10.5px; font-family:var(--font-mono); color:var(--text-tertiary); font-weight:500; cursor:help; }
 .upd-actions { display:flex; align-items:center; gap:6px; flex-shrink:0; }
-/* Тумблер авто/вручную на компонентном ряду: слева от статуса, компактный */
-.upd-mode { display:inline-flex; align-items:center; margin-right:4px; }
 /* Экономный режим: отключаем ТОЛЬКО бесконечные декоративные анимации
    (пульсы, shimmer, skeleton) — именно они жгли GPU вхолостую. Одноразовый
    входной fade страницы (pageIn) не трогаем: пауза замораживала анимации

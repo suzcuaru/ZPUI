@@ -53,6 +53,11 @@ func (a *App) componentsSnapshot() []components.Info {
 			"service": func() string { return zsvc.BundleVersion },
 			"tgproxy": func() string { return a.tgproxy.Version() },
 			"zapret":  func() string { return a.zapret.GetVersion() },
+			// tray без version.txt (exe запущен вне установочного дерева):
+			// версия с самого ZPUI-Tray.exe.
+			"tray": func() string {
+				return components.VersionInfoVersion(filepath.Join(a.exeDir, "components", "tray", "ZPUI-Tray.exe"))
+			},
 		},
 	})
 }

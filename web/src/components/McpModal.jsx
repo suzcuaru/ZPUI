@@ -5,15 +5,15 @@ import { useT } from '../i18n';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from './ui/ConfirmDialog';
 import { usePolling } from '../hooks/usePolling';
-import { AlertTriangle, Bot, Check, CircleHelp, Copy, FolderOpen, KeyRound, Waypoints } from 'lucide-react';
-import Switch from './ui/Switch';
+import { AlertTriangle, Bot, Check, Copy, FolderOpen, KeyRound, Waypoints } from 'lucide-react';
 import StatePill from './ui/StatePill';
 
 const MCP_INFO_ROUTE = '/api/mcp/info';
 
-// McpModal — MCP-сервер в четырёх секциях: «Сервер» (тумблер, URL, порт),
-// «Агенты» (подключённые сессии), «Доступ» (ключ с копированием и
-// подтверждением регенерации), «Конфиг для агента» (JSON одной кнопкой).
+// McpModal — MCP-сервер в четырёх секциях: «Сервер» (URL, порт; с 06.12
+// сервер работает всегда — тумблера включения в UI нет), «Агенты»
+// (подключённые сессии), «Доступ» (ключ с копированием и подтверждением
+// регенерации), «Конфиг для агента» (JSON одной кнопкой).
 // Спека: Документы/Задачи/2026-11-12-mcp-server.md.
 export default function McpModal({ open, onClose }) {
   const showToast = useToast();
@@ -40,16 +40,6 @@ export default function McpModal({ open, onClose }) {
     }
   }, [open, load]);
   usePolling(load, 10000, [load], open);
-
-  const setEnabled = async (on) => {
-    if (busy) return;
-    setBusy(true);
-    const r = await api('POST', '/api/mcp/enabled', { on });
-    setBusy(false);
-    if (r && r.error) showToast(r.error, 'error');
-    else if (r && r.warning) showToast(r.warning, 'warning');
-    load();
-  };
 
   const regenKey = async () => {
     if (busy) return;
@@ -93,13 +83,15 @@ export default function McpModal({ open, onClose }) {
   );
 
   const running = !!info?.running;
+  // Пилюля статуса: ошибка бэка или факт работы. Состояния «выключен»
+  // больше нет — MCP работает всегда (opt-out остался только в конфиге).
   const stateKey = !info
     ? null
-    : running
-      ? 'mcp.stateOn'
-      : info.last_error
-        ? 'mcp.stateError'
-        : 'mcp.stateOff';
+    : info.last_error
+      ? 'mcp.stateError'
+      : running
+        ? 'mcp.stateOn'
+        : null;
   const sessions = info?.sessions || [];
 
   return (
@@ -118,31 +110,6 @@ export default function McpModal({ open, onClose }) {
               <StatePill on={running}>{t(stateKey)}</StatePill>
             )}
           </div>
-
-          <div className="set-row">
-            <div className="set-row-info">
-              <span className="set-row-title">{t('mcp.toggle')}</span>
-              <span className="set-row-desc">{t('mcp.hint')}</span>
-            </div>
-            <span className="mcp-actions">
-              <span
-                className="mcp-help"
-                data-tooltip={t('mcp.commands')}
-                data-tooltip-pos="left"
-                aria-label={t('mcp.commands')}
-              >
-                <CircleHelp size={15} strokeWidth={2} />
-              </span>
-              <Switch checked={!!info?.enabled} onChange={setEnabled} loading={busy} />
-            </span>
-          </div>
-
-          {info && !info.enabled && (
-            <div className="asm2-result-banner neutral">
-              <span className="asm2-rb-icon"><CircleHelp size={16} strokeWidth={2.2} /></span>
-              <span className="asm2-rb-text">{t('mcp.hintOff')}</span>
-            </div>
-          )}
 
           {info && (
             <>

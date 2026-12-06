@@ -50,7 +50,6 @@ function makeApp(info, accountMe) {
     ),
     GetComponentUpdateStatus: vi.fn().mockResolvedValue(null),
     UpdateComponent: vi.fn().mockResolvedValue({ status: 'ok' }),
-    SetComponentUpdateMode: vi.fn().mockResolvedValue({ status: 'ok' }),
     SetConfig: vi.fn().mockResolvedValue({ status: 'ok' }),
   };
 }
@@ -105,7 +104,7 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     await waitFor(() => expect(app.GetExtensionInfo.mock.calls.length).toBeGreaterThan(callsBefore));
   });
 
-  it('пакет актуален: пилюля «Актуально», кнопки обновления нет (только «Настроить»)', async () => {
+  it('пакет актуален: пилюля «Актуально», кнопки обновления нет (только «Настроить»); без notes версия — не кнопка', async () => {
     const app = makeApp(INFO());
     window.go = { app: { App: app } };
     renderPage();
@@ -118,12 +117,28 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     expect(card.textContent).toContain('Актуально');
     expect(within(card).queryByRole('button', { name: 'Обновить' })).toBeNull();
     expect(within(card).queryByRole('button', { name: 'Установить' })).toBeNull();
+    // notes пусты → версия просто текст (кликабельной «Что нового» нет)
+    expect(within(card).queryByRole('button', { name: 'v1.2.0' })).toBeNull();
     // «Настроить» открывает модалку плагина: событие ловит App
     const opened = vi.fn();
     window.addEventListener('zpui:open-extension', opened);
     fireEvent.click(within(card).getByRole('button', { name: 'Настроить' }));
     expect(opened).toHaveBeenCalledTimes(1);
     window.removeEventListener('zpui:open-extension', opened);
+  });
+
+  it('у плагина есть notes: клик по версии открывает «Что нового» с текстом notes (без запроса release-notes)', async () => {
+    const app = makeApp(INFO({ notes: '* Быстрая установка в Firefox\n* Мелкие исправления' }));
+    window.go = { app: { App: app } };
+    renderPage();
+    const chip = await waitFor(() => {
+      const card = extCard();
+      expect(card).toBeTruthy();
+      return within(card).getByRole('button', { name: 'v1.2.0' });
+    });
+    fireEvent.click(chip);
+    expect(await screen.findByText('Быстрая установка в Firefox')).toBeTruthy();
+    expect(screen.getByText('Мелкие исправления')).toBeTruthy();
   });
 
   it('пакета нет, на сервере есть выпуск: кнопка «Установить» вызывает UpdateExtension', async () => {
@@ -172,12 +187,12 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     expect(screen.queryByRole('tab', { name: 'Данные и диагностика' })).toBeNull();
   });
 
-  it('компонентные ряды: tray/tgproxy/service, «Обновить» гонит UpdateComponent(id), тумблер режима гонит SetComponentUpdateMode', async () => {
+  it('компонентные ряды: tray/tgproxy/service, «Обновить» гонит UpdateComponent(id); тумблера «Авто» и blocked-подписи нет', async () => {
     const app = makeApp(INFO({
       compUpdates: {
-        tray: { version: '1.0.0', latest: '1.1.0', update_needed: true, mode: 'auto' },
-        tgproxy: { version: '2.0.0', latest: '2.0.0', update_needed: false, mode: 'manual' },
-        service: { version: '', latest: '', update_needed: false },
+        tray: { version: '1.0.0', latest: '1.1.0', update_needed: true },
+        tgproxy: { version: '2.0.0', latest: '2.0.0', update_needed: false },
+        service: { version: '', latest: '', update_needed: false, blocked_reason: 'версия X уже входит в полный релиз на этой машине' },
       },
     }));
     window.go = { app: { App: app } };
@@ -190,14 +205,14 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     fireEvent.click(updBtn);
     // биндинг go-агента передаёт в UpdateComponent строку id компонента
     await waitFor(() => expect(app.UpdateComponent).toHaveBeenCalledWith('tray'));
-    // тумблер авто/вручную: у tray mode=auto → клик ставит manual
-    // (тумблер «Авто» у каждого компонентного ряда, tray — первый)
-    const sw = screen.getAllByRole('switch', { name: 'Авто' })[0];
-    fireEvent.click(sw);
-    await waitFor(() => expect(app.SetComponentUpdateMode).toHaveBeenCalledWith('tray', 'manual'));
+    // тумблер «Авто» убран с карточек: режим один на всех — глобальный
+    // тумблер «Авто-установка обновлений»
+    expect(screen.queryAllByRole('switch', { name: 'Авто' }).length).toBe(0);
+    // blocked_reason не рендерится вовсе (решение владельца 06.12)
+    expect(screen.queryByText('версия X уже входит в полный релиз на этой машине')).toBeNull();
   });
 
-  it('нет данных компонентных обновлений: ряды всё равно видны, версия «—», режим авто по умолчанию', async () => {
+  it('нет данных компонентных обновлений: ряды всё равно видны, версия «—», без свитчей', async () => {
     const app = makeApp(INFO());
     window.go = { app: { App: app } };
     renderPage();
@@ -205,20 +220,24 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     expect(screen.getByText('ZPUI-Tray')).toBeTruthy();
     expect(screen.getByText('TG-прокси')).toBeTruthy();
     expect(screen.getByText('ZPUI-Service')).toBeTruthy();
-    const switches = screen.getAllByRole('switch', { name: 'Авто' });
-    expect(switches.length).toBe(3);
-    for (const sw of switches) {
-      expect(sw.getAttribute('aria-checked')).toBe('true');
+    const compCards = [...document.querySelectorAll('.upd-card')]
+      .filter((c) => /ZPUI-Tray|TG-прокси|ZPUI-Service/.test(c.textContent));
+    expect(compCards.length).toBe(3);
+    for (const c of compCards) {
+      expect(c.textContent).toContain('—');
+      expect(c.querySelector('[role="switch"]')).toBeNull();
     }
   });
 
-  it('поведение и запуск: «Проверка обновлений» нет, «Авто-установка обновлений» пишет auto_install_updates', async () => {
+  it('поведение и запуск: «Проверка обновлений» нет, «Авто-установка обновлений» без описания, пишет auto_install_updates', async () => {
     const app = makeApp(INFO(), { is_tester: true, login: 'u' });
     window.go = { app: { App: app } };
     renderPage();
     // старого тумблера больше нет
     expect(screen.queryByText('Проверка обновлений')).toBeNull();
-    // новый тумблер с описанием; по умолчанию выключен, клик пишет конфиг
+    // описание под тумблером убрано (решение владельца 06.12)
+    expect(screen.queryByText('Приложение скачивает доступные обновления и применяет их при следующем запуске')).toBeNull();
+    // тумблер по умолчанию выключен, клик пишет конфиг
     const sw = await waitFor(() => screen.getByRole('switch', { name: 'Авто-установка обновлений' }));
     expect(sw.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(sw);

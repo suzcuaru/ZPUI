@@ -210,8 +210,6 @@
 .mcp-body { display: flex; flex-direction: column; gap: 14px; }
 .mcp-section { display: flex; flex-direction: column; gap: 4px; }
 .mcp-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.mcp-help { display: inline-flex; color: var(--text-tertiary); cursor: help; }
-.mcp-help:hover { color: var(--text-secondary); }
 .mcp-agents { display: flex; flex-direction: column; gap: 6px; }
 .mcp-agent {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;

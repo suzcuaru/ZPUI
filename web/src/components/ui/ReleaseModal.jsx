@@ -81,13 +81,22 @@ function renderNotes(body, onOpenLink) {
   return out;
 }
 
-export default function ReleaseModal({ open, onClose, currentVersion, latestVersion, target = 'zpui', version = '' }) {
+export default function ReleaseModal({ open, onClose, currentVersion, latestVersion, target = 'zpui', version = '', notes = '' }) {
   const { t } = useT();
   const [info, setInfo] = useState(null);
   const [loading, setLoading] = useState(false);
+  // notes передан текстом (например, «что нового» плагина из
+  // /api/extension/info) — запрос к release-notes не нужен вовсе.
+  const localNotes = !!notes;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || localNotes) {
+      if (localNotes) {
+        setInfo(null);
+        setLoading(false);
+      }
+      return;
+    }
     setLoading(true);
     setInfo(null);
     const route = ROUTES[target] || ROUTES.zpui;
@@ -96,12 +105,18 @@ export default function ReleaseModal({ open, onClose, currentVersion, latestVers
       setInfo(d);
       setLoading(false);
     });
-  }, [open, target, version]);
+  }, [open, target, version, localNotes]);
 
   const formatDate = (dateStr) => formatDateSafe(dateStr);
 
   // Показываем именно запрошенную версию; tag из ответа — только уточнение.
-  const tagName = info?.tag_name ? info.tag_name.replace(/^v/, '') : (version || latestVersion);
+  const tagName = localNotes
+    ? (version || latestVersion)
+    : info?.tag_name
+      ? info.tag_name.replace(/^v/, '')
+      : (version || latestVersion);
+  const body = localNotes ? notes : info?.body;
+  const ready = localNotes || (info && !info.error);
 
   return (
     <Modal
@@ -111,7 +126,7 @@ export default function ReleaseModal({ open, onClose, currentVersion, latestVers
       wide
       icon={<Tag size={18} strokeWidth={2} />}
       tone="accent"
-      footer={!loading && info && !info.error && (
+      footer={!localNotes && !loading && info && !info.error && (
         <>
           {info.html_url && (
             <button className="btn btn-sm btn-ghost" onClick={() => openExternal(info.html_url)}>
@@ -124,30 +139,30 @@ export default function ReleaseModal({ open, onClose, currentVersion, latestVers
       )}
     >
       <div className="release-modal">
-        {loading && (
+        {!localNotes && loading && (
           <div className="release-loading">
             <Spinner size={24} />
             <span>{t('update.loadingRelease')}</span>
           </div>
         )}
 
-        {!loading && info?.error && (
+        {!localNotes && !loading && info?.error && (
           <div className="release-error" role="alert">
             <span>{t('update.releaseError')}</span>
             <code>{info.error}</code>
           </div>
         )}
 
-        {!loading && info && !info.error && (
+        {ready && (
           <>
             <div className="release-header">
               <div className="release-version-info">
                 <span className="release-tag">v{tagName}</span>
-                {info.name && info.name !== info.tag_name && (
+                {info?.name && info.name !== info.tag_name && (
                   <span className="release-name">{info.name}</span>
                 )}
               </div>
-              {info.published_at && (
+              {info?.published_at && (
                 <span className="release-date">{formatDate(info.published_at)}</span>
               )}
             </div>
@@ -160,9 +175,9 @@ export default function ReleaseModal({ open, onClose, currentVersion, latestVers
               </div>
             )}
 
-            {info.body && (
+            {body && (
               <div className="release-body">
-                <div className="release-notes">{renderNotes(info.body, openExternal)}</div>
+                <div className="release-notes">{renderNotes(body, openExternal)}</div>
               </div>
             )}
           </>

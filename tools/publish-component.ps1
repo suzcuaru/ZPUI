@@ -1,4 +1,4 @@
-# publish-component.ps1 — git-публикация компонентной сборки
+﻿# publish-component.ps1 — git-публикация компонентной сборки
 # (спека Документы/Задачи/2026-12-05-component-build-updates.md §7).
 #
 # Шаги:
@@ -17,7 +17,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$RepoRoot,
     [Parameter(Mandatory = $true)][string]$Component,
-    [Parameter(Mandatory = $true)][string]$Version
+    [Parameter(Mandatory = $true)][string]$Version,
+    [string]$NotesFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,7 +49,9 @@ Write-Output "[INFO] checksum.sha256: $sha"
 # --- 3. Ветка components/<id> через временный worktree
 $wt = Join-Path $env:TEMP "zpui-publish-$Component"
 if (Test-Path $wt) { Remove-Item $wt -Recurse -Force }
-git -C $RepoRoot worktree remove --force $wt 2>$null | Out-Null
+# native stderr (git/gh) под ErrorActionPreference=Stop роняет скрипт —
+# штатные «не найдено» глушим через cmd /c, не через 2>$null
+cmd /c "git -C `"$RepoRoot`" worktree remove --force `"$wt`" 2>nul" | Out-Null
 
 $localBranch = git -C $RepoRoot rev-parse --verify --quiet "refs/heads/$Branch"
 if ($LASTEXITCODE -eq 0 -and $localBranch) {
@@ -73,7 +76,6 @@ try {
     }
     if (Test-Path (Join-Path $distDir 'manifest.json')) {
         $mf = Get-Content (Join-Path $distDir 'manifest.json') -Raw | ConvertFrom-Json
-        $meta | Add-Metadata = $null 2>$null
         $meta.files = $mf.files
         $meta.artifact = $mf.artifact
     }
@@ -95,20 +97,24 @@ try {
         (Join-Path $distDir 'version.txt')
     ) | Where-Object { Test-Path $_ }
     $notes = "Component build $Component v$Version`n`nSHA-256 ($Component.zip): $sha"
+    $notesArg = @('--notes', $notes)
+    if ($NotesFile -ne '' -and (Test-Path $NotesFile)) {
+        $notesArg = @('--notes-file', $NotesFile)
+    }
 
-    gh release view $Tag --repo suzcuaru/ZPUI 2>$null | Out-Null
+    cmd /c "gh release view $Tag --repo suzcuaru/ZPUI 2>nul" | Out-Null
     if ($LASTEXITCODE -eq 0) {
         Write-Output "[INFO] релиз $Tag уже существует — обновляю ассеты"
         gh release upload $Tag @assets --repo suzcuaru/ZPUI --clobber
     } else {
-        gh release create $Tag @assets --repo suzcuaru/ZPUI --target $Branch --title "$Component v$Version" --notes $notes
+        gh release create $Tag @assets --repo suzcuaru/ZPUI --target $Branch --title "$Component v$Version" @notesArg
     }
     if ($LASTEXITCODE -ne 0) {
         Write-Output "[ERROR] gh release для $Tag не удался"
         exit 1
     }
     Write-Output "[OK] опубликовано: ветка $Branch ($($headSha.Substring(0,7))), релиз $Tag"
-    Write-Output "[OK] ассеты: $Component.zip, checksum.sha256, version.txt$(if (Test-Path (Join-Path $distDir 'manifest.json')) { ', manifest.json' })"
+    Write-Output "[OK] ассеты: $Component.zip, checksum.sha256, version.txt (+ manifest.json если был)"
 } finally {
     git -C $RepoRoot worktree remove --force $wt 2>$null | Out-Null
 }

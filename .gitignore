@@ -88,3 +88,4 @@ mockups/
 .DS_Store
 Thumbs.db
 .build/
+/bat/
