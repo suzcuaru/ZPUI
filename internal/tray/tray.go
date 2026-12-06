@@ -4,6 +4,8 @@ package tray
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -11,6 +13,7 @@ import (
 	"unsafe"
 
 	"zpui/internal/config"
+	"zpui/internal/executil"
 	"zpui/internal/logger"
 
 	"golang.org/x/sys/windows"
@@ -367,6 +370,36 @@ func (a *App) tipLoop() {
 }
 
 // ── Handoff с плагином ZPUI-Tray ──
+
+// TrayPluginRunning — запущен ли тонкий клиент ZPUI-Tray.exe (по его
+// instance-мьютексу). Экспорт для автозапуска плагина при старте приложения.
+func TrayPluginRunning() bool {
+	return trayInstanceRunning(TrayInstanceMutex)
+}
+
+// EnsureTrayPluginLaunched — запустить установленный трей-плагин
+// (components\tray\ZPUI-Tray.exe), если он есть и ещё не запущен.
+// Вызывается при старте приложения (владелец 06.12: плагин — основной трей);
+// handoff-цикл после его старта снимет встроенный значок.
+func EnsureTrayPluginLaunched(exeDir string, logf func(level, msg string)) {
+	exe := filepath.Join(exeDir, "components", "tray", "ZPUI-Tray.exe")
+	if _, err := os.Stat(exe); err != nil {
+		return
+	}
+	if TrayPluginRunning() {
+		return
+	}
+	cmd := executil.DetachedCmd(exe)
+	if err := cmd.Start(); err != nil {
+		if logf != nil {
+			logf("warn", "tray plugin launch failed: " + err.Error())
+		}
+		return
+	}
+	if logf != nil {
+		logf("info", "tray plugin launched")
+	}
+}
 
 // trayInstanceRunning — жив ли плагин по его instance-мьютексу (OpenMutex:
 // существование объекта — единственный факт, который нужен).

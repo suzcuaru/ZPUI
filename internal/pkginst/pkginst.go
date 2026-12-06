@@ -224,10 +224,10 @@ func extractOnce(f *zip.File, dst string) error {
 }
 
 // payloadTree — список файлов нужной битности из пакета.
-func payloadTree(p *Payload, archPrefix string) (main, wintun, service, tgproxy, zapret, root []*zip.File, err error) {
+func payloadTree(p *Payload, archPrefix string) (main, wintun, service, tgproxy, tray, zapret, root []*zip.File, err error) {
 	r, err := zip.NewReader(p.Reader, p.Size)
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("битый пакет: %w", err)
+		return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("битый пакет: %w", err)
 	}
 	for _, f := range r.File {
 		name := filepath.ToSlash(filepath.Clean(f.Name))
@@ -258,6 +258,10 @@ func payloadTree(p *Payload, archPrefix string) (main, wintun, service, tgproxy,
 			if strings.HasPrefix(rel, "components/extension/") && !f.FileInfo().IsDir() {
 				tgproxy = append(tgproxy, f)
 			}
+			// tray — тонкий клиент ZPUI-Tray.exe + панель (components/tray/).
+			if strings.HasPrefix(rel, "components/tray/") && !f.FileInfo().IsDir() {
+				tray = append(tray, f)
+			}
 		case rel == "zapret" || strings.HasPrefix(rel, "zapret/"):
 			if !f.FileInfo().IsDir() {
 				zapret = append(zapret, f)
@@ -268,7 +272,7 @@ func payloadTree(p *Payload, archPrefix string) (main, wintun, service, tgproxy,
 			}
 		}
 	}
-	return main, wintun, service, tgproxy, zapret, root, nil
+	return main, wintun, service, tgproxy, tray, zapret, root, nil
 }
 
 // keepCRX — оставить уже установленный пакет плагина: пакет из установщика
@@ -321,7 +325,7 @@ func payloadHasFile(files []*zip.File, archPrefix, rel string) bool {
 
 // payloadComponentDirs — какие подпапки components/ есть в пакете: сносим
 // и перезаписываем только их; tgproxy-группа смешанная (там же extension).
-func payloadComponentDirs(archPrefix string, wintun, service, tgproxy []*zip.File) []string {
+func payloadComponentDirs(archPrefix string, wintun, service, tgproxy, tray []*zip.File) []string {
 	seen := map[string]bool{}
 	for range wintun {
 		seen["wintun"] = true
@@ -336,8 +340,11 @@ func payloadComponentDirs(archPrefix string, wintun, service, tgproxy []*zip.Fil
 		}
 		seen["tgproxy"] = true
 	}
+	for range tray {
+		seen["tray"] = true
+	}
 	var out []string
-	for _, name := range []string{"extension", "service", "tgproxy", "wintun"} {
+	for _, name := range []string{"extension", "service", "tgproxy", "tray", "wintun"} {
 		if seen[name] {
 			out = append(out, name)
 		}
@@ -373,7 +380,7 @@ func runningUnderWOW64() bool {
 // установленной (zapretKeepVer).
 func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret bool, zapretKeepVer string) error {
 	prefix := hostArchPrefix()
-	mainFiles, wintun, serviceFiles, tgproxyFiles, zapret, root, err := payloadTree(p, prefix)
+	mainFiles, wintun, serviceFiles, tgproxyFiles, trayFiles, zapret, root, err := payloadTree(p, prefix)
 	if err != nil {
 		return err
 	}
@@ -389,7 +396,7 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 		zapret = nil
 	}
 
-	total := len(mainFiles) + len(wintun) + len(tgproxyFiles) + len(zapret) + 1
+	total := len(mainFiles) + len(wintun) + len(tgproxyFiles) + len(trayFiles) + len(zapret) + 1
 	done := 0
 	report := func(base, from, to float64) {
 		if step != nil {
@@ -413,7 +420,7 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 	// Снос только известных компонентов payload'а (Ф2): пользовательские и
 	// неизвестные подпапки components/ переживают установку, а установленные
 	// компоненты, которых в пакете нет (сборка моста не удалась), сохраняются.
-	for _, name := range payloadComponentDirs(prefix, wintun, serviceFiles, tgproxyFiles) {
+	for _, name := range payloadComponentDirs(prefix, wintun, serviceFiles, tgproxyFiles, trayFiles) {
 		_ = os.RemoveAll(filepath.Join(dir, "components", name))
 	}
 	for _, f := range wintun {
@@ -449,6 +456,23 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 	// не было в пакете — из VERSIONINFO exe). Best-effort.
 	_ = components.EnsureFromVersionInfo(filepath.Join(dir, "components", "service"), "ZPUI-Service.exe")
 	_ = components.EnsureFromVersionInfo(filepath.Join(dir, "components", "tgproxy"), "ZPUI-TgProxy.exe")
+	_ = components.EnsureFromVersionInfo(filepath.Join(dir, "components", "tray"), "ZPUI-Tray.exe")
+
+	// Трей-компонент: exe может держать запущенный ZPUI-Tray.exe — занятое
+	// не ломает установку, обновит приложение (рестарт компонента).
+	for _, f := range trayFiles {
+		rel := relPath(f, prefix)
+		if rel == "" {
+			continue
+		}
+		if err := extractOne(f, filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
+			if step != nil {
+				step("", -1, "файл трея занят, пропущен — обновит приложение")
+			}
+		}
+		done++
+		report(0.10, float64(done), 0.72)
+	}
 
 	// Мост Telegram и браузерный плагин: обычно не запущены в момент
 	// установки (KillApps), но если файл занят — не ломаем установку,
@@ -1051,7 +1075,7 @@ var zapretUserLists = []string{
 
 // payloadHasZapret — пакет содержит дерево zapret (Setup несёт, обновлятор нет).
 func payloadHasZapret(p *Payload) bool {
-	_, _, _, _, zapret, _, err := payloadTree(p, hostArchPrefix())
+	_, _, _, _, _, zapret, _, err := payloadTree(p, hostArchPrefix())
 	if err != nil {
 		return false
 	}

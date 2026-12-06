@@ -390,6 +390,16 @@ func main() {
 		trayApp.Run()
 	}()
 
+	// Трей-плагин установлен → запускаем: он заменит встроенный значок
+	// через handoff (владелец 06.12 — плагин основной трей).
+	go tray.EnsureTrayPluginLaunched(exeDir, func(level, msg string) {
+		if level == "warn" {
+			logMgr.Warn("tray", msg)
+		} else {
+			logMgr.Info("tray", msg)
+		}
+	})
+
 	// Готовим embedded assets для Wails
 	distFS, err := fs.Sub(webFS, "web/dist")
 	if err != nil {

@@ -24,7 +24,8 @@ func TestComponentOfferAllowed(t *testing.T) {
 		{"equal to frozen", "1.0.0", "1.1.0", "1.1.0", false, false},
 		{"newer than frozen", "1.0.0", "1.1.0", "1.2.0", false, true},
 		{"component not frozen yet", "1.0.0", "", "1.0.5", false, true},
-		{"component not installed", "", "1.1.0", "1.1.0", false, false},
+		{"component not installed: установка комплектной (06.12)", "", "1.1.0", "1.1.0", false, true},
+		{"not installed + pending hides", "", "1.1.0", "1.1.0", true, false},
 		{"app update pending hides all", "1.0.0", "1.0.0", "1.1.0", true, false},
 	}
 	for _, c := range cases {

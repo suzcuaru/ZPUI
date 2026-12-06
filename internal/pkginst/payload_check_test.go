@@ -15,11 +15,11 @@ func TestPayloadContainsTgproxy(t *testing.T) {
 		t.Skip("payload.zip not found")
 	}
 	p := &Payload{Reader: sliceReader(data), Size: int64(len(data))}
-	main, wintun, service, tgproxy, zapret, root, err := payloadTree(p, "x64/")
+	main, wintun, service, tgproxy, tray, zapret, root, err := payloadTree(p, "x64/")
 	if err != nil {
 		t.Fatalf("payloadTree: %v", err)
 	}
-	t.Logf("x64: main=%d wintun=%d service=%d tgproxy=%d zapret=%d root=%d", len(main), len(wintun), len(service), len(tgproxy), len(zapret), len(root))
+	t.Logf("x64: main=%d wintun=%d service=%d tgproxy=%d tray=%d zapret=%d root=%d", len(main), len(wintun), len(service), len(tgproxy), len(tray), len(zapret), len(root))
 	if len(tgproxy) == 0 {
 		t.Fatalf("payload has no components/tgproxy files for x64")
 	}
@@ -39,7 +39,7 @@ func TestPayloadContainsExtension(t *testing.T) {
 		t.Skip("payload.zip not found")
 	}
 	p := &Payload{Reader: sliceReader(data), Size: int64(len(data))}
-	_, _, _, files, _, _, err := payloadTree(p, "x64/")
+	_, _, _, files, _, _, _, err := payloadTree(p, "x64/")
 	if err != nil {
 		t.Fatalf("payloadTree: %v", err)
 	}

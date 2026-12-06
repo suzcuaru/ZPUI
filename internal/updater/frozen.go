@@ -48,6 +48,11 @@ func ComponentOfferBlockedReason(installed, frozen, remote string, appUpdatePend
 	if appUpdatePending {
 		return "доступно новое приложение — компонент обновится в составе полного релиза"
 	}
+	if installed == "" {
+		// Компонента нет на диске: предложение = установка комплектной
+		// версии (владелец 06.12) — блокировок нет.
+		return ""
+	}
 	if frozen != "" && !IsNewer(frozen, remote) {
 		return "версия " + remote + " уже входит в полный релиз на этой машине"
 	}
@@ -57,13 +62,19 @@ func ComponentOfferBlockedReason(installed, frozen, remote string, appUpdatePend
 // ComponentOfferAllowed — правило §7 целиком (включая «новое приложение»):
 // предложение показывается/ставится только когда нет ни одной блокировки.
 // frozen == "" — компонент не вморожен в установленный полный релиз (новый
-// компонент): условие 2 считается выполненным.
+// компонент): условие 2 считается выполненным. installed == "" — компонента
+// нет на диске: предложение разрешено всегда (установка комплектной версии,
+// владелец 06.12) — правило frozen защищает от ПОВТОРНЫХ предложений
+// установленного, а не от установки отсутствующего.
 func ComponentOfferAllowed(installed, frozen, remote string, appUpdatePending bool) bool {
 	if appUpdatePending {
 		return false
 	}
 	if installed != "" && !IsNewer(installed, remote) {
 		return false
+	}
+	if installed == "" {
+		return remote != ""
 	}
 	if frozen != "" && !IsNewer(frozen, remote) {
 		return false
