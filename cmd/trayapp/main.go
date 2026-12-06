@@ -16,6 +16,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"io/fs"
 	"log/slog"
 	"runtime/debug"
@@ -35,6 +36,8 @@ import (
 	winsys "golang.org/x/sys/windows"
 
 	"zpui/internal/tray"
+
+	"github.com/wailsapp/go-webview2/webviewloader"
 )
 
 //go:embed all:assets
@@ -58,6 +61,7 @@ func main() {
 	flag.Parse()
 
 	log := newTrayLog(exeDir)
+	redirectNativeLogs(exeDir)
 	// Крах до строки «starting» (WebView2/иконка/паника) не должен быть
 	// молчаливым: лог раньше мьютекса, recover на весь цикл окна.
 	defer func() {
@@ -92,6 +96,15 @@ func main() {
 	}
 
 	log.Info("trayapp: starting", "mcp", conn.Endpoint(), "key", cfg.mcpToken() != "")
+
+	// Собственный preflight: та же нативная функция лоадера, что зовёт Wails
+	// в PreflightChecks. Если процесс валит именно она — в лог попадает место.
+	wvVer, wvErr := webviewloader.GetAvailableCoreWebView2BrowserVersionString("")
+	if wvErr != nil {
+		log.Warn("trayapp: webview2 probe error", "detail", wvErr.Error())
+	} else {
+		log.Info("trayapp: webview2 runtime", "version", wvVer)
+	}
 
 	err = wails.Run(&options.App{
 		Title:     windowTitle,
@@ -132,13 +145,13 @@ func main() {
 // Wails (WebView2, preflight, frontend) больше не уходят в невидимый stdout.
 type wailsLogAdapter struct{ l *slog.Logger }
 
-func (w wailsLogAdapter) Print(m string)   { w.l.Info("wails", m) }
+func (w wailsLogAdapter) Print(m string)   { w.l.Info("wails " + m) }
 func (w wailsLogAdapter) Trace(m string)   {}
 func (w wailsLogAdapter) Debug(m string)   {}
-func (w wailsLogAdapter) Info(m string)    { w.l.Info("wails", m) }
-func (w wailsLogAdapter) Warning(m string) { w.l.Warn("wails", m) }
-func (w wailsLogAdapter) Error(m string)   { w.l.Error("wails", m) }
-func (w wailsLogAdapter) Fatal(m string)   { w.l.Error("wails FATAL", m) }
+func (w wailsLogAdapter) Info(m string)    { w.l.Info("wails " + m) }
+func (w wailsLogAdapter) Warning(m string) { w.l.Warn("wails " + m) }
+func (w wailsLogAdapter) Error(m string)   { w.l.Error("wails " + m) }
+func (w wailsLogAdapter) Fatal(m string)   { w.l.Error("wails FATAL " + m) }
 
 // webviewUserDataPath — профиль WebView2 тонкого клиента: изолированная
 // папка в %LOCALAPPDATA%\ZPUI-Tray (как у основного приложения —
@@ -185,6 +198,22 @@ type uiApp struct {
 	mu       sync.Mutex
 	hwnd     uintptr
 	visib    bool
+}
+
+
+// redirectNativeLogs — stdout/stderr (windowsgui: невидимые хендлы) и std
+// log.go в файл: туда падают Printf/log.Fatal нативного go-webview2 и
+// стектрейсы крэшей WebView2 — иначе смерть окна немая.
+func redirectNativeLogs(exeDir string) {
+	dir := filepath.Join(exeDir, "logs")
+	_ = os.MkdirAll(dir, 0o755)
+	f, err := os.OpenFile(filepath.Join(dir, "native.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	os.Stdout = f
+	os.Stderr = f
+	log.SetOutput(f)
 }
 
 func (a *uiApp) onStartup() func(context.Context) {

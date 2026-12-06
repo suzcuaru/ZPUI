@@ -26,11 +26,12 @@ type trayConfig struct {
 func loadTrayConfig(exeDir string) trayConfig {
 	var c trayConfig
 	// Конфиг ZPUI лежит в КОРНЕ установки: exe трея живёт в
-	// components\tray\, поэтому поднимаемся на уровень вверх (в dev exe
-	// в корне репо — файл находится сразу).
+	// components\tray\ — поднимаемся ДВА уровня (tray → components →
+	// корень); в dev exe в корне репо — находится сразу.
 	paths := []string{
 		filepath.Join(exeDir, "config.json"),
 		filepath.Join(filepath.Dir(exeDir), "config.json"),
+		filepath.Join(filepath.Dir(filepath.Dir(exeDir)), "config.json"),
 	}
 	for _, p := range paths {
 		b, err := os.ReadFile(p)
