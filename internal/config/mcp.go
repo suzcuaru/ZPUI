@@ -4,12 +4,13 @@ import "encoding/json"
 
 // McpConfig — локальный MCP-сервер (Model Context Protocol): управление
 // ZPUI ИИ-агентами (ZCode, Claude Desktop, локальные мини-LLM). Слушает
-// только 127.0.0.1, доступ по Bearer-ключу. Работает всегда (решение
-// владельца 06.12); тумблер модалки — opt-out (Disabled).
+// только 127.0.0.1, доступ по Bearer-ключу. Работает ВСЕГДА — безусловно
+// (решение владельца 06.12, уточнение 06.12 вечера: «MCP должен быть всегда
+// включённым»); поле Disabled сохранено в структуре для чистки конфигов,
+// но нигде не читается.
 type McpConfig struct {
-	// Disabled — явное выключение сервера пользователем; absent = работает.
-	// Инверсия легаси-поля Enabled (дефолт false = выключен); миграция
-	// чтения — migrateMcpDisabled в Load.
+	// Disabled — легаси/не используется: сервер всегда работает, миграция
+	// Load чистит это поле из конфига (migrateMcpDisabled).
 	Disabled     bool   `json:"disabled,omitempty"`
 	Port         int    `json:"port"` // по умолчанию 8930
 	Key          string `json:"key"`  // агентский, 32 hex; генерируется при первом обращении
@@ -52,18 +53,16 @@ func (c *Config) GetMcpComponentKey() string {
 	return c.Mcp.ComponentKey
 }
 
-// GetMcpEnabled — «сервер включён?» для тумблера модалки MCP.
+// GetMcpEnabled — «сервер включён?»: всегда true — MCP работает безусловно
+// (решение владельца 06.12 вечером: «MCP должен быть всегда включённым»).
 func (c *Config) GetMcpEnabled() bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return !c.Mcp.Disabled
+	return true
 }
 
+// SetMcpEnabled — no-op: выключения не существует; поле Disabled чистится
+// из конфига миграцией Load.
 func (c *Config) SetMcpEnabled(on bool) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.Mcp.Disabled = !on
-	return c.save()
+	return nil
 }
 
 func (c *Config) SetMcpPort(port int) error {
@@ -87,21 +86,22 @@ func (c *Config) RegenerateMcpKey() string {
 	return c.Mcp.Key
 }
 
-// migrateMcpDisabled — перенос легаси-поля Enabled (дефолт false = выключен)
-// на Disabled (дефолт false = работает): явное enabled=false было решением
-// юзера — уважаем как opt-out; enabled=true/absent — сервер работает.
+// migrateMcpDisabled — чистка конфига: MCP работает всегда (владелец 06.12:
+// «MCP должен быть всегда включённым»), поле Disabled не существует, легаси
+// enabled удаляется. Возвращает true, если файл надо переписать.
 func migrateMcpDisabled(raw []byte, c *Config) bool {
+	changed := false
+	if c.Mcp.Disabled {
+		c.Mcp.Disabled = false
+		changed = true
+	}
 	var probe struct {
 		Mcp struct {
 			Enabled *bool `json:"enabled"`
 		} `json:"mcp"`
 	}
-	if err := json.Unmarshal(raw, &probe); err != nil {
-		return false
+	if err := json.Unmarshal(raw, &probe); err == nil && probe.Mcp.Enabled != nil {
+		changed = true
 	}
-	if e := probe.Mcp.Enabled; e != nil && !*e && !c.Mcp.Disabled {
-		c.Mcp.Disabled = true
-		return true
-	}
-	return false
+	return changed
 }

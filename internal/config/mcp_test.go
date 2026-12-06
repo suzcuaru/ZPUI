@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"testing"
 
 	"zpui/internal/config"
@@ -46,20 +45,20 @@ func TestMcpComponentKeyIndependentOfRotation(t *testing.T) {
 	}
 }
 
-// TestMcpEnabledMigration — перенос легаси-тумблера enabled на disabled
-// (решение владельца 06.12: сервер работает всегда, тумблер — opt-out).
+// TestMcpEnabledMigration — MCP работает ВСЕГДА (владелец 06.12 вечером:
+// «MCP должен быть всегда включённым»): легаси enabled и disabled=true
+// вычищаются из конфига, сервер включён при любом входе.
 func TestMcpEnabledMigration(t *testing.T) {
 	dir := t.TempDir()
 
-	// enabled=false — явное выключение юзером: уважаем как opt-out,
-	// при записи ложится в файл как disabled=true, поле enabled исчезает.
+	// легаси enabled=false + застрявший disabled: всё вычищается, сервер включён
 	pathOff := filepath.Join(dir, "off.json")
-	if err := os.WriteFile(pathOff, []byte(`{"mcp":{"enabled":false,"port":8930,"key":"aa"}}`), 0o644); err != nil {
+	if err := os.WriteFile(pathOff, []byte(`{"mcp":{"enabled":false,"disabled":true,"port":8930,"key":"aa"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.Load(pathOff, "zapret")
-	if cfg.GetMcpEnabled() {
-		t.Fatalf("legacy enabled=false must migrate to disabled")
+	if !cfg.GetMcpEnabled() {
+		t.Fatalf("MCP must be always enabled")
 	}
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
@@ -67,9 +66,6 @@ func TestMcpEnabledMigration(t *testing.T) {
 	b, err := os.ReadFile(pathOff)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), `"disabled": true`) {
-		t.Fatalf("config must contain disabled=true: %s", b)
 	}
 	var probe struct {
 		Mcp struct {
@@ -83,17 +79,19 @@ func TestMcpEnabledMigration(t *testing.T) {
 	if probe.Mcp.Enabled != nil {
 		t.Fatalf("legacy enabled field must be gone: %s", b)
 	}
-	if !probe.Mcp.Disabled {
-		t.Fatalf("disabled=true must persist in mcp section: %s", b)
+	if probe.Mcp.Disabled {
+		t.Fatalf("disabled field must be cleared (omitempty): %s", b)
 	}
 
-	// enabled=true — сервер работал: не выключаем.
-	pathOn := filepath.Join(dir, "on.json")
-	if err := os.WriteFile(pathOn, []byte(`{"mcp":{"enabled":true,"port":8930}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if !config.Load(pathOn, "zapret").GetMcpEnabled() {
-		t.Fatalf("legacy enabled=true must stay enabled")
+	// enabled=true — работал, работает.
+	if !config.Load(filepath.Join(dir, "on.json"), "zapret").GetMcpEnabled() {
+		pathOn := filepath.Join(dir, "on.json")
+		if err := os.WriteFile(pathOn, []byte(`{"mcp":{"enabled":true,"port":8930}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if !config.Load(pathOn, "zapret").GetMcpEnabled() {
+			t.Fatalf("legacy enabled=true must stay enabled")
+		}
 	}
 
 	// absent — новый дефолт «работает».
@@ -102,7 +100,8 @@ func TestMcpEnabledMigration(t *testing.T) {
 	}
 }
 
-// TestMcpEnabledRoundtrip — тумблер off/on переживает перезагрузку конфига.
+// TestMcpEnabledRoundtrip — SetMcpEnabled больше не выключает: сервер всегда
+// включён, выключения не существует.
 func TestMcpEnabledRoundtrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "c.json")
 	cfg := config.Load(path, "zapret")
@@ -110,18 +109,8 @@ func TestMcpEnabledRoundtrip(t *testing.T) {
 	if err := cfg.SetMcpEnabled(false); err != nil {
 		t.Fatal(err)
 	}
-	if cfg2 := config.Load(path, "zapret"); cfg2.GetMcpEnabled() {
-		t.Fatalf("disabled state lost on reload")
-	}
-	if err := cfg.SetMcpEnabled(true); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(b), `"disabled": true`) {
-		t.Fatalf("disabled must be cleared (omitempty) after re-enable: %s", b)
+	if !cfg.GetMcpEnabled() {
+		t.Fatalf("MCP must be always enabled (no off exists)")
 	}
 	if cfg2 := config.Load(path, "zapret"); !cfg2.GetMcpEnabled() {
 		t.Fatalf("enabled state lost on reload")
