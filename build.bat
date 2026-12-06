@@ -38,7 +38,7 @@ if not defined VERSION (
     exit /b 1
 )
 
-if not defined VER_SERVICE set "VER_SERVICE=1.0.0"
+if not defined VER_SERVICE set "VER_SERVICE=1.1.0"
 if not defined VER_EXT set "VER_EXT=1.0.0"
 if not defined VER_TRAY set "VER_TRAY=1.0.0"
 if not defined VER_SMARTTUNE set "VER_SMARTTUNE=0.0.0"
@@ -80,27 +80,44 @@ echo   Extension:  %VER_EXT%
 echo   Tray:       %VER_TRAY%
 echo   SmartTune:  %VER_SMARTTUNE%
 
-REM === Build target: build.bat [full|app|tray|tgproxy|service|extension|smarttune] ===
-REM     Без аргумента — полная сборка (приложение + все компоненты).
-REM     Компонентные цели собирают один компонент в dist\components\<id>\<ver>.
+REM === Build target: build.bat [full|app|project|repack|tray|tgproxy|service|extension|smarttune] ===
+REM     Компоненты собираются батниками В ИХ ПАПКАХ (владелец 07.12):
+REM       ZPUI-Tray\build.bat / ZPUI-TgProxy\build.bat / ZPUI-Extension\build.bat
+REM     — build.bat <id> зовёт их и кладёт канал-копию в dist\components\<id>\<ver>.
+REM     app — ТОЛЬКО приложение (обе битности -> dist\<ver>), без инсталляторов.
+REM     project — собирает dist\<ver> из ГОТОВОГО приложения и готовых
+REM     компонентов (по их папкам) + zapret/списки/ченджлог + Setup/Update.
+REM     repack — то же, но компоненты уже разложены в dist\<ver> (без их
+REM     перекладывания).
 set "TARGET=%~1"
+set "FULL_MODE=%~2"
 if not defined TARGET set "TARGET=full"
 if /i "%TARGET%"=="all" set "TARGET=full"
 set "TARGET_OK=0"
-for %%t in (full app tray tgproxy service extension smarttune) do if /i "%TARGET%"=="%%t" set "TARGET_OK=1"
+for %%t in (full app project repack tray tgproxy extension smarttune) do if /i "%TARGET%"=="%%t" set "TARGET_OK=1"
 if "%TARGET_OK%"=="0" (
     echo [ERROR] unknown build target "%TARGET%"
-    echo         targets: full ^(default^), app, tray, tgproxy, service, extension, smarttune
+    echo         targets: full ^(default^), app, project, repack, tray, tgproxy, extension, smarttune
+    echo         full fresh - rebuild components ignoring dist\components cache
     rmdir /s /q "%BUILDLOCK%" 2>nul
     exit /b 1
 )
+REM Компонентные цели не поднимают BUILDLOG (он создаётся в full-ветке):
+REM echo >> пустой путь = «Системе не удается найти указанный путь».
+if not defined BUILDLOG set "BUILDLOG=nul"
 if /i "%TARGET%"=="tray" goto :comp_tray
 if /i "%TARGET%"=="tgproxy" goto :comp_tgproxy
-if /i "%TARGET%"=="service" goto :comp_service
 if /i "%TARGET%"=="extension" goto :comp_extension
 if /i "%TARGET%"=="smarttune" goto :comp_smarttune
 if /i "%TARGET%"=="app" goto :comp_app
+if /i "%TARGET%"=="project" goto :project_entry
+if /i "%TARGET%"=="repack" goto :repack_entry
 echo [INFO] Build target: full ^(app + all components^)
+if /i "%FULL_MODE%"=="fresh" (
+    echo [INFO] mode: fresh - components rebuilt even if cached in dist\components
+) else (
+    echo [INFO] mode: cached - components taken from dist\components when present
+)
 
 REM --- Номер сборки: счётчик в build\buildnumber.txt, +1 за сборку.
 REM --- Пишется в лог (имя файла и шапка), versions.json и вшивается в exe.
@@ -160,7 +177,11 @@ taskkill /IM ZPUI-Service.exe /F > nul 2>&1
 taskkill /IM ZPUI-TgProxy.exe /F > nul 2>&1
 timeout /t 1 /nobreak > nul
 
-if exist "%DIST%" rmdir /s /q "%DIST%"
+REM Чистим ТОЛЬКО дерево версии dist\<ver> — компонентный кэш
+REM dist\components\<id>\<ver> (собранный bat\build-all.bat / build.bat <id>)
+REM остаётся на месте: full берёт компоненты из него, а не пересобирает
+REM (владелец 06.12: полная сборка после build-all стирала всё нахуй).
+if exist "%VERDIR%" rmdir /s /q "%VERDIR%"
 if exist "%BAT_DIR%build\bin\ZPUI.exe" del /f /q "%BAT_DIR%build\bin\ZPUI.exe"
 del /f /q "%BAT_DIR%build\ZPUI-Setup-*.exe" 2>nul
 del /f /q "%BAT_DIR%build\ZPUI-Update-*.exe" 2>nul
@@ -274,6 +295,10 @@ echo.
 REM === STEP 5: Build module exes ===
 echo [5/10] Building module tools (win32, runs everywhere)...
 echo [5/10] Module tools >> "%BUILDLOG%"
+REM Компонентный кэш (собирается build.bat <id> / bat\build-all.bat): full
+REM берёт артефакты ОТСЮДА и не пересобирает — пере сборка компонентов в
+REM full нужна только с режимом fresh (владелец 06.12).
+set "CCACHE=%DIST%\components"
 set "GOARCH=386"
 
 REM --- Service exe: 32-битный (запускается на любой Windows): components\service\
@@ -303,10 +328,17 @@ REM     ZPUI-Extension\build\key.pem, в дистрибутив не попад�
 REM     ВАЖНО: в скобочных блоках echo без круглых скобок в тексте.
 set "EXT_SRC=%BAT_DIR%..\ZPUI-Extension"
 set "EXT_CRX=%VERDIR%\x64\components\extension\zpui-extension.crx"
-if not exist "%EXT_SRC%\manifest.json" goto ext_done
-if not exist "%EXT_SRC%\build\key.pem" goto ext_nokey
 mkdir "%VERDIR%\x64\components\extension"
 mkdir "%VERDIR%\x86\components\extension"
+if exist "%CCACHE%\extension\%VER_EXT%\zpui-extension.crx" if /i not "%FULL_MODE%"=="fresh" (
+    copy /y "%CCACHE%\extension\%VER_EXT%\zpui-extension.crx" "%EXT_CRX%" > nul
+    copy /y "%EXT_CRX%" "%VERDIR%\x86\components\extension\zpui-extension.crx" > nul
+    echo   [OK] zpui-extension.crx v%VER_EXT% - from components cache >> "%BUILDLOG%"
+    echo   [OK] zpui-extension.crx v%VER_EXT% - from components cache
+    goto ext_done
+)
+if not exist "%EXT_SRC%\manifest.json" goto ext_done
+if not exist "%EXT_SRC%\build\key.pem" goto ext_nokey
 pushd "%EXT_SRC%"
 go run ./tools/mkcrx.go -src . -key build/key.pem -version "%VER_EXT%" -out "%EXT_CRX%"
 set "EXT_RC=!errorlevel!"
@@ -348,12 +380,12 @@ echo [WARN] ZPUI-Extension-Setup build failed, skipping
 :extsetup_done
 
 REM --- Tray component: самостоятельный процесс ZPUI-Tray.exe (тонкий клиент
-REM     панели) + index.html панели. Обе битности. ВАЖНО: echo без круглых
-REM     скобок внутри блоков.
-call :tray_front
+REM     панели) + index.html панели. ВАЖНО: echo без круглых скобок внутри блоков.
 mkdir "%VERDIR%\x86\components\tray" 2>nul
 mkdir "%VERDIR%\x64\components\tray" 2>nul
 set "GOOS=windows"
+if exist "%CCACHE%\tray\%VER_TRAY%\ZPUI-Tray.exe" if /i not "%FULL_MODE%"=="fresh" goto tray_cache
+call :tray_front
 set "GOARCH=386"
 go build -trimpath -tags desktop,production -ldflags "-s -w -H windowsgui" -o "%VERDIR%\x86\components\tray\ZPUI-Tray.exe" .\cmd\trayapp >> "%BUILDLOG%" 2>&1
 if errorlevel 1 goto tray_fail
@@ -365,10 +397,24 @@ if exist "%BAT_DIR%internal\tray\assets\index.html" (
     copy /y "%BAT_DIR%internal\tray\assets\index.html" "%VERDIR%\x86\components\tray\index.html" > nul
     copy /y "%BAT_DIR%internal\tray\assets\index.html" "%VERDIR%\x64\components\tray\index.html" > nul
 )
-echo %VER_TRAY% > "%VERDIR%\x86\components\tray\version.txt"
-echo %VER_TRAY% > "%VERDIR%\x64\components\tray\version.txt"
-echo   [OK] ZPUI-Tray.exe v%VER_TRAY% ^(x86 + x64^) + index.html >> "%BUILDLOG%"
+echo   [OK] ZPUI-Tray.exe v%VER_TRAY% (x86 + x64) + index.html >> "%BUILDLOG%"
 echo   [OK] ZPUI-Tray.exe v%VER_TRAY% (x86 + x64) + index.html
+goto tray_done
+
+REM Кэш компонента хранит amd64 exe (компонентный канал один exe): x64 берём
+REM из него, x86 пересобираем на месте из embed (быстрый go build) — x86-машины
+REM живы, а в канал не попадает лишний второй exe.
+:tray_cache
+copy /y "%CCACHE%\tray\%VER_TRAY%\ZPUI-Tray.exe" "%VERDIR%\x64\components\tray\ZPUI-Tray.exe" > nul
+if exist "%CCACHE%\tray\%VER_TRAY%\index.html" (
+    copy /y "%CCACHE%\tray\%VER_TRAY%\index.html" "%VERDIR%\x64\components\tray\index.html" > nul
+    copy /y "%CCACHE%\tray\%VER_TRAY%\index.html" "%VERDIR%\x86\components\tray\index.html" > nul
+)
+set "GOARCH=386"
+go build -trimpath -tags desktop,production -ldflags "-s -w -H windowsgui" -o "%VERDIR%\x86\components\tray\ZPUI-Tray.exe" .\cmd\trayapp >> "%BUILDLOG%" 2>&1
+if errorlevel 1 goto tray_fail
+echo   [OK] ZPUI-Tray.exe v%VER_TRAY% - x64 from cache, x86 rebuilt >> "%BUILDLOG%"
+echo   [OK] ZPUI-Tray.exe v%VER_TRAY% - x64 from cache, x86 rebuilt
 goto tray_done
 
 :tray_fail
@@ -381,13 +427,15 @@ set "GOARCH=386"
 REM --- SmartTune component: правила авто-тюнера SMART (данные, без exe).
 REM     Источник движка — embedded-копия в exe; этот файл — обновляемый
 REM     компонент с более свежей политикой. В оба дерева dist.
-if exist "%BAT_DIR%internal\smarttune\rules.json" (
+set "SMART_SRC=%BAT_DIR%internal\smarttune\rules.json"
+if exist "%CCACHE%\smarttune\%VER_SMARTTUNE%\rules.json" if /i not "%FULL_MODE%"=="fresh" set "SMART_SRC=%CCACHE%\smarttune\%VER_SMARTTUNE%\rules.json"
+if exist "%SMART_SRC%" (
     for %%a in (x86 x64) do (
         mkdir "%VERDIR%\%%a\components\smarttune" 2>nul
-        copy /y "%BAT_DIR%internal\smarttune\rules.json" "%VERDIR%\%%a\components\smarttune\rules.json" > nul
+        copy /y "%SMART_SRC%" "%VERDIR%\%%a\components\smarttune\rules.json" > nul
         echo %VER_SMARTTUNE% > "%VERDIR%\%%a\components\smarttune\version.txt"
     )
-    echo   [OK] smarttune rules v%VER_SMARTTUNE% ^(data component^) >> "%BUILDLOG%"
+    echo   [OK] smarttune rules v%VER_SMARTTUNE% (data component) >> "%BUILDLOG%"
     echo   [OK] smarttune rules v%VER_SMARTTUNE% (data component)
 ) else (
     echo [WARN] smarttune rules.json not found - tuner runs on embedded defaults >> "%BUILDLOG%"
@@ -398,6 +446,7 @@ REM --- TgProxy component: headless-мост Telegram из родной кодо
 REM     tg-ws-proxy, без правок их файлов. Собирается integration\build.bat
 REM     проекта ..\ZPUI-TgProxy; версия берётся из proxy\__init__.py апстрима.
 set "TGPROXY_BUILT=0"
+if exist "%CCACHE%\tgproxy\%VER_TGPROXY%\ZPUI-TgProxy.exe" if /i not "%FULL_MODE%"=="fresh" goto tgproxy_cached
 if exist "%BAT_DIR%..\ZPUI-TgProxy\integration\build.bat" (
     echo [INFO] Building TgProxy component...
     call "%BAT_DIR%..\ZPUI-TgProxy\integration\build.bat"
@@ -406,6 +455,18 @@ if exist "%BAT_DIR%..\ZPUI-TgProxy\integration\build.bat" (
 if "%TGPROXY_BUILT%"=="1" goto tgproxy_have
 echo [WARN] TgProxy component build failed - Telegram bridge will be unavailable >> "%BUILDLOG%"
 echo [WARN] TgProxy component build failed - Telegram bridge will be unavailable
+goto tgproxy_done
+
+REM Кэш компонента хранит amd64 exe: раскладываем в оба дерева (для x86-машин
+REM мост неработоспособен и раньше — сборка x86 держится на 32-битном Python).
+:tgproxy_cached
+for %%a in (x86 x64) do (
+    mkdir "%VERDIR%\%%a\components\tgproxy" 2>nul
+    copy /y "%CCACHE%\tgproxy\%VER_TGPROXY%\ZPUI-TgProxy.exe" "%VERDIR%\%%a\components\tgproxy\ZPUI-TgProxy.exe" > nul
+    copy /y "%CCACHE%\tgproxy\%VER_TGPROXY%\version.txt" "%VERDIR%\%%a\components\tgproxy\version.txt" > nul 2>nul
+)
+echo   [OK] ZPUI-TgProxy.exe v%VER_TGPROXY% - from components cache >> "%BUILDLOG%"
+echo   [OK] ZPUI-TgProxy.exe v%VER_TGPROXY% - from components cache
 goto tgproxy_done
 
 :tgproxy_have
@@ -645,12 +706,534 @@ echo.
 
 REM === STEP 10: Installers (Wails/Go) ===
 echo [10/10] Building installers (Wails)...
-echo [10/10] Wails installers >> "%BUILDLOG%"
+call :do_installers
+if errorlevel 1 (
+    rmdir /s /q "%BUILDLOCK%" 2>nul
+    exit /b 1
+)
 
+REM --- Summary ---
+echo ========================================
+
+
+REM --- Summary ---
+echo ========================================
+echo   Output: dist\%VERSION%\
+echo.
+echo   Version folder: %VERSION%
+echo.
+echo   Binaries:
+for %%f in ("%VERDIR%\*.exe") do (
+    for %%s in ("%%f") do echo     %%~nxf  %%~zs bytes
+)
+echo.
+echo   Components:
+if exist "%VERDIR%\x64\ZPUI.exe" (echo   [OK] app       v%VERSION%  ZPUI.exe x86+x64) else (echo   [--] app       v%VERSION%  not built)
+if exist "%VERDIR%\x64\components\tray\ZPUI-Tray.exe" (echo   [OK] tray      v%VER_TRAY%  ZPUI-Tray.exe + index.html) else (echo   [--] tray      v%VER_TRAY%  not built)
+if exist "%VERDIR%\x64\components\tgproxy\ZPUI-TgProxy.exe" (echo   [OK] tgproxy   v%VER_TGPROXY%  ZPUI-TgProxy.exe) else (echo   [--] tgproxy   v%VER_TGPROXY%  not built)
+if exist "%VERDIR%\x64\components\service\ZPUI-Service.exe" (echo   [OK] service   v%VER_SERVICE%  ZPUI-Service.exe) else (echo   [--] service   v%VER_SERVICE%  not built)
+if exist "%VERDIR%\x64\components\extension\zpui-extension.crx" (echo   [OK] extension v%VER_EXT%  zpui-extension.crx) else (echo   [--] extension v%VER_EXT%  not built)
+if exist "%VERDIR%\x64\components\smarttune\rules.json" (echo   [OK] smarttune v%VER_SMARTTUNE%  rules.json ^(data^)) else (echo   [--] smarttune v%VER_SMARTTUNE%  not built)
+echo   versions.json
+echo   checksums.sha256
+echo.
+if exist "%VERDIR%\ZPUI-Setup-%VERSION%.exe" (
+    echo   Installer:
+    for %%s in ("%VERDIR%\ZPUI-Setup-%VERSION%.exe") do echo     ZPUI-Setup-%VERSION%.exe  %%~zs bytes  - universal x86+x64
+    if exist "%VERDIR%\ZPUI-Update-%VERSION%.exe" for %%s in ("%VERDIR%\ZPUI-Update-%VERSION%.exe") do echo     ZPUI-Update-%VERSION%.exe  %%~zs bytes  - silent updater
+) else (
+    echo   Installer: - not built
+)
+echo.
+echo   Zapret:
+if exist "%VERDIR%\x64\zapret\bin\winws.exe" (
+    if exist "%VERDIR%\x64\zapret\version.txt" for /f "usebackq tokens=*" %%a in ("%VERDIR%\x64\zapret\version.txt") do set "ZVER=%%a"
+    if defined ZVER (echo     [OK] zapret\ ^(v!ZVER!^)) else (echo     [OK] zapret\ included)
+) else (
+    echo     (not included — place in build/zapret/)
+)
+echo.
+echo   ZPUI v%VERSION% (x86 + x64) + modules
+echo ========================================
+echo.
+echo ================================================ >> "%BUILDLOG%"
+echo   Build completed: %DATE% %TIME%                  >> "%BUILDLOG%"
+echo ================================================ >> "%BUILDLOG%"
+echo   Build log: %BUILDLOG%
+echo.
+echo   Press any key to close...
+timeout /t 5 /nobreak > nul
+rmdir /s /q "%BUILDLOCK%" 2>nul
+exit /b 0
+
+REM === Component targets: build.bat <id> ===
+REM     Каждый компонент собирается в собственный каталог
+REM     dist\components\<id>\<ver>\ (+ version.txt + manifest.json через
+REM     cmd/buildtool). Полная сборка эти каталоги не использует.
+
+:comp_smarttune
+REM Сборка — батником компонента в его папке (ZPUI-SmartTuneuild.bat);
+REM сюда кладётся только канал-копия для zip обновлений компонентов.
+set "CDIST=%BAT_DIR%dist\components\smarttune\%VER_SMARTTUNE%"
+if exist "%CDIST%" del /f /q "%CDIST%\*" > nul 2>&1
+mkdir "%CDIST%" 2>nul
+call "%BAT_DIR%..\ZPUI-SmartTune\build.bat"
+if errorlevel 1 goto comp_error
+if not exist "%BAT_DIR%..\ZPUI-SmartTune\build\%VER_SMARTTUNE%\rules.json" (
+    echo [ERROR] internal\smarttune\rules.json not found
+    goto comp_error
+)
+copy /y "%BAT_DIR%..\ZPUI-SmartTune\build\%VER_SMARTTUNE%\rules.json" "%CDIST%\rules.json" > nul
+call :comp_manifest smarttune "%VER_SMARTTUNE%"
+powershell -NoProfile -Command "Compress-Archive -Path (Get-ChildItem -File '%CDIST%' | Where-Object { $_.Name -ne 'smarttune.zip' }).FullName -DestinationPath '%CDIST%\smarttune.zip' -Force" > nul 2>nul
+if not exist "%CDIST%\smarttune.zip" (
+    echo [WARN] smarttune.zip packing failed - release will repack
+)
+echo   [OK] smarttune v%VER_SMARTTUNE% -> %CDIST%
+goto comp_finish
+
+:comp_tray
+REM Сборка — батником компонента в его папке (ZPUI-Tray\build.bat);
+REM сюда кладётся только канал-копия для zip обновлений компонентов.
+set "CDIST=%BAT_DIR%dist\components\tray\%VER_TRAY%"
+taskkill /IM ZPUI-Tray.exe /F > nul 2>&1
+if exist "%CDIST%" del /f /q "%CDIST%\*" > nul 2>&1
+mkdir "%CDIST%" 2>nul
+call "%BAT_DIR%..\ZPUI-Tray\build.bat"
+if errorlevel 1 goto comp_error
+if not exist "%BAT_DIR%..\ZPUI-Tray\build\%VER_TRAY%\ZPUI-Tray.exe" (
+    echo [ERROR] ZPUI-Tray\build\%VER_TRAY%\ZPUI-Tray.exe not produced
+    goto comp_error
+)
+copy /y "%BAT_DIR%..\ZPUI-Tray\build\%VER_TRAY%\ZPUI-Tray.exe" "%CDIST%\ZPUI-Tray.exe" > nul
+copy /y "%BAT_DIR%..\ZPUI-Tray\build\%VER_TRAY%\index.html" "%CDIST%\index.html" > nul
+call :comp_manifest tray "%VER_TRAY%"
+echo   [OK] tray v%VER_TRAY% -> %CDIST%
+goto comp_finish
+
+:comp_tgproxy
+if not exist "%BAT_DIR%..\ZPUI-TgProxy\integration\build.bat" (
+    echo [ERROR] ZPUI-TgProxy component sources not found
+    goto comp_error
+)
+set "CDIST=%BAT_DIR%dist\components\tgproxy\%VER_TGPROXY%"
+taskkill /IM ZPUI-TgProxy.exe /F > nul 2>&1
+if exist "%CDIST%" del /f /q "%CDIST%\*" > nul 2>&1
+mkdir "%CDIST%" 2>nul
+call "%BAT_DIR%..\ZPUI-TgProxy\build.bat"
+if errorlevel 1 goto comp_error
+if not exist "%BAT_DIR%..\ZPUI-TgProxy\build\%VER_TGPROXY%\ZPUI-TgProxy.exe" (
+    echo [ERROR] ZPUI-TgProxy\build\%VER_TGPROXY%\ZPUI-TgProxy.exe not produced
+    goto comp_error
+)
+copy /y "%BAT_DIR%..\ZPUI-TgProxy\build\%VER_TGPROXY%\ZPUI-TgProxy.exe" "%CDIST%\ZPUI-TgProxy.exe" > nul
+call :comp_manifest tgproxy "%VER_TGPROXY%"
+echo   [OK] tgproxy v%VER_TGPROXY% -> %CDIST%
+goto comp_finish
+
+:comp_extension
+REM Сборка — батником компонента в его папке (ZPUI-Extension\uild.bat:
+REM синк manifest.version + mkcrx). Сюда кладётся только канал-копия.
+set "CDIST=%BAT_DIR%dist\components\extension\%VER_EXT%"
+if exist "%CDIST%" del /f /q "%CDIST%\*" > nul 2>&1
+mkdir "%CDIST%" 2>nul
+call "%BAT_DIR%..\ZPUI-Extension\build.bat"
+if errorlevel 1 goto comp_error
+if not exist "%BAT_DIR%..\ZPUI-Extension\build\%VER_EXT%\zpui-extension.crx" (
+    echo [ERROR] ZPUI-Extension\build\%VER_EXT%\zpui-extension.crx not produced
+    goto comp_error
+)
+copy /y "%BAT_DIR%..\ZPUI-Extension\build\%VER_EXT%\zpui-extension.crx" "%CDIST%\zpui-extension.crx" > nul
+call :comp_manifest extension "%VER_EXT%"
+echo   [OK] extension v%VER_EXT% -> %CDIST%
+goto comp_finish
+
+:comp_app
+REM === Приложение: ТОЛЬКО ZPUI.exe (обе битности -> dist\<ver>),
+REM     без компонентов/инсталляторов/файлов проекта (владелец 07.12).
+REM     Далее bat\build-project.bat (build.bat project) собирает из
+REM     этого + готовых компонентов полный dist\<ver> + Setup/Update.
+set "DIST=%BAT_DIR%dist"
+set "VERDIR=%DIST%\%VERSION%"
+set "BUILDLOG=%DIST%\build-%VERSION%.log"
+echo ========================================
+echo   ZPUI App Build v%VERSION% (x86 + x64)
+echo ========================================
+echo ================================================ > "%BUILDLOG%"
+echo   ZPUI App Build Log  v%VERSION%                  >> "%BUILDLOG%"
+echo ================================================ >> "%BUILDLOG%"
+REM Номер сборки вшивается в exe — инкрементим здесь.
+set "BUILDNUM_FILE=%BAT_DIR%build\buildnumber.txt"
+set BUILDNUM=0
+if exist "%BUILDNUM_FILE%" set /p BUILDNUM=<"%BUILDNUM_FILE%"
+set /a BUILDNUM+=1
+> "%BUILDNUM_FILE%" echo %BUILDNUM%
+powershell -NoProfile -Command "& {$p='%BAT_DIR%wails.json'; $c=Get-Content $p -Raw | ConvertFrom-Json; $c.info.productVersion='%VERSION%'; $enc=New-Object System.Text.UTF8Encoding $false; [System.IO.File]::WriteAllText($p, ($c | ConvertTo-Json -Depth 10), $enc)}" > nul 2>&1
+echo [1/4] Frontend...
+pushd web
+call npm install --silent 2>nul
+call npm run build >> "%BUILDLOG%" 2>&1
+if errorlevel 1 (popd & echo [ERROR] frontend build failed & goto app_error)
+popd
+echo [2/4] Wails CLI...
+call :find_wails
+if not defined WAILS (
+    echo [ERROR] wails CLI not found
+    goto app_error
+)
+if not defined GOVI if exist "%USERPROFILE%\go\bin\goversioninfo.exe" set "GOVI=%USERPROFILE%\go\bin\goversioninfo.exe"
+echo [3/4] ZPUI.exe x86 + x64...
+for /f "tokens=1-3 delims=." %%a in ("%VERSION%") do (
+    set "PROD_MAJ=%%a"
+    set "PROD_MIN=%%b"
+    set "PROD_PAT=%%c"
+)
+if defined GOVI (
+    (
+echo {
+echo   "FixedFileInfo": {
+echo     "FileVersion": {"Major": %PROD_MAJ%, "Minor": %PROD_MIN%, "Patch": %PROD_PAT%, "Build": 0},
+echo     "ProductVersion": {"Major": %PROD_MAJ%, "Minor": %PROD_MIN%, "Patch": %PROD_PAT%, "Build": 0}
+echo   },
+echo   "StringFileInfo": {
+echo     "FileDescription": "ZPUI — Zapret DPI bypass controller",
+echo     "OriginalFilename": "ZPUI.exe",
+echo     "ProductName": "ZPUI",
+echo     "CompanyName": "SuzucaRU",
+echo     "LegalCopyright": "Copyright (c) 2026 SuzucaRU. All rights reserved."
+echo   },
+echo   "IconPath": "build\windows\icon.ico",
+echo   "ManifestPath": "installer\app-manifest.xml"
+echo }
+    ) > versioninfo.json
+    "%GOVI%" -platform-specific versioninfo.json >> "%BUILDLOG%" 2>&1
+)
+if not exist "%VERDIR%\x86" mkdir "%VERDIR%\x86"
+if not exist "%VERDIR%\x64" mkdir "%VERDIR%\x64"
+"%WAILS%" build -platform windows/386 -s -o ZPUI.exe -nopackage -ldflags "-s -w -H windowsgui -X main.version=%VERSION% -X zpui/internal/app.BuildNum=%BUILDNUM% -X zpui/internal/tgproxy.Version=%VER_TGPROXY% -X zpui/internal/app.ServerURL=%SERVER_URL% -X zpui/internal/zsvc.BundleVersion=%VER_SERVICE%" -trimpath >> "%BUILDLOG%" 2>&1
+if errorlevel 1 (echo [ERROR] Wails x86 build failed & goto app_error)
+copy /y "build\bin\ZPUI.exe" "%VERDIR%\x86\ZPUI.exe" > nul
+"%WAILS%" build -platform windows/amd64 -s -o ZPUI.exe -nopackage -ldflags "-s -w -H windowsgui -X main.version=%VERSION% -X zpui/internal/app.BuildNum=%BUILDNUM% -X zpui/internal/tgproxy.Version=%VER_TGPROXY% -X zpui/internal/app.ServerURL=%SERVER_URL% -X zpui/internal/zsvc.BundleVersion=%VER_SERVICE%" -trimpath >> "%BUILDLOG%" 2>&1
+if errorlevel 1 (echo [ERROR] Wails x64 build failed & goto app_error)
+copy /y "build\bin\ZPUI.exe" "%VERDIR%\x64\ZPUI.exe" > nul
+REM Служба — часть приложения (не компонент обновлений): 32-битный exe
+REM в components\service обоих деревьев.
+set "GOARCH=386"
+if not exist "%VERDIR%\x86\components\service" mkdir "%VERDIR%\x86\components\service" 2>nul
+if not exist "%VERDIR%\x64\components\service" mkdir "%VERDIR%\x64\components\service" 2>nul
+go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=%VER_SERVICE%" -o "%VERDIR%\x86\components\service\ZPUI-Service.exe" .\cmd\service >> "%BUILDLOG%" 2>&1
+set "GOARCH="
+if errorlevel 1 (
+    echo [WARN] ZPUI-Service.exe build failed >> "%BUILDLOG%"
+    echo [WARN] ZPUI-Service.exe build failed
+) else copy /y "%VERDIR%\x86\components\service\ZPUI-Service.exe" "%VERDIR%\x64\components\service\ZPUI-Service.exe" > nul
+echo %VER_SERVICE% > "%VERDIR%\x86\components\service\version.txt"
+echo %VER_SERVICE% > "%VERDIR%\x64\components\service\version.txt"
+del /f /q "resource_windows_386.syso" "resource_windows_amd64.syso" "resource_windows_arm.syso" "resource_windows_arm64.syso" "versioninfo.json" 2>nul
+copy /y "%VERDIR%\x64\ZPUI.exe" "%VERDIR%\ZPUI.exe" > nul
+copy /y "%VERDIR%\x86\ZPUI.exe" "%VERDIR%\ZPUI-x86.exe" > nul
+echo [4/4] versions.json...
+powershell -NoProfile -Command "$j=[ordered]@{zpui='%VERSION%';build='%BUILDNUM%';tgproxy='%VER_TGPROXY%';service='%VER_SERVICE%';extension='%VER_EXT%';tray='%VER_TRAY%';smarttune='%VER_SMARTTUNE%'}|ConvertTo-Json; foreach($p in @('%VERDIR%\versions.json','%VERDIR%\x86\versions.json','%VERDIR%\x64\versions.json')){[IO.File]::WriteAllText($p,$j,(New-Object Text.UTF8Encoding $false))}" >> "%BUILDLOG%" 2>&1
+echo ========================================
+echo   App OK: dist\%VERSION%\ZPUI.exe + ZPUI-x86.exe (build #%BUILDNUM%)
+echo   Next: bat\build-project.bat - full dist + Setup/Update
+echo ========================================
+echo   App build completed: %DATE% %TIME% >> "%BUILDLOG%"
+timeout /t 3 /nobreak > nul
+rmdir /s /q "%BUILDLOCK%" 2>nul
+exit /b 0
+:app_error
+echo [ERROR] app build failed - see %BUILDLOG%
+del /f /q "resource_windows_386.syso" "resource_windows_amd64.syso" "resource_windows_arm.syso" "resource_windows_arm64.syso" "versioninfo.json" 2>nul
+rmdir /s /q "%BUILDLOCK%" 2>nul
+exit /b 1
+
+REM === project: полный дистрибутив dist\<ver> из ГОТОВОГО приложения
+REM     (build.bat app) и готовых компонентов (батники в их папках) —
+REM     плюс zapret/списки/ченджлог и Setup+Update. Не собирает ничего.
+:project_entry
+set "DIST=%BAT_DIR%dist"
+set "VERDIR=%DIST%\%VERSION%"
+set "BUILDLOG=%DIST%\project-%VERSION%.log"
+if not exist "%VERDIR%\x86\ZPUI.exe" goto project_noapp
+if not exist "%VERDIR%\x64\ZPUI.exe" goto project_noapp
+echo ========================================
+echo   ZPUI Project Assembly v%VERSION%
+echo ========================================
+echo ================================================ > "%BUILDLOG%"
+echo   ZPUI Project Assembly Log  v%VERSION%           >> "%BUILDLOG%"
+echo ================================================ >> "%BUILDLOG%"
+
+echo [1/6] Components from their build folders...
+for %%a in (x86 x64) do (
+    mkdir "%VERDIR%\%%a\components\service" 2>nul
+    mkdir "%VERDIR%\%%a\components\tray" 2>nul
+    mkdir "%VERDIR%\%%a\components\tgproxy" 2>nul
+    mkdir "%VERDIR%\%%a\components\extension" 2>nul
+    mkdir "%VERDIR%\%%a\components\smarttune" 2>nul
+)
+REM --- service уже в деревьях (build.bat app собирает её вместе с приложением)
+if not exist "%VERDIR%\x86\components\service\ZPUI-Service.exe" echo   [WARN] ZPUI-Service.exe missing - run "build.bat app"
+echo %VER_SERVICE% > "%VERDIR%\x86\components\service\version.txt" 2>nul
+echo %VER_SERVICE% > "%VERDIR%\x64\components\service\version.txt" 2>nul
+REM --- tray (ZPUI-Tray\build\<ver>: amd64 в корне + ZPUI-Tray-x86.exe)
+set "TRAY_SRC=%BAT_DIR%..\ZPUI-Tray\build\%VER_TRAY%"
+if exist "%TRAY_SRC%\ZPUI-Tray.exe" (
+    copy /y "%TRAY_SRC%\ZPUI-Tray.exe" "%VERDIR%\x64\components\tray\ZPUI-Tray.exe" > nul
+    if exist "%TRAY_SRC%\ZPUI-Tray-x86.exe" (
+        copy /y "%TRAY_SRC%\ZPUI-Tray-x86.exe" "%VERDIR%\x86\components\tray\ZPUI-Tray.exe" > nul
+    ) else echo   [WARN] ZPUI-Tray-x86.exe missing - x86 tree has no tray
+    if exist "%TRAY_SRC%\index.html" (
+        copy /y "%TRAY_SRC%\index.html" "%VERDIR%\x86\components\tray\index.html" > nul
+        copy /y "%TRAY_SRC%\index.html" "%VERDIR%\x64\components\tray\index.html" > nul
+    )
+    echo %VER_TRAY% > "%VERDIR%\x86\components\tray\version.txt"
+    echo %VER_TRAY% > "%VERDIR%\x64\components\tray\version.txt"
+    echo   [OK] tray v%VER_TRAY%
+) else echo   [WARN] tray not built - run ZPUI-Tray\build.bat
+REM --- tgproxy (ZPUI-TgProxy\build\<ver>: amd64 в корне + x86\)
+set "TG_SRC=%BAT_DIR%..\ZPUI-TgProxy\build\%VER_TGPROXY%"
+if exist "%TG_SRC%\ZPUI-TgProxy.exe" (
+    copy /y "%TG_SRC%\ZPUI-TgProxy.exe" "%VERDIR%\x64\components\tgproxy\ZPUI-TgProxy.exe" > nul
+    if exist "%TG_SRC%\x86\ZPUI-TgProxy.exe" (
+        copy /y "%TG_SRC%\x86\ZPUI-TgProxy.exe" "%VERDIR%\x86\components\tgproxy\ZPUI-TgProxy.exe" > nul
+    ) else (
+        copy /y "%TG_SRC%\ZPUI-TgProxy.exe" "%VERDIR%\x86\components\tgproxy\ZPUI-TgProxy.exe" > nul
+        echo   [WARN] tgproxy x86 missing - amd64 exe placed into x86 tree
+    )
+    echo %VER_TGPROXY% > "%VERDIR%\x86\components\tgproxy\version.txt" 2>nul
+    echo %VER_TGPROXY% > "%VERDIR%\x64\components\tgproxy\version.txt" 2>nul
+    echo   [OK] tgproxy v%VER_TGPROXY%
+) else echo   [WARN] tgproxy not built - run ZPUI-TgProxy\build.bat
+REM --- extension (ZPUI-Extension\build\<ver>)
+set "EXT_SRC=%BAT_DIR%..\ZPUI-Extension\build\%VER_EXT%\zpui-extension.crx"
+if exist "%EXT_SRC%" (
+    copy /y "%EXT_SRC%" "%VERDIR%\x64\components\extension\zpui-extension.crx" > nul
+    copy /y "%EXT_SRC%" "%VERDIR%\x86\components\extension\zpui-extension.crx" > nul
+    echo   [OK] extension v%VER_EXT%
+) else echo   [WARN] extension not built - run ZPUI-Extension\build.bat
+REM --- smarttune (данные, ZPUI-SmartTune\build\<ver>)
+set "ST_SRC=%BAT_DIR%..\ZPUI-SmartTune\build\%VER_SMARTTUNE%\rules.json"
+if exist "%ST_SRC%" (
+    for %%a in (x86 x64) do (
+        copy /y "%ST_SRC%" "%VERDIR%\%%a\components\smarttune\rules.json" > nul
+        echo %VER_SMARTTUNE% > "%VERDIR%\%%a\components\smarttune\version.txt"
+    )
+    echo   [OK] smarttune v%VER_SMARTTUNE%
+) else echo   [WARN] smarttune not built - run "build.bat smarttune"
+
+echo [2/6] wintun driver...
+if exist "components\wintun\wintun_386.dll" (
+    for %%a in (x86 x64) do (
+        mkdir "%VERDIR%\%%a\components\wintun" 2>nul
+        copy /y "components\wintun\wintun_*.dll" "%VERDIR%\%%a\components\wintun\" > nul
+    )
+    echo   [OK] wintun copied
+) else echo   [WARN] components\wintun DLLs not found - VPN unavailable
+
+echo [3/6] Project files (changelog, lists, zapret)...
+if exist "%BAT_DIR%CHANGELOG.md" copy /y "%BAT_DIR%CHANGELOG.md" "%VERDIR%\CHANGELOG.md" > nul
+if exist "%BAT_DIR%.agents\skills\zpui-mcp\SKILL.md" (
+    for %%a in (x86 x64) do (
+        mkdir "%VERDIR%\%%a\skills\zpui-mcp" 2>nul
+        copy /y "%BAT_DIR%.agents\skills\zpui-mcp\SKILL.md" "%VERDIR%\%%a\skills\zpui-mcp\SKILL.md" > nul
+    )
+)
+if exist "%BAT_DIR%build\zapret\bin\winws.exe" (
+    for %%a in (x86 x64) do xcopy /e /i /y /q "%BAT_DIR%build\zapret" "%VERDIR%\%%a\zapret" > nul
+    echo   [OK] zapret copied from build/zapret/
+) else (
+    echo   [WARN] build\zapret not found - installer ships without engine
+    for %%a in (x86 x64) do if not exist "%VERDIR%\%%a\zapret\bin" mkdir "%VERDIR%\%%a\zapret\bin"
+)
+if exist "%BAT_DIR%build\zapret\version.txt" for %%a in (x86 x64) do copy /y "%BAT_DIR%build\zapret\version.txt" "%VERDIR%\%%a\zapret\version.txt" > nul 2>nul
+if exist "%BAT_DIR%telegram_links.txt" for %%a in (x86 x64) do copy /y "%BAT_DIR%telegram_links.txt" "%VERDIR%\%%a\telegram_links.txt" > nul
+if exist "%BAT_DIR%build\domains.txt" for %%a in (x86 x64) do copy /y "%BAT_DIR%build\domains.txt" "%VERDIR%\%%a\domains.txt" > nul
+powershell -NoProfile -ExecutionPolicy Bypass -File "%BAT_DIR%tools\update-lists.ps1" >> "%BUILDLOG%" 2>&1
+if exist "%BAT_DIR%skip-resources-system.txt" for %%a in (x86 x64) do copy /y "%BAT_DIR%skip-resources-system.txt" "%VERDIR%\%%a\skip-resources-system.txt" > nul
+for %%f in (dns-providers.json autoselect.json) do (
+    if exist "%BAT_DIR%build\lists\%%f" for %%a in (x86 x64) do copy /y "%BAT_DIR%build\lists\%%f" "%VERDIR%\%%a\%%f" > nul
+)
+if exist "%BAT_DIR%build\adguard_filter.txt" for %%a in (x86 x64) do copy /y "%BAT_DIR%build\adguard_filter.txt" "%VERDIR%\%%a\adguard_filter.txt" > nul
+if exist "%VERDIR%\x86\zapret\bin\winws.exe" (
+    for %%a in (x86 x64) do powershell -NoProfile -Command "$h=(Get-FileHash '%VERDIR%\%%a\zapret\bin\winws.exe' -Algorithm SHA256).Hash.ToLower(); [IO.File]::WriteAllText('%VERDIR%\%%a\zapret\checksum.sha256',$h,(New-Object Text.UTF8Encoding $false))"
+    echo   [OK] zapret checksums
+)
+REM Корневой checksums.sha256 (Яндекс-фолбэк): хеши обоих exe приложения.
+powershell -NoProfile -Command "$d='%VERDIR%'; $sb=''; foreach($f in 'ZPUI.exe','ZPUI-x86.exe'){ $p=Join-Path $d $f; if(Test-Path $p){ $h=(Get-FileHash $p -Algorithm SHA256).Hash.ToLower(); $sz=(Get-Item $p).Length; $sb+=\"$h  $f ($sz bytes)`r`n\" } }; [IO.File]::WriteAllText((Join-Path $d 'checksums.sha256'),$sb,(New-Object Text.UTF8Encoding $false))"
+
+echo [4/6] Component checksums...
+powershell -NoProfile -Command "$d='%VERDIR%'; foreach($a in 'x86','x64'){ foreach($rel in @('components\service\ZPUI-Service.exe','components\tgproxy\ZPUI-TgProxy.exe')){ $p=Join-Path $d ($a+'\'+$rel); if(Test-Path $p){ $h=(Get-FileHash $p -Algorithm SHA256).Hash.ToLower(); [IO.File]::WriteAllText((Join-Path $d ($a+'\'+(Split-Path $rel -Parent)+'\checksum.sha256')),$h,(New-Object Text.UTF8Encoding $false)) } } }" >> "%BUILDLOG%" 2>&1
+echo   [OK] component checksums
+
+echo [5/6] Installers (Setup + Update)...
+call :do_installers
+if errorlevel 1 (
+    rmdir /s /q "%BUILDLOCK%" 2>nul
+    exit /b 1
+)
+echo [6/6] Done.
+echo ========================================
+echo   Project OK: dist\%VERSION%\ (Setup + Update + payload)
+echo ========================================
+echo   Project assembly completed: %DATE% %TIME% >> "%BUILDLOG%"
+timeout /t 3 /nobreak > nul
+rmdir /s /q "%BUILDLOCK%" 2>nul
+exit /b 0
+
+:project_noapp
+echo [ERROR] dist\%VERSION%\x86\ZPUI.exe / x64\ZPUI.exe not found
+echo         Build the app first: build.bat app  (or bat\build-app.bat)
+rmdir /s /q "%BUILDLOCK%" 2>nul
+exit /b 1
+
+REM === repack: пересборка ТОЛЬКО Setup/Update из уже собранного dist\<ver> ===
+REM     Сценарий владельца (06.12): поменяли компонент -> build.bat <id> ->
+REM     repack. Приложение (Wails/фронтенд) НЕ пересобирается — берётся
+REM     ZPUI.exe прошлой полной сборки. Быстро: go build трёх мелких exe +
+REM     упаковка payload.
+:repack_entry
+set "DIST=%BAT_DIR%dist"
+set "VERDIR=%DIST%\%VERSION%"
+set "BUILDLOG=%DIST%\repack-%VERSION%.log"
+if not exist "%VERDIR%\x86\ZPUI.exe" goto repack_noapp
+if not exist "%VERDIR%\x64\ZPUI.exe" goto repack_noapp
+if not exist "%VERDIR%\x64\components\tgproxy\ZPUI-TgProxy.exe" (
+    echo [WARN] tgproxy component not in dist\%VERSION% - installer will ship without Telegram bridge >> "%BUILDLOG%"
+    echo [WARN] tgproxy component not in dist\%VERSION% - installer will ship without Telegram bridge
+)
+set "GOVI="
+where goversioninfo > nul 2>&1 && for /f "delims=" %%A in ('where goversioninfo') do (set "GOVI=%%A")
+if not defined GOVI if exist "%USERPROFILE%\go\bin\goversioninfo.exe" set "GOVI=%USERPROFILE%\go\bin\goversioninfo.exe"
+if not defined GOVI (
+    echo [ERROR] goversioninfo not found - install with: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@latest
+    rmdir /s /q "%BUILDLOCK%" 2>nul
+    exit /b 1
+)
+echo ========================================
+echo   ZPUI Repack Installers v%VERSION%
+echo   %DATE% %TIME% - app exe reused, no Wails rebuild
+echo ========================================
+echo ================================================ > "%BUILDLOG%"
+echo   ZPUI Repack Log  v%VERSION%                    >> "%BUILDLOG%"
+echo   %DATE% %TIME%                                   >> "%BUILDLOG%"
+echo ================================================ >> "%BUILDLOG%"
+call :do_installers
+if errorlevel 1 (
+    rmdir /s /q "%BUILDLOCK%" 2>nul
+    exit /b 1
+)
+echo ========================================
+echo   Repack OK: dist\%VERSION%\ZPUI-Setup-%VERSION%.exe + ZPUI-Update-%VERSION%.exe
+echo ========================================
+echo   Repack completed: %DATE% %TIME% >> "%BUILDLOG%"
+timeout /t 3 /nobreak > nul
+rmdir /s /q "%BUILDLOCK%" 2>nul
+exit /b 0
+
+:repack_noapp
+echo [ERROR] dist\%VERSION%\x86\ZPUI.exe / x64\ZPUI.exe not found - run "build.bat full" first
+rmdir /s /q "%BUILDLOCK%" 2>nul
+exit /b 1
+
+:tray_front
+REM --- Панель трея: React+Vite сборка из соседнего проекта ../ZPUI-Tray
+REM     (самодостаточный dist/index.html). НЕ валит сборку: при ошибке
+REM     остаётся предыдущая embed-копия.
+if not exist "%BAT_DIR%..\ZPUI-Tray\package.json" (
+    echo [WARN] ZPUI-Tray sources not found - panel embed stays as-is >> "%BUILDLOG%"
+    echo [WARN] ZPUI-Tray sources not found - panel embed stays as-is
+    goto :eof
+)
+echo   [..] Building ZPUI-Tray panel...
+pushd "%BAT_DIR%..\ZPUI-Tray"
+call npm install --silent 2>nul
+call npm run build
+set "TRAYFRONT_RC=!errorlevel!"
+popd
+if not "!TRAYFRONT_RC!"=="0" (
+    echo [WARN] ZPUI-Tray panel build failed - panel embed stays as-is >> "%BUILDLOG%"
+    echo [WARN] ZPUI-Tray panel build failed - panel embed stays as-is
+    goto :eof
+)
+if exist "%BAT_DIR%..\ZPUI-Tray\dist\index.html" (
+    copy /y "%BAT_DIR%..\ZPUI-Tray\dist\index.html" "%BAT_DIR%internal\tray\assets\index.html" > nul
+    copy /y "%BAT_DIR%..\ZPUI-Tray\dist\index.html" "%BAT_DIR%cmd\trayapp\assets\index.html" > nul
+    echo   [OK] ZPUI-Tray panel -^> internal\tray\assets + cmd\trayapp\assets >> "%BUILDLOG%"
+    echo   [OK] ZPUI-Tray panel copied to internal\tray\assets + cmd\trayapp\assets
+)
+goto :eof
+
+:comp_manifest
+go run ./cmd/buildtool manifest --component %~1 --version %~2 --root "%BAT_DIR:~0,-1%"
+if errorlevel 1 echo [WARN] component manifest/version.txt failed for %~1
+goto :eof
+
+:find_wails
+set "WAILS="
+for /f "delims=" %%A in ('where wails 2^>nul') do if not defined WAILS set "WAILS=%%A"
+if defined WAILS goto :eof
+if exist "%USERPROFILE%\go\bin\wails.exe" set "WAILS=%USERPROFILE%\go\bin\wails.exe"
+goto :eof
+
+:comp_error
+echo [ERROR] component build failed
+rmdir /s /q "%BUILDLOCK%" 2>nul
+exit /b 1
+
+:comp_finish
+echo.
+echo   Component output: %CDIST%
+echo.
+rmdir /s /q "%BUILDLOCK%" 2>nul
+exit /b 0
+
+REM === Subroutine: generate version info syso ===
+:gen_syso
+set "MOD_NAME=%~1"
+set "MOD_VER=%~2"
+set "MOD_DESC=%~3"
+for /f "tokens=1-3 delims=." %%a in ("%MOD_VER%") do (
+    set "MOD_MAJ=%%a"
+    set "MOD_MIN=%%b"
+    set "MOD_PAT=%%c"
+)
+if not defined MOD_MAJ set "MOD_MAJ=0"
+if not defined MOD_MIN set "MOD_MIN=0"
+if not defined MOD_PAT set "MOD_PAT=0"
+pushd "cmd\%MOD_NAME%"
+(
+echo {
+echo   "FixedFileInfo": {
+echo     "FileVersion": {"Major": %MOD_MAJ%, "Minor": %MOD_MIN%, "Patch": %MOD_PAT%, "Build": 0},
+echo     "ProductVersion": {"Major": %PROD_MAJ%, "Minor": %PROD_MIN%, "Patch": %PROD_PAT%, "Build": 0}
+echo   },
+echo   "StringFileInfo": {
+echo     "FileDescription": "%MOD_DESC%",
+echo     "OriginalFilename": "ZPUI-%MOD_NAME%.exe",
+echo     "ProductName": "ZPUI",
+echo     "CompanyName": "SuzucaRU",
+echo     "LegalCopyright": "Copyright (c) 2026 SuzucaRU. All rights reserved."
+echo   },
+echo   "IconPath": "..\\..\\build\\windows\\icon.ico"
+echo }
+) > versioninfo.json
+"%GOVI%" -platform-specific versioninfo.json 2>nul
+popd
+if exist "cmd\%MOD_NAME%\resource_windows_386.syso" (
+    echo   [OK] %MOD_NAME% syso ^(v%MOD_VER%^)
+) else (
+    echo   [WARN] %MOD_NAME% syso generation failed
+)
+goto :eof
+REM === Subroutine: installers (payload + Setup/Update) — общий код full и repack.
+REM     Требует готовые %VERDIR%\x86\ZPUI.exe и x64\ZPUI.exe, %VERSION%, %BUILDLOG%.
+REM     Любой сбой — exit /b 1: вызывающий (full/repack) видит errorlevel и умирает.
+:do_installers
+echo [10/10] Wails installers >> "%BUILDLOG%"
 set "INSTPACK=%BAT_DIR%build\instpack"
 if exist "%INSTPACK%" rmdir /s /q "%INSTPACK%"
 mkdir "%INSTPACK%" 2>nul
-
 REM --- uninstall.exe: 32-битный, запускается на любой Windows; в корень пакета
 set GOOS=windows
 set GOARCH=386
@@ -804,263 +1387,4 @@ set "GOARCH="
 REM NSIS-инсталляторы выведены из эксплуатации: ZPUI-Setup/ZPUI-Update
 REM собираются выше как Wails-приложения (cmd/setup, cmd/updater).
 echo.
-
-REM --- Summary ---
-echo ========================================
-echo   Output: dist\%VERSION%\
-echo.
-echo   Version folder: %VERSION%
-echo.
-echo   Binaries:
-for %%f in ("%VERDIR%\*.exe") do (
-    for %%s in ("%%f") do echo     %%~nxf  %%~zs bytes
-)
-echo.
-echo   Components:
-if exist "%VERDIR%\x64\ZPUI.exe" (echo   [OK] app       v%VERSION%  ZPUI.exe x86+x64) else (echo   [--] app       v%VERSION%  not built)
-if exist "%VERDIR%\x64\components\tray\ZPUI-Tray.exe" (echo   [OK] tray      v%VER_TRAY%  ZPUI-Tray.exe + index.html) else (echo   [--] tray      v%VER_TRAY%  not built)
-if exist "%VERDIR%\x64\components\tgproxy\ZPUI-TgProxy.exe" (echo   [OK] tgproxy   v%VER_TGPROXY%  ZPUI-TgProxy.exe) else (echo   [--] tgproxy   v%VER_TGPROXY%  not built)
-if exist "%VERDIR%\x64\components\service\ZPUI-Service.exe" (echo   [OK] service   v%VER_SERVICE%  ZPUI-Service.exe) else (echo   [--] service   v%VER_SERVICE%  not built)
-if exist "%VERDIR%\x64\components\extension\zpui-extension.crx" (echo   [OK] extension v%VER_EXT%  zpui-extension.crx) else (echo   [--] extension v%VER_EXT%  not built)
-if exist "%VERDIR%\x64\components\smarttune\rules.json" (echo   [OK] smarttune v%VER_SMARTTUNE%  rules.json ^(data^)) else (echo   [--] smarttune v%VER_SMARTTUNE%  not built)
-echo   versions.json
-echo   checksums.sha256
-echo.
-if exist "%VERDIR%\ZPUI-Setup-%VERSION%.exe" (
-    echo   Installer:
-    for %%s in ("%VERDIR%\ZPUI-Setup-%VERSION%.exe") do echo     ZPUI-Setup-%VERSION%.exe  %%~zs bytes  - universal x86+x64
-    if exist "%VERDIR%\ZPUI-Update-%VERSION%.exe" for %%s in ("%VERDIR%\ZPUI-Update-%VERSION%.exe") do echo     ZPUI-Update-%VERSION%.exe  %%~zs bytes  - silent updater
-) else (
-    echo   Installer: - not built
-)
-echo.
-echo   Zapret:
-if exist "%VERDIR%\x64\zapret\bin\winws.exe" (
-    if exist "%VERDIR%\x64\zapret\version.txt" for /f "usebackq tokens=*" %%a in ("%VERDIR%\x64\zapret\version.txt") do set "ZVER=%%a"
-    if defined ZVER (echo     [OK] zapret\ ^(v!ZVER!^)) else (echo     [OK] zapret\ included)
-) else (
-    echo     (not included — place in build/zapret/)
-)
-echo.
-echo   ZPUI v%VERSION% (x86 + x64) + modules
-echo ========================================
-echo.
-echo ================================================ >> "%BUILDLOG%"
-echo   Build completed: %DATE% %TIME%                  >> "%BUILDLOG%"
-echo ================================================ >> "%BUILDLOG%"
-echo   Build log: %BUILDLOG%
-echo.
-echo   Press any key to close...
-timeout /t 5 /nobreak > nul
-rmdir /s /q "%BUILDLOCK%" 2>nul
-exit /b 0
-
-REM === Component targets: build.bat <id> ===
-REM     Каждый компонент собирается в собственный каталог
-REM     dist\components\<id>\<ver>\ (+ version.txt + manifest.json через
-REM     cmd/buildtool). Полная сборка эти каталоги не использует.
-
-:comp_service
-set "CDIST=%BAT_DIR%dist\components\service\%VER_SERVICE%"
-if exist "%CDIST%" rmdir /s /q "%CDIST%"
-mkdir "%CDIST%" 2>nul
-set "GOOS=windows"
-set "GOARCH=386"
-go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=%VER_SERVICE%" -o "%CDIST%\ZPUI-Service.exe" .\cmd\service
-if errorlevel 1 goto comp_error
-set "GOARCH="
-call :comp_manifest service "%VER_SERVICE%"
-echo   [OK] service v%VER_SERVICE% -> %CDIST%
-goto comp_finish
-
-:comp_smarttune
-REM --- Компонент smarttune: правила авто-тюнера (данные). Артефакт —
-REM     rules.json + version.txt + manifest.json + smarttune.zip
-REM     (release-component.bat ждёт zip артефакта сборки).
-set "CDIST=%BAT_DIR%dist\components\smarttune\%VER_SMARTTUNE%"
-if exist "%CDIST%" rmdir /s /q "%CDIST%"
-mkdir "%CDIST%" 2>nul
-if not exist "%BAT_DIR%internal\smarttune\rules.json" (
-    echo [ERROR] internal\smarttune\rules.json not found
-    goto comp_error
-)
-copy /y "%BAT_DIR%internal\smarttune\rules.json" "%CDIST%\rules.json" > nul
-call :comp_manifest smarttune "%VER_SMARTTUNE%"
-powershell -NoProfile -Command "Compress-Archive -Path (Get-ChildItem -File '%CDIST%' | Where-Object { $_.Name -ne 'smarttune.zip' }).FullName -DestinationPath '%CDIST%\smarttune.zip' -Force" > nul 2>nul
-if not exist "%CDIST%\smarttune.zip" (
-    echo [WARN] smarttune.zip packing failed - release will repack
-)
-echo   [OK] smarttune v%VER_SMARTTUNE% -> %CDIST%
-goto comp_finish
-
-:comp_tray
-set "CDIST=%BAT_DIR%dist\components\tray\%VER_TRAY%"
-if exist "%CDIST%" rmdir /s /q "%CDIST%"
-mkdir "%CDIST%" 2>nul
-call :tray_front
-set "GOOS=windows"
-set "GOARCH=amd64"
-go build -trimpath -tags desktop,production -ldflags "-s -w -H windowsgui" -o "%CDIST%\ZPUI-Tray.exe" .\cmd\trayapp
-if errorlevel 1 goto comp_error
-set "GOARCH="
-if exist "%BAT_DIR%internal\tray\assets\index.html" copy /y "%BAT_DIR%internal\tray\assets\index.html" "%CDIST%\index.html" > nul
-call :comp_manifest tray "%VER_TRAY%"
-echo   [OK] tray v%VER_TRAY% -> %CDIST%
-goto comp_finish
-
-:comp_tgproxy
-if not exist "%BAT_DIR%..\ZPUI-TgProxy\integration\build.bat" (
-    echo [ERROR] ZPUI-TgProxy component sources not found
-    goto comp_error
-)
-set "CDIST=%BAT_DIR%dist\components\tgproxy\%VER_TGPROXY%"
-if exist "%CDIST%" rmdir /s /q "%CDIST%"
-mkdir "%CDIST%" 2>nul
-call "%BAT_DIR%..\ZPUI-TgProxy\integration\build.bat"
-if errorlevel 1 goto comp_error
-if exist "%BAT_DIR%..\ZPUI-TgProxy\integration\dist\x64\ZPUI-TgProxy.exe" (
-    xcopy /e /i /y /q "%BAT_DIR%..\ZPUI-TgProxy\integration\dist\x64\*" "%CDIST%\" > nul
-) else if exist "%BAT_DIR%..\ZPUI-TgProxy\integration\dist\x86\ZPUI-TgProxy.exe" (
-    xcopy /e /i /y /q "%BAT_DIR%..\ZPUI-TgProxy\integration\dist\x86\*" "%CDIST%\" > nul
-) else (
-    echo [ERROR] TgProxy build produced no exe
-    goto comp_error
-)
-call :comp_manifest tgproxy "%VER_TGPROXY%"
-echo   [OK] tgproxy v%VER_TGPROXY% -> %CDIST%
-goto comp_finish
-
-:comp_extension
-if not exist "%BAT_DIR%..\ZPUI-Extension\manifest.json" (
-    echo [ERROR] ZPUI-Extension sources not found
-    goto comp_error
-)
-if not exist "%BAT_DIR%..\ZPUI-Extension\build\key.pem" (
-    echo [ERROR] ZPUI-Extension key not found
-    goto comp_error
-)
-set "CDIST=%BAT_DIR%dist\components\extension\%VER_EXT%"
-if exist "%CDIST%" rmdir /s /q "%CDIST%"
-mkdir "%CDIST%" 2>nul
-pushd "%BAT_DIR%..\ZPUI-Extension"
-go run ./tools/mkcrx.go -src . -key build/key.pem -version "%VER_EXT%" -out "%CDIST%\zpui-extension.crx"
-set "EXT_RC=!errorlevel!"
-popd
-if not "!EXT_RC!"=="0" goto comp_error
-call :comp_manifest extension "%VER_EXT%"
-echo   [OK] extension v%VER_EXT% -> %CDIST%
-goto comp_finish
-
-:comp_app
-echo [1/3] Frontend...
-pushd web
-call npm install --silent 2>nul
-call npm run build
-if errorlevel 1 (popd & goto comp_error)
-popd
-echo [2/3] Wails...
-call :find_wails
-if not defined WAILS (
-    echo [ERROR] wails CLI not found
-    goto comp_error
-)
-set "CDIST=%BAT_DIR%dist\components\app\%VERSION%"
-if exist "%CDIST%" rmdir /s /q "%CDIST%"
-mkdir "%CDIST%" 2>nul
-"%WAILS%" build -platform windows/amd64 -s -o ZPUI.exe -nopackage -ldflags "-s -w -H windowsgui -X main.version=%VERSION% -X zpui/internal/app.ServerURL=%SERVER_URL%" -trimpath
-if errorlevel 1 goto comp_error
-copy /y "build\bin\ZPUI.exe" "%CDIST%\ZPUI.exe" > nul
-call :comp_manifest app "%VERSION%"
-echo   [OK] app v%VERSION% -> %CDIST%
-goto comp_finish
-
-:tray_front
-REM --- Панель трея: React+Vite сборка из соседнего проекта ../ZPUI-Tray
-REM     (самодостаточный dist/index.html). НЕ валит сборку: при ошибке
-REM     остаётся предыдущая embed-копия.
-if not exist "%BAT_DIR%..\ZPUI-Tray\package.json" (
-    echo [WARN] ZPUI-Tray sources not found - panel embed stays as-is >> "%BUILDLOG%"
-    echo [WARN] ZPUI-Tray sources not found - panel embed stays as-is
-    goto :eof
-)
-echo   [..] Building ZPUI-Tray panel...
-pushd "%BAT_DIR%..\ZPUI-Tray"
-call npm install --silent 2>nul
-call npm run build
-set "TRAYFRONT_RC=!errorlevel!"
-popd
-if not "!TRAYFRONT_RC!"=="0" (
-    echo [WARN] ZPUI-Tray panel build failed - panel embed stays as-is >> "%BUILDLOG%"
-    echo [WARN] ZPUI-Tray panel build failed - panel embed stays as-is
-    goto :eof
-)
-if exist "%BAT_DIR%..\ZPUI-Tray\dist\index.html" (
-    copy /y "%BAT_DIR%..\ZPUI-Tray\dist\index.html" "%BAT_DIR%internal\tray\assets\index.html" > nul
-    copy /y "%BAT_DIR%..\ZPUI-Tray\dist\index.html" "%BAT_DIR%cmd\trayapp\assets\index.html" > nul
-    echo   [OK] ZPUI-Tray panel -^> internal\tray\assets + cmd\trayapp\assets >> "%BUILDLOG%"
-    echo   [OK] ZPUI-Tray panel copied to internal\tray\assets + cmd\trayapp\assets
-)
-goto :eof
-
-:comp_manifest
-go run ./cmd/buildtool manifest --component %~1 --version %~2 --root "%BAT_DIR:~0,-1%"
-if errorlevel 1 echo [WARN] component manifest/version.txt failed for %~1
-goto :eof
-
-:find_wails
-set "WAILS="
-for /f "delims=" %%A in ('where wails 2^>nul') do if not defined WAILS set "WAILS=%%A"
-if defined WAILS goto :eof
-if exist "%USERPROFILE%\go\bin\wails.exe" set "WAILS=%USERPROFILE%\go\bin\wails.exe"
-goto :eof
-
-:comp_error
-echo [ERROR] component build failed
-rmdir /s /q "%BUILDLOCK%" 2>nul
-exit /b 1
-
-:comp_finish
-echo.
-echo   Component output: %CDIST%
-echo.
-rmdir /s /q "%BUILDLOCK%" 2>nul
-exit /b 0
-
-REM === Subroutine: generate version info syso ===
-:gen_syso
-set "MOD_NAME=%~1"
-set "MOD_VER=%~2"
-set "MOD_DESC=%~3"
-for /f "tokens=1-3 delims=." %%a in ("%MOD_VER%") do (
-    set "MOD_MAJ=%%a"
-    set "MOD_MIN=%%b"
-    set "MOD_PAT=%%c"
-)
-if not defined MOD_MAJ set "MOD_MAJ=0"
-if not defined MOD_MIN set "MOD_MIN=0"
-if not defined MOD_PAT set "MOD_PAT=0"
-pushd "cmd\%MOD_NAME%"
-(
-echo {
-echo   "FixedFileInfo": {
-echo     "FileVersion": {"Major": %MOD_MAJ%, "Minor": %MOD_MIN%, "Patch": %MOD_PAT%, "Build": 0},
-echo     "ProductVersion": {"Major": %PROD_MAJ%, "Minor": %PROD_MIN%, "Patch": %PROD_PAT%, "Build": 0}
-echo   },
-echo   "StringFileInfo": {
-echo     "FileDescription": "%MOD_DESC%",
-echo     "OriginalFilename": "ZPUI-%MOD_NAME%.exe",
-echo     "ProductName": "ZPUI",
-echo     "CompanyName": "SuzucaRU",
-echo     "LegalCopyright": "Copyright (c) 2026 SuzucaRU. All rights reserved."
-echo   },
-echo   "IconPath": "..\\..\\build\\windows\\icon.ico"
-echo }
-) > versioninfo.json
-"%GOVI%" -platform-specific versioninfo.json 2>nul
-popd
-if exist "cmd\%MOD_NAME%\resource_windows_386.syso" (
-    echo   [OK] %MOD_NAME% syso ^(v%MOD_VER%^)
-) else (
-    echo   [WARN] %MOD_NAME% syso generation failed
-)
 goto :eof

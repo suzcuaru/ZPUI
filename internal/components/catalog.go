@@ -24,17 +24,17 @@ type Component struct {
 	Preserve []string `json:"preserve,omitempty"`
 }
 
-// catalog R6. core — монолит (exe + фронт) в корне; zapret живёт в своей
+// catalog R6. core — монолит (exe + фронт + служба) в корне; zapret живёт в своей
 // папке и ставится отдельно; tray — дисковый ассет панели трея (R11);
 // skills/themes — ресурсные папки без exe.
 var catalog = []Component{
 	{ID: "core", Dir: "", Files: []string{"ZPUI.exe"}, Required: true},
-	{ID: "service", Dir: filepath.Join("components", "service"), Files: []string{"ZPUI-Service.exe"}, Required: true},
 	{ID: "tgproxy", Dir: filepath.Join("components", "tgproxy"), Files: []string{"ZPUI-TgProxy.exe"}, Required: false},
 	{ID: "zapret", Dir: "zapret", Files: []string{filepath.Join("bin", "winws2.exe"), filepath.Join("bin", "winws.exe"), "service.bat"}, Required: true, Preserve: []string{"lists"}},
 	{ID: "extension", Dir: filepath.Join("components", "extension"), Files: []string{"zpui-extension.crx"}, Required: false},
 	{ID: "wintun", Dir: filepath.Join("components", "wintun"), Files: []string{"wintun_386.dll", "wintun_amd64.dll"}, Required: true},
 	{ID: "tray", Dir: filepath.Join("components", "tray"), Files: []string{"index.html"}, Required: false},
+	{ID: "smarttune", Dir: filepath.Join("components", "smarttune"), Files: []string{"rules.json"}, Required: false},
 	{ID: "skills", Dir: "skills", Files: []string{filepath.Join("zpui-mcp", "SKILL.md")}, Required: false},
 	{ID: "themes", Dir: "themes", Files: nil, Required: false},
 }

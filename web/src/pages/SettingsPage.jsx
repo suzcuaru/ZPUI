@@ -32,7 +32,7 @@ const EXT_INFO_ROUTE = '/api/extension/info';
 // тумблер «Авто-установка обновлений». smarttune — политика алгоритма
 // авто-тюнера SMART как отдельный компонент (R12); до первого релиза в
 // серверном каталоге ряд показывается с «—», как остальные.
-const COMP_UPD_IDS = ['tray', 'tgproxy', 'service', 'smarttune'];
+const COMP_UPD_IDS = ['tray', 'tgproxy', 'smarttune'];
 // Подписи из i18n (остальные компоненты — продуктовые имена в ComponentUpdateCard).
 const COMP_NAME_KEYS = { smarttune: 'settings.compNameSmarttune' };
 
@@ -1131,7 +1131,8 @@ function ExtensionUpdateCard({ info, busy, onStart, onShowNotes, t }) {
   const hasNotes = !!(info && info.notes);
   const found = ((info && info.browsers) || []).filter((b) => b.found);
   const summary = [
-    { key: 'extension.sumEnabled', n: found.filter((b) => b.enabled).length },
+    { key: 'extension.sumEnabled', n: found.filter((b) => b.enabled && !b.pending_remove).length },
+    { key: 'extension.sumRemoved', n: found.filter((b) => b.pending_remove).length },
     { key: 'extension.sumRestart', n: found.filter((b) => b.pending_restart).length },
     { key: 'extension.sumConfirm', n: found.filter((b) => b.needs_confirmation).length },
   ].filter((s) => s.n > 0);

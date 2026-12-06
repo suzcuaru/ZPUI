@@ -44,6 +44,31 @@ func TestDeriveStates(t *testing.T) {
 	}
 }
 
+// TestDerivePendingRemove — «удалено, ждёт рестарта»: ни регистрации, ни
+// политики, но профиль запущенного браузера ещё показывает включённый CRX
+// (владелец 06.12: после «Удалить полностью» модалка показывала зелёный
+// «Включён», блокировала «Установить» и предлагала обновить старую версию).
+func TestDerivePendingRemove(t *testing.T) {
+	cases := []struct {
+		name               string
+		registered, forced bool
+		state              string
+		want               bool
+	}{
+		{"registered removed, browser still holds enabled CRX", false, false, StateEnabled, true},
+		{"nothing at all", false, false, "", false},
+		{"disabled CRX without policy — confirmation, not remove", false, false, StateDisabled, false},
+		{"still registered", true, false, StateEnabled, false},
+		{"still forced", false, true, StateEnabled, false},
+		{"registered+forced, browser not started", true, true, "", false},
+	}
+	for _, c := range cases {
+		if got := derivePendingRemove(c.registered, c.forced, c.state); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // запись extensions.settings.<ID> в файле настроек Chromium (entry — тело
 // записи без фигурных скобок).
 func prefsFile(t *testing.T, dir, name, entry string) {

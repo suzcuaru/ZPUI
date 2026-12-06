@@ -19,7 +19,6 @@ func TestParseCatalog(t *testing.T) {
 		{"name":"tray","version":"2.0.0","sha256":"abc","url":"/updates/components/download?id=7","size":123,"force":false},
 		{"name":"tgproxy","version":"1.12.0","sha256":"def","url":"https://cdn.example/tgp.zip","min_core":"2.0.0"},
 		{"name":"unknown-thing","version":"9.9.9","sha256":"aaa"},
-		{"name":"service","version":"","sha256":"bbb"},
 		{"name":"extension","version":"3.1.0","sha256":""}
 	]}`)
 	cat := ParseCatalog(body)
@@ -46,12 +45,12 @@ func TestPlanUpdates(t *testing.T) {
 		{Component: "core", Version: "9.0.0", SHA256: "x"},
 		{Component: "tray", Version: "2.0.0", SHA256: "x"},
 		{Component: "tgproxy", Version: "1.12.0", SHA256: "x"},
-		{Component: "service", Version: "3.0.0", SHA256: "x", Force: true},
-		{Component: "extension", Version: "0.1.0", SHA256: "x"},
+		{Component: "extension", Version: "3.2.0", SHA256: "x", Force: true},
+		{Component: "smarttune", Version: "0.0.9", SHA256: "x"},
 		{Component: "unknown", Version: "1.0.0", SHA256: "x"},
 	}
-	installed := map[string]string{"tray": "2.0.0", "tgproxy": "1.11.3", "service": "2.5.0", "extension": "3.1.0"}
-	modes := map[string]string{"tgproxy": "manual", "service": "manual"}
+	installed := map[string]string{"tray": "2.0.0", "tgproxy": "1.11.3", "smarttune": "0.1.0", "extension": "3.1.0"}
+	modes := map[string]string{"tgproxy": "manual", "smarttune": "manual"}
 
 	auto, manual := PlanUpdates(cat, installed, modes)
 
@@ -70,7 +69,7 @@ func TestPlanUpdates(t *testing.T) {
 	if autoIDs["tray"] || manualIDs["tray"] {
 		t.Fatal("not-newer tray must be skipped entirely")
 	}
-	if !autoIDs["service"] {
+	if !autoIDs["extension"] {
 		t.Fatal("force component must go to auto even in manual mode")
 	}
 	if !manualIDs["tgproxy"] {
@@ -79,8 +78,11 @@ func TestPlanUpdates(t *testing.T) {
 	if autoIDs["tgproxy"] {
 		t.Fatal("tgproxy (manual mode) must not be auto-installed")
 	}
-	if manualIDs["extension"] || autoIDs["extension"] {
-		t.Fatal("extension older than installed must be skipped entirely")
+	if !autoIDs["extension"] {
+		t.Fatal("force extension must go to auto even in manual mode")
+	}
+	if manualIDs["smarttune"] || autoIDs["smarttune"] {
+		t.Fatal("smarttune older than installed must be skipped entirely")
 	}
 }
 

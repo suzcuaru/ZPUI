@@ -187,12 +187,11 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     expect(screen.queryByRole('tab', { name: 'Данные и диагностика' })).toBeNull();
   });
 
-  it('компонентные ряды: tray/tgproxy/service, «Обновить» гонит UpdateComponent(id); тумблера «Авто» и blocked-подписи нет', async () => {
+  it('компонентные ряды: tray/tgproxy/smarttune, «Обновить» гонит UpdateComponent(id); тумблера «Авто» и blocked-подписи нет', async () => {
     const app = makeApp(INFO({
       compUpdates: {
         tray: { version: '1.0.0', latest: '1.1.0', update_needed: true, notes: '- Новая панель трея' },
         tgproxy: { version: '2.0.0', latest: '2.0.0', update_needed: false },
-        service: { version: '', latest: '', update_needed: false, blocked_reason: 'версия X уже входит в полный релиз на этой машине' },
       },
     }));
     window.go = { app: { App: app } };
@@ -234,10 +233,9 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     await waitFor(() => expect(app.GetExtensionInfo).toHaveBeenCalled());
     expect(screen.getByText('ZPUI-Tray')).toBeTruthy();
     expect(screen.getByText('TG-прокси')).toBeTruthy();
-    expect(screen.getByText('ZPUI-Service')).toBeTruthy();
     const compCards = [...document.querySelectorAll('.upd-card')]
-      .filter((c) => /ZPUI-Tray|TG-прокси|ZPUI-Service/.test(c.textContent));
-    expect(compCards.length).toBe(3);
+      .filter((c) => /ZPUI-Tray|TG-прокси/.test(c.textContent));
+    expect(compCards.length).toBe(2);
     for (const c of compCards) {
       expect(c.textContent).toContain('—');
       expect(c.querySelector('[role="switch"]')).toBeNull();

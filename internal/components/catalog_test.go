@@ -7,7 +7,7 @@ import (
 )
 
 func TestCatalogCoversR6(t *testing.T) {
-	want := []string{"core", "service", "tgproxy", "zapret", "extension", "wintun", "tray", "skills", "themes"}
+	want := []string{"core", "tgproxy", "zapret", "extension", "wintun", "tray", "skills", "themes"}
 	seen := map[string]bool{}
 	for _, c := range Catalog() {
 		if c.ID == "" {
@@ -71,20 +71,20 @@ func TestDirPathAndIsInstalled(t *testing.T) {
 	if got := DirPath(root, "core"); got != root {
 		t.Fatalf("core dir = %q, want root %q", got, root)
 	}
-	want := filepath.Join(root, "components", "service")
-	if got := DirPath(root, "service"); got != want {
-		t.Fatalf("service dir = %q, want %q", got, want)
+	want := filepath.Join(root, "components", "tgproxy")
+	if got := DirPath(root, "tgproxy"); got != want {
+		t.Fatalf("tgproxy dir = %q, want %q", got, want)
 	}
-	if IsInstalled(root, "service") {
+	if IsInstalled(root, "tgproxy") {
 		t.Fatal("empty install reported as installed")
 	}
 	if err := os.MkdirAll(want, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(want, "ZPUI-Service.exe"), []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(want, "ZPUI-TgProxy.exe"), []byte("x"), 0o644); err != nil {
 		t.Fatalf("write exe: %v", err)
 	}
-	if !IsInstalled(root, "service") {
+	if !IsInstalled(root, "tgproxy") {
 		t.Fatal("component with key file reported as not installed")
 	}
 	if _, ok := ByID("no-such"); ok {
@@ -138,10 +138,6 @@ func TestInstalledVersions(t *testing.T) {
 		t.Fatalf("installed list length = %d, want 9", len(list))
 	}
 
-	svc := byID["service"]
-	if svc.Version != "2.0.1" || svc.Source != SourceVersionFile || !svc.Installed || !svc.Required {
-		t.Fatalf("service info wrong: %+v", svc)
-	}
 
 	tgp := byID["tgproxy"]
 	if tgp.Version != "1.11.3" || tgp.Source != SourceFallback || !tgp.Installed || tgp.Required {

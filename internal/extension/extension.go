@@ -278,6 +278,12 @@ type Status struct {
 	// политики нет: Chromium в этом режиме включает плагин только по явному
 	// подтверждению пользователя (принудительного включения без политики нет).
 	NeedsConfirmation bool `json:"needs_confirmation"`
+	// PendingRemove — регистрация и политика уже сняты (удаление выполнено),
+	// но ЗАПУЩЕННЫЙ браузер держит плагин в профиле до своего рестарта:
+	// профиль всё ещё показывает «включён». Без этого поля модалка после
+	// удаления показывала «Включён», блокировала «Установить» и предлагала
+	// «обновить» устаревшую версию из профиля (владелец 06.12).
+	PendingRemove bool `json:"pending_remove"`
 }
 
 // Состояние плагина в самом браузере (из профиля, а не из реестра):
@@ -629,6 +635,14 @@ func deriveStates(registered, forced bool, state string, outdated bool) (enabled
 	return enabled, pending, needsConfirmation
 }
 
+// derivePendingRemove — «удалено, ждёт рестарта браузера»: ни регистрации,
+// ни политики, но профиль запущенного браузера всё ещё показывает включённый
+// CRX (Chromium переписывает Preferences только при старте). Зеркало
+// pending_restart для сценария удаления.
+func derivePendingRemove(registered, forced bool, state string) bool {
+	return !registered && !forced && state == StateEnabled
+}
+
 // List — браузеры на этой машине и состояние расширения в каждом.
 // has_extension = расширение стоит в браузере: регистрация в реестре или
 // запись в профиле (выключенное тоже считается установленным).
@@ -663,6 +677,10 @@ func List(exeDir string) []Status {
 		pendingOutdated := sum.version != "" && (verGreater(ver, sum.version) ||
 			(forced && verGreater(pkgVer, sum.version)))
 		enabled, pending, needsConf := deriveStates(registered, forced, state, pendingOutdated)
+		// Удаление выполнено (ни регистрации, ни политики), но запущенный
+		// браузер ещё держит включённый CRX в профиле — применится при его
+		// рестарте. Зеркало pending_restart, только для удаления.
+		pendingRemove := derivePendingRemove(registered, forced, state)
 		has := ver != "" || state != ""
 		// installed_version — что реально запускает браузер: версия из профиля
 		// (запись есть), а без записи — из реестра (зарегистрирована, но ещё
@@ -686,6 +704,7 @@ func List(exeDir string) []Status {
 			Enabled:           enabled,
 			PendingRestart:    pending,
 			NeedsConfirmation: needsConf,
+			PendingRemove:     pendingRemove,
 		})
 	}
 	return out

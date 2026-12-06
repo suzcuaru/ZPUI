@@ -25,6 +25,10 @@ const pendingRestart = (b) => b.pending_restart && b.running;
 // enabled (зелёный) / restart, await, confirm (жёлтые) / none (нейтральный).
 const statusFor = (b) => {
   if (!b.has_extension) return 'none';
+  // Удаление выполнено, но запущенный браузер держит CRX в профиле до
+  // рестарта — показываем «Удалено», а не «Включён» (владелец 06.12:
+  // после удаления висел зелёный «включено» и «предлагал обновить»).
+  if (b.pending_remove) return 'removed';
   if (b.pending_restart) return b.running ? 'restart' : 'await';
   if (b.needs_confirmation) return 'confirm';
   // Профиль браузера показывает старую версию пакета (обновили пакет, браузер
@@ -39,6 +43,7 @@ const statusFor = (b) => {
 // текст чипа сжимал имя браузера и наезжал на кнопку действия.
 const STATUS_VIEW = {
   enabled: { Icon: CircleCheck, key: 'extension.stOn', tip: 'extension.stateEnabled', on: true },
+  removed: { Icon: CircleOff, key: 'extension.stRemoved', tip: 'extension.stateRemoved', on: true, variant: 'warn' },
   restart: { Icon: RefreshCw, key: 'extension.stRestart', tip: 'extension.statePending', on: true, variant: 'warn' },
   stale: { Icon: RefreshCw, key: 'extension.stStale', tip: '', on: true, variant: 'warn' },
   confirm: { Icon: CircleOff, key: 'extension.stOff', tip: 'extension.stateConfirm', on: true, variant: 'warn' },
@@ -46,7 +51,7 @@ const STATUS_VIEW = {
   none: { Icon: CircleSlash, key: 'extension.stNone', tip: 'extension.notInstalled', on: false },
 };
 
-const STATUS_ORDER = ['enabled', 'restart', 'stale', 'confirm', 'await', 'none'];
+const STATUS_ORDER = ['enabled', 'removed', 'restart', 'stale', 'confirm', 'await', 'none'];
 
 // ExtensionModal — «Браузерный плагин»: регистрация расширения ZPUI в
 // Chromium-браузерах (forced-install через политику — браузер включает сам),
@@ -149,13 +154,14 @@ export default function ExtensionModal({ open, onClose }) {
   const browsers = allBrowsers.filter((b) => b.found);
   const statuses = Object.fromEntries(browsers.map((b) => [b.id, statusFor(b)]));
   // Сценарии берут из общего выбора свою часть:
-  // установка — выбранные без плагина, удаление — выбранные с плагином,
+  // установка — выбранные без плагина (или с «удалено — ждёт рестарта»:
+  // переустановка перепишет регистрацию), удаление — выбранные с плагином,
   // обновление — весь выбор (ничего не выбрано — бэкенд сам берёт всех).
   const installIds = browsers
-    .filter((b) => !b.has_extension && selected.has(b.id))
+    .filter((b) => (!b.has_extension || b.pending_remove) && selected.has(b.id))
     .map((b) => b.id);
   const removeIds = browsers
-    .filter((b) => b.has_extension && selected.has(b.id))
+    .filter((b) => b.has_extension && !b.pending_remove && selected.has(b.id))
     .map((b) => b.id);
   const nameOf = Object.fromEntries(browsers.map((b) => [b.id, b.name]));
   // Ждут подтверждения (внешний CRX без политики) — включаются кнопкой на
@@ -168,6 +174,7 @@ export default function ExtensionModal({ open, onClose }) {
   // сколько включено / ждут перезапуска / ждут подтверждения.
   const summary = [
     { key: 'extension.sumEnabled', n: browsers.filter((b) => statuses[b.id] === 'enabled').length, cls: 'on' },
+    { key: 'extension.sumRemoved', n: browsers.filter((b) => b.pending_remove).length, cls: 'warn' },
     { key: 'extension.sumRestart', n: browsers.filter((b) => b.pending_restart).length, cls: 'warn' },
     { key: 'extension.sumConfirm', n: confirmBrowsers.length, cls: 'warn' },
   ].filter((s) => s.n > 0);
@@ -186,7 +193,10 @@ export default function ExtensionModal({ open, onClose }) {
 
   // В браузерах стоит не тот пакет, что есть сейчас (например, после
   // обновления программы) — предложить перерегистрировать.
-  const outdated = browsers.filter((b) => b.has_extension && b.installed_version !== info?.version);
+  // В браузерах стоит не тот пакет, что есть сейчас (например, после
+  // обновления программы) — предложить перерегистрировать. «Удалено, ждёт
+  // рестарта» — не предлагать: обновлять нечего.
+  const outdated = browsers.filter((b) => b.has_extension && !b.pending_remove && b.installed_version !== info?.version);
 
   const clearSelection = (ids) => {
     setSelected((prev) => {
