@@ -162,6 +162,11 @@ func webviewUserDataPath() string {
 	return p
 }
 
+// mutexKeepAlive — handle мьютекса держится до конца процесса: закрытие
+// последнего handle уничтожает объект, и проверка «уже запущен» перестаёт
+// работать (наблюдалось 06.12: два экземпляра ZPUI-Tray.exe).
+var mutexKeepAlive winsys.Handle
+
 // alreadyRunning — именованный мьютекс единственного экземпляра трея
 // (имя — общий контракт internal/tray.TrayInstanceMutex, handoff базового
 // трея ZPUI снимает свою иконку по его появлению).
@@ -169,7 +174,7 @@ func alreadyRunning() bool {
 	name, _ := winsys.UTF16PtrFromString(tray.TrayInstanceMutex)
 	h, err := winsys.CreateMutex(nil, false, name)
 	if h != 0 {
-		winsys.CloseHandle(h)
+		mutexKeepAlive = h
 	}
 	return err == winsys.ERROR_ALREADY_EXISTS
 }
