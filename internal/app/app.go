@@ -29,6 +29,7 @@ import (
 	"zpui/internal/warp"
 	"zpui/internal/xboxdns"
 	"zpui/internal/zapret"
+	"zpui/internal/tray"
 	"zpui/internal/zsvc"
 )
 
@@ -39,6 +40,9 @@ var BuildNum string
 // App — главный контекст Wails-приложения.
 // Все экспортируемые методы автоматически привязываются к frontend через Wails bindings.
 type App struct {
+	trayMcpMu     sync.Mutex
+	trayMcpDash   tray.Dashboard
+	trayMcpDashAt time.Time
 	ctx      context.Context
 	ctxMu    sync.RWMutex
 	cfg      *config.Config
@@ -324,6 +328,11 @@ func (a *App) Startup(ctx context.Context) {
 	a.setCtx(ctx)
 	a.log.Info("app", "Wails application started")
 
+	// Стейдж авто-установки применяется ДО инициализации: скачанный ранее
+	// тихий установщик новее текущей версии запускается Wait-Process-
+	// помощником, приложение закрывается (спека component-build-updates).
+	a.applyStagedUpdateOnStartup()
+
 	sl, _ := NewStartupLogger(a.cfg.LogsDir())
 	if sl != nil {
 		sl.Write("BOOT", "Wails application started")
@@ -439,6 +448,7 @@ func (a *App) Startup(ctx context.Context) {
 	// Автоочистка кешей (DNS/Discord/WebView2), если включён тумблер
 	// cache_autoclean: та же механика, что ручная «Очистить», тихо.
 	a.supervisedGo("cache-autoclean", a.runStartupCacheClean)
+	a.supervisedGo("version-sweep", a.runVersionSweep)
 	// Свой мусор прошлых обновлений (%TEMP%\ZPUI-Setup-*.exe, zpui-user-* и
 	// пр. + легаси в корне установки) — отложенно, чтобы не конкурировать со
 	// стартовыми загрузками и не задерживать запуск.
@@ -601,12 +611,10 @@ func (a *App) Startup(ctx context.Context) {
 	// (до любых подборов/тестов), свежая версия доедет по sync.pull/startup.
 	autoselectLoadApplied()
 
-	if a.cfg.AutoUpdateCheck {
-		a.safeGo(a.checkUpdatesOnStartup)
-	}
-	// Периодические проверки обновлений во время работы: цикл сам уважает
-	// тумблер auto_update_check (тумблер включили на ходу — проверки начнутся
-	// без перезапуска приложения).
+	// Проверка обновлений всегда активна (решение владельца 05.12): тумблер
+	// «Авто-установка обновлений» гейтит только скачивание/установку.
+	a.safeGo(a.checkUpdatesOnStartup)
+	// Периодические проверки обновлений во время работы.
 	a.supervisedGo("update-check", a.startUpdateCheckLoop)
 	// Мониторинг доступности сети: пропажа/восстановление интернета —
 	// системные уведомления (проверка по нескольким независимым целям).

@@ -161,15 +161,16 @@ func (a *App) ResolvedTheme() string {
 // ── Мини-дашборд панели трея и быстрые тумблеры вкладки «Запрет»
 // (tray-mini-dashboard). ──
 
-// trayDashBuckets — число бакетов графика за 24ч (30 мин на бакет).
-const trayDashBuckets = 48
+// trayDashBuckets — число бакетов графика за 1ч (5 мин на бакет: записи
+// доступности пишутся раз в 5–10 мин, иначе бакеты пустуют и линия рвётся).
+const trayDashBuckets = 12
 
-// TrayDashboard — данные мини-дашборда: три серии доступности за 24ч
+// TrayDashboard — данные мини-дашборда: три серии доступности за 1ч
 // (standard/key/user — те же серии, цвета и счётчики, что у блока
 // «Доступность ресурсов» дашборда) и статусы сервисов. Вызывается из кэша
 // трея (~раз в минуту), не на каждый pushState.
 func (a *App) TrayDashboard() tray.Dashboard {
-	since := time.Now().Add(-24 * time.Hour)
+	since := time.Now().Add(-time.Hour)
 	stdOK, stdTotal, usrOK, usrTotal, stdPct, usrPct := a.resourceCounters()
 
 	series := make([]tray.DashSeries, 0, 3)
@@ -188,7 +189,7 @@ func (a *App) TrayDashboard() tray.Dashboard {
 	// что GET /api/availability/history?type=key; счётчики — из последнего
 	// замера.
 	key := tray.DashSeries{ID: "key", Pct: -1}
-	if resp := a.GetAvailabilityHistory(24, "key"); resp["error"] == nil {
+	if resp := a.GetAvailabilityHistory(1, "key"); resp["error"] == nil {
 		if recs, ok := resp["records"].([]database.AvailabilityRecord); ok {
 			key.Points = bucketSeries(recs, "key", since)
 			if len(recs) > 0 {
@@ -348,11 +349,15 @@ func bucketSeries(recs []database.AvailabilityRecord, typ string, since time.Tim
 		cnt[idx]++
 	}
 	pts := make([]float64, trayDashBuckets)
+	last := -1.0
 	for i := range pts {
 		if cnt[i] == 0 {
-			pts[i] = -1
+			// пустой бакет тянем последним значением (линия без разрывов,
+			// как на дашборде приложения); до первой записи — пропуск.
+			pts[i] = last
 		} else {
 			pts[i] = sums[i] / float64(cnt[i])
+			last = pts[i]
 		}
 	}
 	return pts

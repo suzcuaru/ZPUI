@@ -44,6 +44,8 @@ type componentUpdFlag struct {
 	available bool
 	busy      bool
 	errText   string
+	source    string // server | git | yandex — источник предложения
+	blocked   string // почему предложение скрыто (правило §7 / 32-бит); "" — не скрыто
 }
 
 var updFlags updateFlags

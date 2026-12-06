@@ -1,0 +1,267 @@
+// ZPUI-Tray — тонкий клиент трея (спека
+// Документы/Задачи/2026-12-05-tray-thin-client.md, путь A, фаза 1).
+// Отдельное малое приложение: иконка в трее + панель (та же вёрстка
+// internal/tray/assets/index.html), живёт в трее даже когда ZPUI закрыт.
+// Данные и действия — через локальный MCP-сервер ZPUI
+// (127.0.0.1:<порт>/mcp, Bearer-ключ из config.json); офлайн — панель
+// «ZPUI закрыт» с запуском ZPUI и выходом трея.
+
+package main
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	wailswindows "github.com/wailsapp/wails/v2/pkg/options/windows"
+	winsys "golang.org/x/sys/windows"
+
+	"zpui/internal/tray"
+)
+
+//go:embed all:assets
+var assetsFS embed.FS
+
+const (
+	windowTitle    = "ZPUI-Tray"
+	panelW, panelH = 350, 540 // CSS-размер главного меню (.menu-view)
+	trayMutexName  = "Local\\ZPUI-Tray-Instance"
+)
+
+func main() {
+	exePath, err := os.Executable()
+	if err != nil {
+		return
+	}
+	exeDir := filepath.Dir(exePath)
+
+	// Вторая иконка в трее недопустима: один экземпляр трея на сеанс.
+	if alreadyRunning() {
+		return
+	}
+
+	log := newTrayLog(exeDir)
+	cfg := loadTrayConfig(exeDir)
+	conn := NewConnector(cfg.mcpPort(), cfg.Mcp.Key)
+	host := newApp(exeDir, cfg, log)
+
+	iconData, err := fs.ReadFile(assetsFS, "assets/appicon.ico")
+	if err != nil {
+		log.Warn("trayapp: icon asset missing", "error", err.Error())
+	}
+	app := &uiApp{conn: conn, host: host, cfg: cfg, log: log}
+	app.icon = newTrayIcon(app, cfg.Language, iconData, log)
+
+	stub, err := fs.Sub(assetsFS, "assets")
+	if err != nil {
+		log.Error("trayapp: assets fs", "error", err.Error())
+		return
+	}
+
+	log.Info("trayapp: starting", "mcp", conn.Endpoint(), "key", cfg.Mcp.Key != "")
+
+	err = wails.Run(&options.App{
+		Title:     windowTitle,
+		Width:     panelW,
+		Height:    panelH,
+		Frameless: true,
+		// Панель — не диалог: ресайз и крест не нужны (закрытие — иконка/клик вне).
+		DisableResize:     true,
+		StartHidden:       true,
+		HideWindowOnClose: true,
+		// Фон = фон панели тёмной темы: без вспышки до первой отрисовки.
+		BackgroundColour: &options.RGBA{R: 0x14, G: 0x14, B: 0x18, A: 0xff},
+		AssetServer: &assetserver.Options{
+			Assets:  stub,
+			Handler: app.panelHandler(),
+		},
+		OnStartup:  app.onStartup(),
+		OnShutdown: app.onShutdown,
+		Bind:       []interface{}{host},
+		Windows: &wailswindows.Options{
+			WebviewIsTransparent: false,
+			WindowIsTranslucent:  false,
+		},
+	})
+	if err != nil {
+		log.Error("trayapp: wails", "error", err.Error())
+	}
+}
+
+// alreadyRunning — именованный мьютекс единственного экземпляра трея.
+func alreadyRunning() bool {
+	name, _ := winsys.UTF16PtrFromString(trayMutexName)
+	h, err := winsys.CreateMutex(nil, false, name)
+	if h != 0 {
+		winsys.CloseHandle(h)
+	}
+	return err == winsys.ERROR_ALREADY_EXISTS
+}
+
+// newTrayLog — файловый slog тонкого клиента (logs/tray.log рядом с exe).
+func newTrayLog(exeDir string) *slog.Logger {
+	dir := filepath.Join(exeDir, "logs")
+	_ = os.MkdirAll(dir, 0o755)
+	f, err := os.OpenFile(filepath.Join(dir, "tray.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	return slog.New(slog.NewTextHandler(f, &slog.HandlerOptions{Level: slog.LevelInfo}))
+}
+
+// ── uiApp: связка окна Wails, иконки трея и MCP-опроса ──
+
+type uiApp struct {
+	conn  *Connector
+	host  *App
+	cfg   trayConfig
+	log   *slog.Logger
+	icon  *trayIcon
+	ctx   context.Context
+	mu    sync.Mutex
+	hwnd  uintptr
+	visib bool
+}
+
+func (a *uiApp) onStartup() func(context.Context) {
+	return func(ctx context.Context) {
+		a.ctx = ctx
+		a.host.setContext(ctx)
+		go a.watchHWND()
+		go func() {
+			if err := a.icon.run(); err != nil {
+				a.log.Warn("trayapp: icon loop stopped", "error", err.Error())
+			}
+		}()
+		// Опрос для тултипа иконки. Панель опрашивает MCP сама
+		// (mcp-tray-client.js) — свой интервал и свой офлайн-бэкофф.
+		go a.conn.Run(ctx, a.onState())
+	}
+}
+
+func (a *uiApp) onState() func(bool, json.RawMessage) {
+	return func(online bool, st json.RawMessage) {
+		a.icon.applyTip(st, online)
+	}
+}
+
+func (a *uiApp) onShutdown(ctx context.Context) {
+	a.hidePanel()
+	a.icon.removeIcon()
+}
+
+// watchHWND — HWND окна Wails (панель) появляется после создания окна;
+// ищем по заголовку до готовности.
+func (a *uiApp) watchHWND() {
+	for i := 0; i < 100; i++ {
+		if a.ensureHWND() != 0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	a.log.Warn("trayapp: panel window not found", "title", windowTitle)
+}
+
+func (a *uiApp) ensureHWND() uintptr {
+	a.mu.Lock()
+	h := a.hwnd
+	a.mu.Unlock()
+	if h != 0 {
+		return h
+	}
+	r, _, _ := procFindWindowW.Call(0, utf16Ptr(windowTitle))
+	if r == 0 {
+		return 0
+	}
+	a.mu.Lock()
+	a.hwnd = r
+	a.mu.Unlock()
+	return r
+}
+
+func (a *uiApp) showPanelAt(pt point) {
+	h := a.ensureHWND()
+	if h == 0 {
+		return
+	}
+	layoutPanelNear(h, pt, panelW, panelH)
+	a.mu.Lock()
+	a.visib = true
+	a.mu.Unlock()
+	a.icon.refreshHookRect()
+}
+
+func (a *uiApp) hidePanel() {
+	a.mu.Lock()
+	visib := a.visib
+	h := a.hwnd
+	a.mu.Unlock()
+	if !visib || h == 0 {
+		return
+	}
+	hideWindow(h)
+	a.mu.Lock()
+	a.visib = false
+	a.mu.Unlock()
+}
+
+func (a *uiApp) togglePanel() {
+	a.mu.Lock()
+	visib := a.visib
+	a.mu.Unlock()
+	if visib {
+		a.hidePanel()
+		return
+	}
+	pt, ok := getCursorPos()
+	if !ok {
+		return
+	}
+	a.showPanelAt(pt)
+}
+
+// panelHandler — раздаёт панель и MCP-адаптер, пробрасывая точку MCP
+// (порт+ключ из config.json) в window.__TRAY_MCP до старта клиента.
+func (a *uiApp) panelHandler() http.Handler {
+	html := trayMcpHTML(a.cfg.mcpPort(), a.cfg.Mcp.Key)
+	js := tray.PanelClientJS()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.Trim(r.URL.Path, "/") {
+		case "", "index.html":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store, must-revalidate")
+			_, _ = io.WriteString(w, html)
+		case "mcp-tray-client.js":
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			_, _ = io.WriteString(w, js)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// trayMcpHTML — панель с инжектом window.__TRAY_MCP перед клиентским
+// скриптом: явный режим 'mcp' (в Wails window.chrome.webview есть, детект
+// по его отсутствию не сработал бы) + актуальные порт и Bearer-ключ.
+func trayMcpHTML(port int, token string) string {
+	cfg := fmt.Sprintf(`<script>window.__TRAY_MCP={mode:'mcp',port:%d,token:%q};</script>`, port, token)
+	return strings.Replace(
+		tray.PanelHTML(),
+		`<script src="mcp-tray-client.js"></script>`,
+		cfg+`<script src="mcp-tray-client.js"></script>`,
+		1,
+	)
+}

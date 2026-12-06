@@ -1522,7 +1522,6 @@
     "autoStartTgProxy": "Автозапуск Telegram-прокси",
     "startMinimized": "Запуск свёрнутым",
     "closeToTray": "Сворачивать в трей при закрытии",
-    "updateCheck": "Проверка обновлений",
     "checkInterval": "Частота проверки ресурсов",
     "checkIntervalDesc": "Как часто проверять доступность ресурсов",
     "updates": "Обновления",
@@ -1595,7 +1594,12 @@
       "notInstalled": "Не установлен",
       "serverOffline": "Сервер недоступен",
       "manage": "Настроить"
-    }
+    },
+    "autoInstallUpdates": "Авто-установка обновлений",
+    "autoInstallUpdatesDesc": "Приложение скачивает доступные обновления и применяет их при следующем запуске",
+    "compAvailable": "Доступно",
+    "compUpdate": "Обновить",
+    "compUpdateStarted": "Обновление компонента запущено"
   },
   "themeEditor": {
     "title": "Своя тема",

@@ -1,91 +1,35 @@
 <!DOCTYPE html>
-<html data-zcode-design lang="ru" data-theme="dark">
+<html lang="ru" data-zcode-design data-theme="dark">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ZPUI menu</title>
+<meta charset="utf-8">
+<title>ZPUI menu — стенд</title>
 <style>
-  /* Классические палитры приложения — копия пресетов web/src/styles/base.css
-     (:root light / [data-theme="dark"]). График — порт AvailChart
-     (DashboardPage), список стратегий — стиль asm2-live-item
-     (AutoSelectModal/zapret-grades.css): токены те же, размеры компактнее. */
   :root {
-    --bg-page: #e9edf3;
-    --bg-card: #f5f7fa;
-    --bg-inset: #e7ebf1;
-    --bg-hover: rgba(0,0,0,0.04);
-    --bg-active: rgba(43,103,212,0.08);
-    --border: #dde1e9;
-    --border-light: #e7eaf0;
-    --text-primary: #1a1a22;
-    --text-secondary: #5b606e;
-    --text-tertiary: #6b7080;
-    --accent: #2b67d4;
-    --accent-hover: #2258c2;
-    --accent-soft: rgba(43,103,212,0.10);
-    --success: #127544;
-    --success-bg: rgba(18,117,68,0.10);
-    --danger: #c02b2b;
-    --danger-bg: rgba(192,43,43,0.08);
-    --warning: #8f6400;
-    --warning-bg: rgba(255,184,0,0.12);
-    --radius-lg: 14px;
-    --radius-md: 10px;
-    --radius-sm: 6px;
-    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
-    --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
-    --dur-base: 180ms;
+    --bg-page: #141418; --bg-card: #1c2333; --bg-inset: #20202a; --bg-hover: #232a3d;
+    --border: #2a3247; --border-light: #202636;
+    --text-primary: #e6ebf4; --text-secondary: #aab3c5; --text-tertiary: #8a8fa0;
+    --accent: #6ba3ff; --success: #3ecf6f; --warning: #e8b339; --danger: #ff5d5d;
+    --mono: Consolas, 'Cascadia Mono', monospace;
+    --font: Inter, -apple-system, 'Segoe UI', system-ui, sans-serif;
+    --ease-soft: cubic-bezier(.33,.02,.2,1);
   }
-  html[data-theme="dark"] {
-    --bg-page: #141418;
-    --bg-card: #20202a;
-    --bg-inset: #16161e;
-    --bg-hover: rgba(255,255,255,0.06);
-    --bg-active: rgba(107,163,255,0.10);
-    --border: #2e2e38;
-    --border-light: #262630;
-    --text-primary: #e5e5ed;
-    --text-secondary: #9ea3b3;
-    --text-tertiary: #8a8fa0;
-    --accent: #6ba3ff;
-    --accent-hover: #82b3ff;
-    --accent-soft: rgba(107,163,255,0.12);
-    --success: #34d058;
-    --success-bg: rgba(52,208,88,0.12);
-    --danger: #f55e5e;
-    --danger-bg: rgba(245,94,94,0.10);
-    --warning: #ffcc33;
-    --warning-bg: rgba(255,204,51,0.12);
+  html[data-theme="light"] {
+    --bg-page: #e9edf3; --bg-card: #ffffff; --bg-inset: #dde3ec; --bg-hover: #e4e9f1;
+    --border: #c9d2e0; --border-light: #d5dce8;
+    --text-primary: #1c2333; --text-secondary: #3d4657; --text-tertiary: #7a8194;
+    --accent: #2b67d4; --success: #1d9e50; --warning: #b9820e; --danger: #d33c3c;
   }
-  * { margin:0; padding:0; box-sizing:border-box; }
-  .hidden { display: none !important; }
-  html, body { height:100%; overflow:hidden; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
   body {
-    background: var(--bg-page);
-    color: var(--text-primary);
-    font-family: var(--font);
-    font-size: 13px;
-    line-height: 1.4;
-    user-select: none;
-    -webkit-user-select: none;
-    cursor: default;
-    /* Панель появляется/уходит fade+slide: Go рисует контент из кэша ДО
-       показа окна и снимает класс только после layoutPanel; закрытие —
-       обратная анимация, окно прячется после её завершения (160 мс > 140 мс). */
-    opacity: 0;
-    transform: translateY(8px);
-    transition: opacity 140ms var(--ease-soft), transform 140ms var(--ease-soft);
+    background: var(--bg-page); color: var(--text-primary);
+    font-family: var(--font); font-size: 13px; line-height: 1.4;
+    user-select: none; -webkit-user-select: none;
+    opacity: 0; transform: translateY(6px);
   }
-  body.shown { opacity: 1; transform: none; }
-  button { font-family: inherit; cursor: pointer; background: none; border: none; color: inherit; }
-
-  /* ── Виды: меню / подменю ───────────────── */
-  /* Главное меню — авто-высота (окно подгоняется, кап menuHMax); подменю
-     (стратегии, Запрет, Управление) — фиксированное окно: высоту не
-     сообщают, контент скроллится. */
-  .view { display: none; flex-direction: column; padding: 8px; gap: 1px; }
-  .view.menu-view { max-height: 620px; }
+  body.shown { opacity: 1; transform: none; transition: opacity 140ms ease, transform 140ms ease; }
+  .view { display: none; flex-direction: column; padding: 8px; gap: 1px; width: 350px; box-sizing: border-box; }
+  .view.menu-view { height: 450px; }
   body[data-mode="menu"] .menu-view { display: flex; }
   body[data-mode="menu"][data-view="strategies"] .menu-view,
   body[data-mode="menu"][data-view="zapret"] .menu-view,
@@ -94,480 +38,366 @@
   body[data-mode="menu"][data-view="zapret"] .zapret,
   body[data-mode="menu"][data-view="manage"] .manage { display: flex; height: 100%; }
   body[data-mode="menu"] .minirow { display: none; }
-  /* Смена вида: подменю въезжает справа, «Назад» — слева (retrigger при
-     возврате display:none → flex). */
   body[data-view="strategies"] .strategies,
   body[data-view="zapret"] .zapret,
   body[data-view="manage"] .manage { animation: viewNext 160ms var(--ease-soft); }
   body[data-view="menu"] .menu-view { animation: viewPrev 160ms var(--ease-soft); }
-  @keyframes viewNext {
-    from { opacity: 0; transform: translateX(18px); }
-    to   { opacity: 1; transform: none; }
-  }
-  @keyframes viewPrev {
-    from { opacity: 0; transform: translateX(-18px); }
-    to   { opacity: 1; transform: none; }
-  }
-
-  .head { display: flex; align-items: center; gap: 8px; padding: 2px 8px 4px; }
-  .title { font-size: 14px; font-weight: 700; letter-spacing: 0.2px; }
-  .ver { color: var(--text-tertiary); font-weight: 500; font-size: 11px; margin-left: 4px; }
-  .head-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-  .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
-  .dot { flex-shrink: 0; transition: background-color var(--dur-base) var(--ease-soft); }
-  .pctchip { font-size: 12px; font-weight: 600; color: var(--text-tertiary); transition: color var(--dur-base) var(--ease-soft); }
+  @keyframes viewNext { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+  @keyframes viewPrev { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+  .head { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 6px; }
+  .title { font-size: 15px; font-weight: 700; }
+  .title .ver { font-size: 11px; font-weight: 400; color: var(--text-tertiary); margin-left: 5px; }
+  .head-right { display: flex; align-items: center; gap: 7px; }
+  .pctchip { font-size: 12px; font-weight: 700; }
   .pctchip.good { color: var(--success); }
   .pctchip.mid { color: var(--warning); }
   .pctchip.bad { color: var(--danger); }
-
+  .status { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-tertiary); }
+  .dot.on { background: var(--success); }
+  .dot.err { background: var(--danger); }
+  .sep { height: 1px; background: var(--border-light); margin: 4px 2px; flex-shrink: 0; }
   .cap {
-    font-size: 10.5px; font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.6px; color: var(--text-tertiary);
+    font-size: 11.5px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.6px; color: var(--text-primary);
     padding: 5px 8px 2px;
   }
-  .sep { height: 1px; background: var(--border-light); margin: 4px 2px; flex-shrink: 0; }
-
   .row {
-    display: flex; align-items: center; gap: 8px;
-    width: 100%; padding: 6px 8px;
-    border-radius: var(--radius-md);
-    font-size: 13px; text-align: left; color: var(--text-primary);
-    transition: background var(--dur-base) var(--ease-soft);
-    flex-shrink: 0;
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    padding: 0 8px; height: 30px; border: none; border-radius: 8px;
+    background: none; color: var(--text-primary); font-size: 13px;
+    font-family: var(--font); text-align: left; cursor: pointer;
   }
-  button.row:hover { background: var(--bg-hover); }
-  button.row:active { background: var(--bg-active); }
-  .row .ic { width: 16px; height: 16px; flex-shrink: 0; color: var(--text-secondary); }
+  .row:hover { background: var(--bg-hover); }
+  .row:active { background: var(--bg-active, var(--bg-inset)); }
+  .row .ic { width: 15px; height: 15px; flex-shrink: 0; }
   .row .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row .val { color: var(--text-secondary); font-size: 12px; max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
-  .row .chev { width: 14px; height: 14px; flex-shrink: 0; color: var(--text-tertiary); }
-  .row.warn { color: var(--warning); }
-  .row.warn .ic { color: var(--warning); }
-  .row.danger { color: var(--danger); }
-  .row.danger .ic { color: var(--danger); }
-  button.row.danger:hover { background: var(--danger-bg); }
-  .row.two { padding: 6px 8px; }
-  .row .two-col { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-  .row .sub { font-size: 10.5px; font-weight: 400; color: var(--text-tertiary); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row.hidden { display: none; }
-
-  .row[data-engine="start"] .ic-stop { display: none; }
-  .row[data-engine="stop"] .ic-start { display: none; }
-
+  .row .val { color: var(--text-tertiary); font-size: 12px; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .chev { width: 13px; height: 13px; flex-shrink: 0; color: var(--text-tertiary); }
+  .row .sw { margin-left: auto; }
+  .row.hidden, .hidden { display: none !important; }
+  .row.warn .lbl, .row.warn .val { color: var(--warning); }
+  .back-view { margin-left: auto; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-primary); }
   .sw {
-    width: 30px; height: 17px; border-radius: 5px;
-    background: var(--border); position: relative;
-    flex-shrink: 0; transition: background var(--dur-base) var(--ease-soft);
+    width: 30px; height: 17px; border-radius: 5px; background: var(--bg-inset);
+    position: relative; flex-shrink: 0; transition: background 150ms ease;
   }
   .sw::after {
-    content: ''; position: absolute; top: 2px; left: 2px;
-    width: 13px; height: 13px; border-radius: 4px;
-    background: var(--text-secondary);
-    transition: left var(--dur-base) var(--ease-soft), background var(--dur-base) var(--ease-soft);
+    content: ''; position: absolute; width: 13px; height: 13px; border-radius: 50%;
+    background: var(--text-tertiary); left: 2px; top: 2px; transition: left 150ms ease, background 150ms ease;
   }
   .sw.on { background: var(--accent); }
   .sw.on::after { left: 15px; background: #fff; }
+  .row[data-exit] .ic { color: var(--danger); }
+  .row[data-exit]:hover { background: rgba(255,93,93,0.08); }
 
-  /* ── График доступности — порт AvailChart дашборда ── */
-  .dash { padding: 0 2px 2px; flex-shrink: 0; }
-  .dash-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px; }
-  .dash-cap {
-    font-size: 10.5px; font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.6px; color: var(--text-tertiary);
-  }
-  .avail-chart-svg { display: block; width: 100%; overflow: visible; }
-  .avail-axis-text { font-family: var(--font-mono); font-size: 8.5px; fill: var(--text-tertiary); }
-  .sp-line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .sp-fill { stroke: none; }
-  .sp-pt { fill: var(--bg-card); stroke-width: 1.5; }
-  .c-std { stroke: var(--accent); }
-  .c-key { stroke: var(--warning); }
-  .c-usr { stroke: var(--success); }
-  /* Легенда — внизу в строку (переносится, если не влезает): цветной %,
-     счётчики приглушённо — как avail-chip дашборда. */
-  .legend { display: flex; flex-wrap: wrap; gap: 3px 14px; padding: 4px 6px 2px; }
-  .lg { display: inline-flex; align-items: center; gap: 5px; min-width: 0;
-        font-size: 9px; font-weight: 600; text-transform: uppercase;
-        letter-spacing: 0.4px; color: var(--text-tertiary); }
-  .lg i { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-  .lg .c-std { background: var(--accent); }
-  .lg .c-key { background: var(--warning); }
-  .lg .c-usr { background: var(--success); }
-  .lg-p { font-size: 9.5px; color: var(--text-tertiary); }
-  .lg-p.good { color: var(--success); }
-  .lg-p.mid { color: var(--warning); }
-  .lg-p.bad { color: var(--danger); }
-  .lg-c { font-family: var(--font-mono); font-size: 9px; font-weight: 500; }
+  .exits { margin-top: auto; padding-top: 4px; }
+  .exits .sep { margin: 5px 2px; }
+  .row.exit .ic { color: var(--danger); }
+  .row.exit:hover { background: rgba(255,93,93,0.08); }
 
-    .lg-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px 2px 2px; }
-  .lcard { background: var(--bg-card); border-radius: 8px; padding: 5px 7px; min-width: 0; }
-  .lcard-t { display: flex; align-items: center; gap: 5px; font-size: 8.5px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; }
+  .two-col { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .two-col .lbl { flex: none; }
+  .two-col .sub { font-size: 10.5px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .dash { background: var(--bg-card); border-radius: 10px; padding: 8px 10px 4px; }
+  .dash-head { margin-bottom: 4px; }
+  .dash-cap { font-size: 9px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; color: var(--text-tertiary); }
+  .avail-chart-svg { width: 100%; height: 72px; display: block; }
+  .avail-axis-text { font-family: var(--mono); font-size: 8px; fill: var(--text-tertiary); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 2px 2px; }
+  .lg { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--text-secondary); }
+  .lg i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .lg .lg-p { font-size: 12px; font-weight: 700; }
+  .lg .lg-p.good { color: var(--success); }
+  .lg .lg-p.mid { color: var(--warning); }
+  .lg .lg-p.bad { color: var(--danger); }
+  .lg .lg-c { font-family: var(--mono); font-size: 9.5px; font-weight: 400; color: var(--text-tertiary); }
+  .avail-axis-text { font-family: var(--mono); font-size: 8.5px; fill: var(--text-tertiary); }
+  .sp-line { fill: none; stroke-width: 2; }
+  .sp-line.c-std { stroke: var(--accent); }
+  .sp-line.c-key { stroke: var(--warning); }
+  .sp-line.c-usr { stroke: var(--success); }
+  .sp-fill { opacity: 1; }
+  .lg-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; padding: 3px 0 0; width: 100%; }
+  .lcard { background: var(--bg-card); border-radius: 8px; padding: 5px 7px 6px; min-width: 0; }
+  .lcard-t { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 8px; font-weight: 600; letter-spacing: .2px; text-transform: uppercase; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; }
   .lcard-t i { width: 6px; height: 6px; border-radius: 50%; flex: none; }
-  .lcard-v { margin-top: 2px; font-size: 12.5px; font-weight: 700; display: flex; gap: 5px; align-items: baseline; }
-  .lcard-v .lg-c { font-family: var(--mono); font-size: 9.5px; font-weight: 400; color: var(--text-tertiary); }
-  .state-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 2px 0 4px; }
+  .lcard-v { margin-top: 2px; font-size: 12.5px; font-weight: 700; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+  .lcard-v .lg-p { text-align: right; padding-right: 7px; }
+  .lcard-v .lg-p.good { color: var(--success); }
+  .lcard-v .lg-p.mid { color: var(--warning); }
+  .lcard-v .lg-p.bad { color: var(--danger); }
+  .lcard-v .lcard-sep { width: 1px; height: 13px; background: var(--border-light); justify-self: center; }
+  .lcard-v .lg-c { text-align: left; padding-left: 7px; font-family: var(--mono); font-size: 9.5px; font-weight: 400; color: var(--text-tertiary); }
+  .state-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 2px 0 4px; }
   .scard { background: var(--bg-card); border-radius: 8px; padding: 6px 8px; min-width: 0; }
-  .sc-t { display: flex; align-items: center; gap: 5px; font-size: 8.5px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; color: var(--text-tertiary); }
+  .sc-t { display: flex; align-items: center; gap: 5px; font-size: 8.5px; font-weight: 600; letter-spacing: .2px; text-transform: uppercase; color: var(--text-tertiary); }
   .sc-t .ic { width: 11px; height: 11px; }
   .sc-v { margin-top: 2px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sc-v.on { color: var(--text-primary); }
   .sc-v.off { color: var(--text-tertiary); }
   .sc-v.err { color: var(--danger); }
-
-  /* ── СОСТОЯНИЕ: двухэтажные строки (имя сверху, значение снизу) ── */
-  .svc { padding: 4px 8px 5px; cursor: default; flex-shrink: 0; min-width: 0; }
-  .svc-name {
-    display: flex; align-items: center; gap: 6px;
-    font-size: 10px; font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.5px; color: var(--text-tertiary);
-  }
-  .svc-name .ic { width: 12px; height: 12px; }
-  .svc-val {
-    font-size: 12px; color: var(--text-secondary); margin-top: 1px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    transition: color var(--dur-base) var(--ease-soft);
-  }
-  .svc-val.on { color: var(--text-primary); }
-  .svc-val.off { color: var(--text-tertiary); }
-  .svc-val.err { color: var(--danger); }
-
-  /* ── Список стратегий — стиль asm2-live-item (AutoSelectModal) ── */
-  .slist { display: flex; flex-direction: column; gap: 3px; overflow-y: auto; min-height: 0; flex: 1 1 auto; }
-  .slist::-webkit-scrollbar { width: 4px; }
-  .slist::-webkit-scrollbar-track { background: transparent; }
-  .slist::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
   .srow {
-    display: flex; align-items: center; gap: 8px; min-width: 0;
-    padding: 6px 10px; border-radius: 8px;
-    border: 1px solid transparent; background: var(--bg-card);
-    font-size: 12px; color: var(--text-primary); text-align: left;
-    transition: border-color var(--dur-base) var(--ease-soft), background var(--dur-base) var(--ease-soft);
-    flex-shrink: 0;
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    padding: 0 8px; height: 30px; border: none; border-radius: 8px;
+    background: var(--bg-card); color: var(--text-primary); font-size: 12px;
+    font-family: var(--font); text-align: left; cursor: pointer;
   }
-  button.srow:hover { border-color: var(--border); }
-  .srow.cur { border-color: var(--accent); background: var(--accent-soft); }
-  .srow .sname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .srow.cur .sname { font-weight: 600; }
-  .srow .lead { flex: 0 1 14px; min-width: 6px; height: 1px; border-bottom: 1px dotted var(--text-tertiary); opacity: 0.45; }
-  /* Грейд — цветная буква без фона (zapret-grades.css порог S90/A80/B70/C60) */
-  .srow .grade {
-    flex: none; min-width: 16px; height: 18px; padding: 0 2px;
-    display: inline-flex; align-items: center; justify-content: center;
-    font-size: 12px; font-weight: 800; letter-spacing: 0.02em;
+  .srow:hover { background: var(--bg-hover); }
+  .srow.current { box-shadow: inset 0 0 0 1.5px var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-card)); }
+  .srow .sname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srow .sscore { margin-left: auto; font-family: var(--mono); font-size: 12px; font-weight: 700; }
+  .grade { font-size: 10px; font-weight: 800; width: 15px; text-align: center; border-radius: 4px; padding: 1.5px 0; }
+  .grade.g-S { background: #f0b429; color: #202020; }
+  .grade.g-A { background: #6ba3ff; color: #10131a; }
+  .grade.g-B { background: #3ecf6f; color: #10131a; }
+  .grade.g-C { background: #8a8fa0; color: #10131a; }
+  .grade.g-D { background: #55607a; color: #dfe6f2; }
+  .stg-grp { font-size: 10.5px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; color: var(--text-primary); padding: 8px 8px 2px; }
+  .stg-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; cursor: pointer; }
+  .stg-row:hover { background: var(--bg-hover); }
+  .stg-row .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stg-sel { display: flex; gap: 3px; }
+  .stg-opt { font-size: 10px; font-weight: 600; padding: 3px 7px; border-radius: 6px; color: var(--text-tertiary); background: var(--bg-inset); }
+  .stg-opt.on { background: var(--accent); color: #fff; }
+  .menu-view > button[data-act="app"] { margin-top: auto; }
+  body.shown .view > * { animation: waveIn 300ms var(--ease-soft) both; }
+  body.shown .view > *:nth-child(1) { animation-delay: 0ms; }
+  body.shown .view > *:nth-child(2) { animation-delay: 40ms; }
+  body.shown .view > *:nth-child(3) { animation-delay: 80ms; }
+  body.shown .view > *:nth-child(4) { animation-delay: 120ms; }
+  body.shown .view > *:nth-child(5) { animation-delay: 160ms; }
+  body.shown .view > *:nth-child(6) { animation-delay: 200ms; }
+  body.shown .view > *:nth-child(7) { animation-delay: 240ms; }
+  body.shown .view > *:nth-child(8) { animation-delay: 280ms; }
+  body.shown .lg-cards > .lcard, body.shown .state-cards > .scard { animation: waveIn 300ms var(--ease-soft) both; }
+  body.shown .lg-cards > .lcard:nth-child(1), body.shown .state-cards > .scard:nth-child(1) { animation-delay: 120ms; }
+  body.shown .lg-cards > .lcard:nth-child(2), body.shown .state-cards > .scard:nth-child(2) { animation-delay: 160ms; }
+  body.shown .lg-cards > .lcard:nth-child(3), body.shown .state-cards > .scard:nth-child(3) { animation-delay: 200ms; }
+  body.shown .state-cards > .scard:nth-child(4) { animation-delay: 240ms; }
+  .tip {
+    position: fixed; z-index: 99; pointer-events: none;
+    max-width: 300px; padding: 6px 10px; border-radius: 8px;
+    background: var(--bg-card); border: 1px solid var(--border);
+    color: var(--text-primary); font-size: 11.5px; line-height: 1.4;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+    opacity: 0; transition: opacity 120ms ease;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .grade.g-S { color: var(--success); }
-  .grade.g-A { color: var(--accent); }
-  .grade.g-B { color: var(--accent); opacity: 0.8; }
-  .grade.g-C { color: var(--warning); }
-  .grade.g-D { color: var(--danger); }
-  .srow .sscore { flex: none; min-width: 24px; text-align: right;
-                  font-family: var(--font-mono); font-size: 12px; font-weight: 700;
-                  font-variant-numeric: tabular-nums; color: var(--text-primary); }
-  .srow .sscore.none { color: var(--text-tertiary); font-weight: 400; }
-
-  /* ── Мини-панель (только HoverPanelEnabled=true / песочница) ── */
-  .minirow { display: none; align-items: center; gap: 10px; height: 100%; padding: 0 14px; }
-  body[data-mode="mini"] .minirow { display: flex; }
-  body[data-mode="mini"] .view { display: none !important; }
-  .minirow .sep2 { width: 1px; height: 20px; background: var(--border); flex-shrink: 0; }
-  .miniitem { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-  .miniitem .lbl { color: var(--text-secondary); }
-  .miniitem .val { font-weight: 600; transition: color var(--dur-base) var(--ease-soft); }
-  .miniitem .val.on { color: var(--success); }
-  .miniitem .val.warn { color: var(--warning); }
-  .miniitem .val.err { color: var(--danger); }
-  .miniitem .val.off { color: var(--text-tertiary); font-weight: 500; }
-
+  .tip.show { opacity: 1; }
   @media (prefers-reduced-motion: reduce) {
-    body, .view, .dot, .pctchip, .miniitem .val, .sw, .sw::after, .row, .srow {
-      transition: none !important;
-      animation: none !important;
-    }
+    body.shown .view > *, body.shown .lg-cards > .lcard, body.shown .state-cards > .scard { animation: none; }
+    body, .sw, .sw::after { transition: none !important; }
   }
 </style>
 </head>
 <body data-mode="menu" data-view="menu">
-
-  <!-- Компактная мини-панель: движок + доступность + скорость -->
-  <div class="minirow">
-    <div class="miniitem"><span class="dot" id="mDot" style="width:9px;height:9px;border-radius:50%;background:var(--text-tertiary);"></span><span class="lbl" id="mEngineLbl">Запрет</span><span class="val" id="mEngine">—</span></div>
-    <div class="sep2"></div>
-    <div class="miniitem"><span class="lbl" id="mAvailLbl">Доступность</span><span class="val" id="mPct">—</span></div>
-    <div class="sep2"></div>
-    <div class="miniitem"><span class="val" id="mSpeed">—</span></div>
-  </div>
-
-  <!-- Главное меню -->
   <div class="view menu-view">
     <div class="head">
-      <div class="title">ZPUI<span class="ver" id="ver"></span></div>
+      <div class="title">ZPUI<span class="ver" id="ver">v</span></div>
       <div class="head-right">
+        <span class="hnav-set" id="hnavSet"></span>
         <span class="pctchip" id="hPct"></span>
-        <span class="status"><span class="dot" id="hDot" style="width:9px;height:9px;border-radius:50%;background:var(--text-tertiary);"></span><span id="hState">—</span></span>
+        <span class="status"><span class="dot" id="hDot"></span><span id="hState">—</span></span>
       </div>
     </div>
 
-    <!-- График доступности — 3 серии как на дашборде -->
     <div class="dash" id="dashWrap">
-      <div class="dash-head"><span class="dash-cap" id="capDash">Доступность · 24ч</span></div>
+      <div class="dash-head"><span class="dash-cap" id="capDash">Доступность · 1ч</span></div>
       <svg class="avail-chart-svg" id="chartSvg" viewBox="0 0 320 64" preserveAspectRatio="none"></svg>
       <div class="lg-cards">
-        <div class="lcard"><div class="lcard-t"><i class="c-std"></i><span id="lgStd">стандарт</span></div><div class="lcard-v"><span class="lg-p" id="lgStdP">—</span><span class="lg-c" id="lgStdC"></span></div></div>
-        <div class="lcard"><div class="lcard-t"><i class="c-key"></i><span id="lgKey">основные</span></div><div class="lcard-v"><span class="lg-p" id="lgKeyP">—</span><span class="lg-c" id="lgKeyC"></span></div></div>
-        <div class="lcard"><div class="lcard-t"><i class="c-usr"></i><span id="lgUsr">польз.</span></div><div class="lcard-v"><span class="lg-p" id="lgUsrP">—</span><span class="lg-c" id="lgUsrC"></span></div></div>
+        <div class="lcard lc-std"><div class="lcard-t"><i class="c-std"></i><span id="lgStd">стандарт</span></div><div class="lcard-v"><span class="lg-p" id="lgStdP">—</span><span class="lcard-sep"></span><span class="lg-c" id="lgStdC"></span></div></div>
+        <div class="lcard lc-key"><div class="lcard-t"><i class="c-key"></i><span id="lgKey">основные</span></div><div class="lcard-v"><span class="lg-p" id="lgKeyP">—</span><span class="lcard-sep"></span><span class="lg-c" id="lgKeyC"></span></div></div>
+        <div class="lcard lc-usr"><div class="lcard-t"><i class="c-usr"></i><span id="lgUsr">польз.</span></div><div class="lcard-v"><span class="lg-p" id="lgUsrP">—</span><span class="lcard-sep"></span><span class="lg-c" id="lgUsrC"></span></div></div>
       </div>
     </div>
 
     <div class="cap" id="capState">Состояние</div>
-
-        <div class="state-cards">
-      <div class="scard" id="svcEngine">
-        <div class="sc-t"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg><span>Движок</span></div>
-        <div class="sc-v" id="svcEngineVal">—</div>
-      </div>
-      <div class="scard" id="svcDns">
-        <div class="sc-t"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg><span>DNS</span></div>
-        <div class="sc-v" id="svcDnsVal">—</div>
-      </div>
-      <div class="scard" id="svcSocks">
-        <div class="sc-t"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg><span>SOCKS</span></div>
-        <div class="sc-v" id="svcSocksVal">—</div>
-      </div>
-      <div class="scard" id="svcTg">
-        <div class="sc-t"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg><span>Telegram</span></div>
-        <div class="sc-v" id="svcTgVal">—</div>
-      </div>
+    <div class="state-cards">
+      <div class="scard" id="svcEngine"><div class="sc-t"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg><span id="svcEngineLbl">Движок</span></div><div class="sc-v" id="svcEngineVal">—</div></div>
+      <div class="scard" id="svcDns"><div class="sc-t"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg><span id="svcDnsLbl">DNS</span></div><div class="sc-v" id="svcDnsVal">—</div></div>
+      <div class="scard" id="svcSocks"><div class="sc-t"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg><span id="svcSocksLbl">SOCKS</span></div><div class="sc-v" id="svcSocksVal">—</div></div>
+      <div class="scard" id="svcTg"><div class="sc-t"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg><span id="svcTgLbl">Telegram</span></div><div class="sc-v" id="svcTgVal">—</div></div>
     </div>
 
-    <button class="row" data-act="strategy">
-      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
-      <span class="lbl" id="bStrategyLbl">Стратегия</span>
-      <span class="val" id="bStrategyVal">—</span>
+    <button class="row warn" data-act="openUpdates" id="rUpdRow">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+      <span class="lbl" id="rUpdRowLbl">Нет обновлений</span>
       <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
     </button>
 
-    <button class="row" data-act="zapretTab">
-      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
-      <span class="lbl" id="bZapretLbl">Запрет</span>
-      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+    <div class="exits">
+    <button class="row" data-act="app">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      <span class="lbl" id="bAppRestart">Перезапустить приложение</span>
     </button>
 
-    <button class="row" data-act="manageTab">
-      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
-      <span class="lbl" id="bManageLbl">Управление</span>
-      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+    <button class="row" data-act="quitSimple" data-exit="1">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+      <div class="two-col"><span class="lbl" id="bQuitSimple">Выход (простой)</span><span class="sub" id="bQuitSimpleSub">закрыть приложение</span></div>
     </button>
 
-    <div class="sep"></div>
-
-    <button class="row" data-act="app" data-arg="restart" id="rAppRestart">
-      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
-      <span class="lbl" id="bAppRestart">—</span>
-    </button>
-
-    <button class="row two" data-act="quitSimple">
-      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="12" y1="12" y2="12"/></svg>
-      <span class="two-col"><span class="lbl" id="bQuitSimple">Выход (простой)</span><span class="sub" id="bQuitSimpleSub">закрыть приложение</span></span>
-    </button>
-
-    <button class="row two danger" data-act="quitFull">
+    <button class="row" data-act="quitFull" data-exit="1">
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
-      <span class="two-col"><span class="lbl" id="bQuitFull">Выход (полный)</span><span class="sub" id="bQuitFullSub">закрыть приложение и выключить Запрет</span></span>
+      <div class="two-col"><span class="lbl" id="bQuitFull">Выход (полный)</span><span class="sub" id="bQuitFullSub">закрыть приложение и выключить Запрет</span></div>
     </button>
+    </div>
   </div>
 
-  <!-- Подменю: смена стратегии (стиль asm2 модалки автоподбора) -->
   <div class="view strategies">
     <button class="row" data-act="back">
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="5" y1="12" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
       <span class="lbl" id="bBack">Назад</span>
+      <span class="back-view">Стратегии</span>
     </button>
     <div class="sep"></div>
-    <div class="cap" id="capStrat">Смена стратегии</div>
     <div class="slist" id="slist"></div>
   </div>
 
-  <!-- Подменю: Запрет — быстрые тумблеры обхода -->
   <div class="view zapret">
     <button class="row" data-act="back">
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="5" y1="12" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
       <span class="lbl" id="bBack2">Назад</span>
+      <span class="back-view">Запрет</span>
     </button>
     <div class="sep"></div>
-    <div class="cap" id="capZapret">Запрет</div>
-
+    <div class="cap" id="capZapret">Запрет · <span id="zbVer">—</span></div>
+    <button class="row" data-act="engine" data-engine="stop">
+      <svg class="ic ic-start" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
+      <svg class="ic ic-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      <span class="lbl" id="bEngineZ">—</span>
+    </button>
+    <button class="row" data-act="reinstall">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      <span class="lbl">Переустановить</span>
+    </button>
+    <button class="row warn" data-act="fullReinstall">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+      <span class="lbl">Полная переустановка</span>
+    </button>
+    <div class="svc" id="zUptime">
+      <div class="svc-name"><span id="zbUptimeLbl">Время запрета</span></div>
+      <div class="svc-val on" id="zbUptimeVal">—</div>
+    </div>
+    <div class="sep"></div>
     <div class="svc" id="zStrategy">
-      <div class="svc-name">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
-        <span id="zbStrategyLbl">Стратегия</span>
-      </div>
+      <div class="svc-name"><span id="zbStrategyLbl">Стратегия</span></div>
       <div class="svc-val on" id="zbStrategyVal">—</div>
     </div>
-
     <div class="sep"></div>
-
     <button class="row" data-act="dns" id="zDns">
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-      <span class="lbl" id="zbDnsLbl">DNS</span>
+      <span class="lbl">DNS</span>
       <span class="sw" id="zbDnsSw"></span>
     </button>
-
     <button class="row" data-act="socks" id="zSocks">
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>
-      <span class="lbl" id="zbSocksLbl">SOCKS</span>
+      <span class="lbl">SOCKS</span>
       <span class="sw" id="zbSocksSw"></span>
     </button>
-
     <button class="row" data-act="tg" id="zTg">
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg>
-      <span class="lbl" id="zbTgLbl">Telegram</span>
+      <span class="lbl">Telegram</span>
       <span class="sw" id="zbTgSw"></span>
     </button>
   </div>
 
-  <!-- Подменю: Управление — движок, автозапуск, обновления -->
   <div class="view manage">
     <button class="row" data-act="back">
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="5" y1="12" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
       <span class="lbl" id="bBack3">Назад</span>
+      <span class="back-view">Настройки</span>
     </button>
     <div class="sep"></div>
-    <div class="cap" id="capManage">Управление</div>
-
-    <button class="row" data-act="engine" data-engine="stop" id="rEngine">
-      <svg class="ic ic-start" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
-      <svg class="ic ic-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-      <span class="lbl" id="bEngine">—</span>
-    </button>
-
-    <button class="row" data-act="autostart">
-      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>
-      <span class="lbl" id="bAutoLbl">Автозапуск</span>
-      <span class="sw" id="bAutoSw"></span>
-    </button>
-
-    <div id="updWrap" class="hidden">
-      <div class="cap" id="capUpd">Обновления</div>
-      <button class="row warn hidden" data-act="updateZpui" id="rUpZpui">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-        <span class="lbl">—</span>
-      </button>
-      <button class="row warn hidden" data-act="updateZapret" id="rUpZapret">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-        <span class="lbl">—</span>
-      </button>
+    <div class="stg-grp">Общие</div>
+    <div class="stg-row" data-stg="lang">
+      <span class="lbl">Язык</span>
+      <span class="stg-sel"><span class="stg-opt on">RU</span><span class="stg-opt">EN</span></span>
+    </div>
+    <div class="stg-row" data-stg="sound">
+      <span class="lbl">Звук</span>
+      <span class="sw"></span>
+    </div>
+    <div class="stg-grp">Поведение и запуск</div>
+    <div class="stg-row" data-stg="autostart"><span class="lbl">Автозапуск</span><span class="sw on"></span></div>
+    <div class="stg-row" data-stg="startMinimized"><span class="lbl">Запуск свёрнутым</span><span class="sw"></span></div>
+    <div class="stg-row" data-stg="closeToTray"><span class="lbl">Сворачивать в трей</span><span class="sw on"></span></div>
+    <div class="stg-row" data-stg="autoInstallUpdates"><span class="lbl">Авто-установка обновлений</span><span class="sw"></span></div>
+    <div class="stg-row" data-stg="socksAuto"><span class="lbl">Автозапуск SOCKS-прокси</span><span class="sw on"></span></div>
+    <div class="stg-row" data-stg="tgAuto"><span class="lbl">Автозапуск Telegram-прокси</span><span class="sw on"></span></div>
+    <div class="stg-grp">Экономный режим</div>
+    <div class="stg-row" data-stg="power"><span class="lbl">Экономный режим</span><span class="sw"></span></div>
+    <div class="stg-row" data-stg="resFreq">
+      <span class="lbl">Частота проверки</span>
+      <span class="stg-sel"><span class="stg-opt">5m</span><span class="stg-opt on">10m</span><span class="stg-opt">15m</span><span class="stg-opt">30m</span></span>
     </div>
   </div>
 
 <script>
 (function () {
-  'use strict';
   var L = {
     ru: {
-      capState: 'Состояние', capStrat: 'Смена стратегии', capZapret: 'Запрет',
-      capDash: 'Доступность · 24ч', capUpd: 'Обновления', capManage: 'Управление',
-      zapret: 'Запрет', manage: 'Управление',
-      lgStd: 'стандарт', lgKey: 'основные', lgUsr: 'пользовательские',
-      svcEngine: 'Движок', svcDns: 'DNS', svcSocks: 'SOCKS', svcTg: 'Telegram',
-      engine: 'Запрет', engineStart: 'Запустить движок', engineStop: 'Остановить движок',
+      back: 'Назад', autostart: 'Автозапуск', strategy: 'Стратегия', zapret: 'Запрет',
+      manage: 'Настройки', capDash: 'Доступность · 1ч', capZapret: 'Запрет',
+      lgStd: 'стандарт', lgKey: 'основные', lgUsr: 'польз.',
+      engineStop: 'Остановить движок', engineStart: 'Запустить движок',
       appRestart: 'Перезапустить приложение',
-      running: 'Работает', stopped: 'Остановлен', starting: 'Запускается',
-      restarting: 'Перезапуск', error: 'Ошибка',
-      strategy: 'Стратегия', noStrategy: 'не выбрана',
-      autostart: 'Автозапуск', autoOn: 'Вкл', autoOff: 'Выкл',
-      updZpui: 'Обновление ZPUI — скачать', updZapret: 'Обновление запрета — скачать',
       quitSimple: 'Выход (простой)', quitSimpleSub: 'закрыть приложение',
       quitFull: 'Выход (полный)', quitFullSub: 'закрыть приложение и выключить Запрет',
-      back: 'Назад', avail: 'Доступность', noData: 'нет данных'
+      updAvail: 'Доступно обновление ZPUI', updNone: 'Нет обновлений',
+      stOn: 'Работает', stOff: 'Остановлен', stStart: 'Запуск…', stErr: 'Ошибка'
     },
     en: {
-      capState: 'Status', capStrat: 'Change strategy', capZapret: 'Zapret',
-      capDash: 'Availability · 24h', capUpd: 'Updates', capManage: 'Control',
-      zapret: 'Zapret', manage: 'Control',
-      lgStd: 'standard', lgKey: 'key', lgUsr: 'custom',
-      svcEngine: 'Engine', svcDns: 'DNS', svcSocks: 'SOCKS', svcTg: 'Telegram',
-      engine: 'Engine', engineStart: 'Start engine', engineStop: 'Stop engine',
+      back: 'Back', autostart: 'Autostart', strategy: 'Strategy', zapret: 'Bypass',
+      manage: 'Settings', capDash: 'Availability · 1h', capZapret: 'Bypass',
+      lgStd: 'standard', lgKey: 'key', lgUsr: 'user',
+      engineStop: 'Stop engine', engineStart: 'Start engine',
       appRestart: 'Restart app',
-      running: 'Running', stopped: 'Stopped', starting: 'Starting',
-      restarting: 'Restarting', error: 'Error',
-      strategy: 'Strategy', noStrategy: 'none selected',
-      autostart: 'Autostart', autoOn: 'On', autoOff: 'Off',
-      updZpui: 'Download ZPUI update', updZapret: 'Download engine update',
-      quitSimple: 'Exit (simple)', quitSimpleSub: 'just close the app',
-      quitFull: 'Exit (full)', quitFullSub: 'close the app and stop the engine',
-      back: 'Back', avail: 'Availability', noData: 'no data'
+      quitSimple: 'Exit (simple)', quitSimpleSub: 'close the app',
+      quitFull: 'Exit (full)', quitFullSub: 'close the app and stop Bypass',
+      updAvail: 'ZPUI update available', updNone: 'No updates',
+      stOn: 'Running', stOff: 'Stopped', stStart: 'Starting…', stErr: 'Error'
     }
   };
   var lang = 'ru';
-  var last = null;
-  var lastSentH = 0;
-  var stratSig = null;
-  var chartSig = null;
   function t(k) { return (L[lang] && L[lang][k]) || L.ru[k] || k; }
   function send(name, arg) {
-    window.chrome.webview.postMessage(JSON.stringify({ type: 'action', name: name, arg: arg || '' }));
+    if (window.__trayMcp && window.__trayMcp.mode() === 'mcp') {
+      window.__trayMcp.action(name, arg || '');
+      return;
+    }
+    try {
+      window.chrome.webview.postMessage(JSON.stringify({ type: 'action', name: name, arg: arg || '' }));
+    } catch (e) {}
   }
   function postResize() {
     if (document.body.dataset.mode === 'mini') { lastSentH = 0; return; }
-    // Подменю (стратегии, Запрет, Управление) окно не двигают: фиксированный
-    // размер, контент скроллится внутри высоты главного меню.
     if (document.body.dataset.view !== 'menu') return;
-    var view = document.querySelector('.menu-view');
-    if (!view) return;
-    var h = Math.round(view.getBoundingClientRect().height);
-    if (h > 0 && h !== lastSentH) {
-      lastSentH = h;
-      window.chrome.webview.postMessage(JSON.stringify({ type: 'resize', h: h }));
-    }
+    var h = Math.ceil(document.body.scrollHeight);
+    if (h === lastSentH) return;
+    lastSentH = h;
+    try { window.chrome.webview.postMessage(JSON.stringify({ type: 'resize', h: h })); } catch (e) {}
+  }
+  var lastSentH = 0;
+
+  var stateKeys = { running: 'stOn', stopped: 'stOff', starting: 'stStart', restarting: 'stStart', error: 'stErr' };
+  function engineLabel(st) { return t(stateKeys[st] || 'stOff'); }
+
+  function setSvc(id, text, cls) {
+    var el = $(id);
+    if (!el) return;
+    el.textContent = text;
+    el.className = cls;
   }
   function $(id) { return document.getElementById(id); }
-  function fmtSpeed(bps) {
-    if (!bps || bps <= 0) return '0 KB/s';
-    var kb = 1024, mb = kb * 1024, gb = mb * 1024;
-    if (bps >= gb) return (bps / gb).toFixed(2) + ' GB/s';
-    if (bps >= mb) return (bps / mb).toFixed(1) + ' MB/s';
-    return (bps / kb).toFixed(0) + ' KB/s';
-  }
-  var stateKeys = { running: 'running', stopped: 'stopped', starting: 'starting', restarting: 'restarting', error: 'error' };
-  function stateText(s) {
-    switch (s) {
-      case stateKeys.running: return t('running');
-      case stateKeys.starting: return t('starting');
-      case stateKeys.restarting: return t('restarting');
-      case stateKeys.error: return t('error');
-      default: return t('stopped');
-    }
-  }
-  function dotClass(s) {
-    if (s === stateKeys.running) return 'var(--success)';
-    if (s === stateKeys.starting || s === stateKeys.restarting) return 'var(--warning)';
-    if (s === stateKeys.error) return 'var(--danger)';
-    return 'var(--text-tertiary)';
-  }
-  function pctClass(p) {
-    if (p < 0) return '';
-    if (p >= 70) return 'good';
-    if (p >= 40) return 'mid';
-    return 'bad';
-  }
-  // Порог легенды/чипов дашборда: ≥80 зелёный, ≥50 жёлтый, ниже красный.
-  function lgClass(p) {
-    if (p < 0) return '';
-    if (p >= 80) return 'good';
-    if (p >= 50) return 'mid';
-    return 'bad';
-  }
-  function svcText(svc) {
-    if (!svc || !svc.on) return t('autoOff');
-    if (svc.detail) return svc.detail;
-    return t('autoOn');
-  }
 
-  // ── График доступности — порт AvailChart (DashboardPage) ──
-  // Три серии: основные (жёлтая, без заливки), стандарт (синяя, заливка),
-  // пользовательские (зелёная, заливка); ось Y 0/50/100, точки-маркеры на
-  // сэмплах, линия дотягивается до правого края. X — равномерные бакеты
-  // за 24ч, -1 — разрыв.
+  var meta = [
+    { key: 'key', cls: 'c-key', fill: true, grad: 'warning' },
+    { key: 'standard', cls: 'c-std', fill: true, grad: 'accent' },
+    { key: 'user', cls: 'c-usr', fill: true, grad: 'success' }
+  ];
+
   function renderChart(series) {
     var svg = $('chartSvg');
     if (!svg) return;
@@ -578,26 +408,14 @@
     if (sig === chartSig) return;
     chartSig = sig;
 
-    var W = 320, H = 64, padL = 28, padR = 3, padT = 6, padB = 4;
-    var plotW = W - padL - padR, plotH = H - padT - padB;
+    var W = 320, H = 64, padT = 5, padB = 4;
+    var plotW = W - 2, plotH = H - padT - padB;
     var defs = '', body = '';
-    var meta = [
-      { key: 'key', cls: 'c-key', fill: false },
-      { key: 'standard', cls: 'c-std', fill: true },
-      { key: 'user', cls: 'c-usr', fill: true }
-    ];
     var anyPts = false;
-    function smoothPath(ptsXY) {
-      var n = ptsXY.length;
-      if (n < 2) return '';
-      var d = 'M' + ptsXY[0].x.toFixed(1) + ' ' + ptsXY[0].y.toFixed(1);
-      for (var i = 0; i < n - 1; i++) {
-        var p0 = ptsXY[i === 0 ? 0 : i - 1], p1 = ptsXY[i], p2 = ptsXY[i + 1],
-            p3 = ptsXY[i + 2 < n ? i + 2 : i + 1];
-        var c1x = p1.x + (p2.x - p0.x) / 6, c1y = p1.y + (p2.y - p0.y) / 6;
-        var c2x = p2.x - (p3.x - p1.x) / 6, c2y = p2.y - (p3.y - p1.y) / 6;
-        d += ' C' + c1x.toFixed(1) + ' ' + c1y.toFixed(1) + ' ' + c2x.toFixed(1) + ' ' + c2y.toFixed(1) +
-             ' ' + p2.x.toFixed(1) + ' ' + p2.y.toFixed(1);
+    function linePath(ptsXY) {
+      var d = '';
+      for (var i = 0; i < ptsXY.length; i++) {
+        d += (i === 0 ? 'M' : 'L') + ptsXY[i].x.toFixed(1) + ' ' + ptsXY[i].y.toFixed(1);
       }
       return d;
     }
@@ -613,61 +431,151 @@
         var v = pts[i];
         if (typeof v !== 'number' || v < 0) continue;
         if (v > 100) v = 100;
-        var x = n <= 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW;
+        var x = n <= 1 ? 1 + plotW / 2 : 1 + (i / (n - 1)) * plotW;
         var y = padT + (1 - v / 100) * plotH;
         xy.push({ x: x, y: y });
       }
       if (xy.length < 2) continue;
       anyPts = true;
-      var d = smoothPath(xy);
+      var d = linePath(xy);
       var gi = meta[k].key;
       if (meta[k].fill) {
-        defs += '<linearGradient id="sparkGrad-' + gi + '" x1="0" y1="0" x2="0" y2="1">' +
-          '<stop offset="0" style="stop-color:var(--' + (gi === 'standard' ? 'accent' : 'success') + ');stop-opacity:0.22"/>' +
-          '<stop offset="1" style="stop-color:var(--' + (gi === 'standard' ? 'accent' : 'success') + ');stop-opacity:0"/>' +
+        defs += '<linearGradient id="g-' + gi + '" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" style="stop-color:var(--' + meta[k].grad + ');stop-opacity:0.20"/>' +
+          '<stop offset="1" style="stop-color:var(--' + meta[k].grad + ');stop-opacity:0"/>' +
           '</linearGradient>';
         var firstX = xy[0].x, lastY = xy[xy.length - 1].y;
-        body += '<path class="sp-fill" fill="url(#sparkGrad-' + gi + ')" d="' + d +
-          ' L' + (padL + plotW).toFixed(1) + ' ' + (padT + plotH).toFixed(1) +
+        body += '<path fill="url(#g-' + gi + ')" d="' + d +
+          ' L' + (1 + plotW).toFixed(1) + ' ' + (padT + plotH).toFixed(1) +
           ' L' + firstX.toFixed(1) + ' ' + (padT + plotH).toFixed(1) + ' Z"/>';
       }
       body += '<path class="sp-line ' + meta[k].cls + '" d="' + d + '"/>';
     }
-
-    var grid = '';
-    [0, 50, 100].forEach(function (pct) {
-      var y = padT + (1 - pct / 100) * plotH;
-      grid += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (padL + plotW).toFixed(1) +
-        '" y2="' + y.toFixed(1) + '" stroke="var(--border-light)" stroke-width="1"' +
-        (pct === 0 || pct === 100 ? '' : ' stroke-dasharray="3 3"') + '/>';
-      grid += '<text x="' + (padL - 5) + '" y="' + (y + 3).toFixed(1) +
-        '" textAnchor="end" class="avail-axis-text">' + pct + '%</text>';
-    });
-
-    svg.innerHTML = anyPts
-      ? '<defs>' + defs + '</defs>' + grid + body
-      : grid;
+    var grid = '<line x1="1" y1="' + (padT + plotH / 2).toFixed(1) + '" x2="' + (1 + plotW) +
+      '" y2="' + (padT + plotH / 2).toFixed(1) + '" stroke="var(--border-light)" stroke-width="1" stroke-dasharray="3 3"/>';
+    svg.innerHTML = anyPts ? '<defs>' + defs + '</defs>' + grid + body : grid;
   }
+  var chartSig = '';
 
   function renderLegend(series) {
-    var map = { standard: 'Std', key: 'Key', user: 'Usr' };
+    var map = { standard: ['lgStdP', 'lgStdC'], key: ['lgKeyP', 'lgKeyC'], user: ['lgUsrP', 'lgUsrC'] };
     for (var id in map) {
       var s = null;
       for (var q = 0; q < series.length; q++) {
         if (series[q].id === id) { s = series[q]; break; }
       }
       var p = s ? s.pct : -1;
-      var pEl = $('lg' + map[id] + 'P'), cEl = $('lg' + map[id] + 'C');
-      pEl.textContent = p >= 0 ? p + '%' : '\u2014';
-      pEl.className = 'lg-p ' + lgClass(p);
-      cEl.textContent = s && s.total > 0 ? s.ok + '/' + s.total : '';
+      var pEl = $(map[id][0]), cEl = $(map[id][1]);
+      if (!pEl) continue;
+      pEl.textContent = p >= 0 ? p + '%' : '—';
+      pEl.className = 'lg-p ' + (p >= 80 ? 'good' : p >= 50 ? 'mid' : p >= 0 ? 'bad' : '');
+      if (cEl) cEl.textContent = s && s.total > 0 ? s.ok + '/' + s.total : '';
     }
-    $('lgStd').textContent = t('lgStd');
-    $('lgKey').textContent = t('lgKey');
-    $('lgUsr').textContent = t('lgUsr');
   }
 
-  // Грейд — та же шкала порогов, что в подборе (asm2): S90/A80/B70/C60.
+  var statusOrder = ['enabled', 'restart', 'confirm', 'await', 'none'];
+  function statusFor(b) {
+    if (!b) return 'none';
+    if (b.pending_restart) return b.running ? 'restart' : 'await';
+    if (b.needs_confirmation) return 'confirm';
+    if (b.enabled) return 'enabled';
+    return 'await';
+  }
+
+  function render(s) {
+    lang = s.lang === 'en' ? 'en' : 'ru';
+    $('ver').textContent = 'v' + (s.version || '');
+    document.documentElement.setAttribute('data-theme', s.theme === 'light' ? 'light' : 'dark');
+
+    var pct = (s.availability && typeof s.availability.percent === 'number') ? s.availability.percent : -1;
+    var pEl = $('hPct');
+    pEl.textContent = pct >= 0 ? pct + '%' : '—';
+    pEl.className = 'pctchip ' + (pct >= 80 ? 'good' : pct >= 50 ? 'mid' : pct >= 0 ? 'bad' : '');
+
+    var e = s.engine || {};
+    var st = e.state || '';
+    var dot = $('hDot');
+    dot.className = 'dot' + (st === 'running' ? ' on' : st === 'error' ? ' err' : '');
+    $('hState').textContent = engineLabel(st);
+
+    // Доступно обновление — показываем только если реально есть
+    var upd = s.updates || {};
+    var ur = $('rUpdRow');
+    var updAvail = !!(upd.zpui || upd.zapret);
+    ur.classList.toggle('hidden', !updAvail);
+    if (updAvail) {
+      var v = (s.version || '').replace(/^v/, '');
+      $('rUpdRowLbl').textContent = t('updAvail') + (upd.zpui && upd.zapretVer ? ' ' + upd.zapretVer : '');
+    }
+
+    // Дашборд
+    var dash = s.dashboard || {};
+    renderChart(dash.series || []);
+    renderLegend(dash.series || []);
+
+    // Состояние
+    var eng = s.engine || {};
+    setSvc('#svcEngineVal', engineLabel(eng.state), eng.state === 'running' ? 'on' : eng.state === 'error' ? 'err' : 'off');
+    setSvc('#svcDnsVal', s.dns && s.dns.on ? (s.dns.provider || 'Вкл') : 'Выкл', s.dns && s.dns.on ? 'on' : 'off');
+    setSvc('#svcSocksVal', s.socks && s.socks.on ? 'Вкл' : 'Выкл', s.socks && s.socks.on ? 'on' : 'off');
+    setSvc('#svcTgVal', s.tg && s.tg.on ? 'Вкл' : 'Выкл', s.tg && s.tg.on ? 'on' : 'off');
+
+    // Подменю «Запрет»
+    $('zbUptimeVal').textContent = s.uptime || '—';
+    setSvc('#zbStrategyVal', eng.strategy ? eng.strategy.replace(/\.bat$/i, '') : '—', eng.state === 'running' ? 'on' : 'off');
+    $('zbDnsSw').classList.toggle('on', !!(s.dns && s.dns.on));
+    $('zbSocksSw').classList.toggle('on', !!(s.socks && s.socks.on));
+    $('zbTgSw').classList.toggle('on', !!(s.tg && s.tg.on));
+
+    // Подменю «Настройки»
+    var asw = $('swAutoInstall'); if (asw) asw.classList.toggle('on', !!s.autoInstallUpdates);
+    var aiu = $('swAutoInstall');
+    if (aiu) aiu.classList.toggle('on', !!s.autoInstallUpdates);
+    var pw = $('swPower');
+    if (pw) pw.classList.toggle('on', !!s.powerSaving);
+  }
+  function setSvc(sel, text, cls) {
+    var el = document.querySelector(sel);
+    if (!el) return;
+    el.textContent = text;
+    el.className = cls || '';
+  }
+  var t = function (k) { return (L[lang] && L[lang][k]) || L.ru[k] || k; };
+
+  var strategies = [];
+  function renderStrategies(list) {
+    var box = $('slist');
+    if (!box) return;
+    var sorted = (list || []).slice().sort(function (a, b) {
+      var sa = a.HasScore ? a.Score : -1, sb = b.HasScore ? b.Score : -1;
+      if (sa !== sb) return sb - sa;
+      return (a.Name || '').toLowerCase() < (b.Name || '').toLowerCase() ? -1 : 1;
+    });
+    box.innerHTML = '';
+    var rank = 0;
+    sorted.forEach(function (st) {
+      rank++;
+      var b = document.createElement('button');
+      b.className = 'srow' + (st.Current ? ' current' : '');
+      b.setAttribute('data-file', st.Filename || '');
+      var medal = st.HasScore && rank <= 3
+        ? '<span class="grade g-' + gradeOf(st.Score) + '">' + rank + '</span>'
+        : '<span class="grade g-' + gradeOf(st.Score) + '">' + (st.HasScore ? '' : '') + '</span>';
+      b.innerHTML =
+        '<span class="sname">' + esc(st.Name || '') + '</span>' +
+        (st.Current ? '<span class="cur-mark"></span>' : '') +
+        '<span class="sscore">' + (st.HasScore ? Math.round(st.Score) : '—') + '</span>';
+      b.addEventListener('click', function () {
+        send('setStrategy', st.Filename);
+      });
+      box.appendChild(b);
+    });
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
   function gradeOf(score) {
     if (score >= 90) return 'S';
     if (score >= 80) return 'A';
@@ -676,157 +584,11 @@
     return 'D';
   }
 
-  function renderStrategies(strategies) {
-    var sig = '';
-    for (var i = 0; i < strategies.length; i++) {
-      sig += strategies[i].Filename + '|' + (strategies[i].Current ? '1' : '0') + '|' +
-        (strategies[i].HasScore ? Math.round(strategies[i].Score) : '-') + ';';
-    }
-    if (sig === stratSig) return;
-    stratSig = sig;
-    var sorted = strategies.slice().sort(function (a, b) {
-      var sa = a.HasScore ? a.Score : -1;
-      var sb = b.HasScore ? b.Score : -1;
-      if (sa !== sb) return sb - sa;
-      var na = String(a.Name || a.Filename || '').toLowerCase();
-      var nb = String(b.Name || b.Filename || '').toLowerCase();
-      return na < nb ? -1 : (na > nb ? 1 : 0);
-    });
-    var list = $('slist');
-    list.innerHTML = '';
-    sorted.forEach(function (st) {
-      var b = document.createElement('button');
-      b.className = 'srow' + (st.Current ? ' cur' : '');
-      b.setAttribute('data-file', st.Filename);
-      var scoreHtml = st.HasScore
-        ? '<span class="grade g-' + gradeOf(st.Score) + '">' + gradeOf(st.Score) + '</span>' +
-          '<span class="sscore">' + Math.round(st.Score) + '</span>'
-        : '<span class="sscore none">\u2014</span>';
-      b.innerHTML = '<span class="sname"></span><span class="lead"></span>' + scoreHtml;
-      b.querySelector('.sname').textContent = String(st.Name || st.Filename || '').replace(/\.bat$/i, '');
-      b.addEventListener('click', function () { send('setStrategy', st.Filename); });
-      list.appendChild(b);
-    });
-  }
-
-  function setSvcVal(id, text, cls) {
-    var el = $(id);
-    el.textContent = text;
-    el.className = 'svc-val' + (cls ? ' ' + cls : '');
-    el.title = text;
-  }
-
-  function render(s) {
-    lang = s.lang === 'en' ? 'en' : 'ru';
-    $('ver').textContent = 'v' + (s.version || '');
-    document.documentElement.lang = lang;
-    document.documentElement.setAttribute('data-theme', s.theme === 'light' ? 'light' : 'dark');
-
-    var e = s.engine || {};
-    var st = e.state || 'stopped';
-    $('hDot').style.background = dotClass(st);
-    $('hState').textContent = stateText(st);
-    var p = (s.availability && typeof s.availability.percent === 'number') ? s.availability.percent : -1;
-    var hPct = $('hPct');
-    hPct.textContent = p >= 0 ? p + '%' : '';
-    hPct.className = 'pctchip ' + pctClass(p);
-
-    var dash = s.dashboard || {};
-    $('capDash').textContent = t('capDash');
-    renderChart(dash.series || []);
-    renderLegend(dash.series || []);
-
-    var strategies = s.strategies || [];
-    var currentName = e.strategy || '';
-    for (var i = 0; i < strategies.length; i++) {
-      if (strategies[i].Current && strategies[i].Name) { currentName = strategies[i].Name; break; }
-    }
-    $('bStrategyLbl').textContent = t('strategy');
-    $('bStrategyVal').textContent = currentName || t('noStrategy');
-    $('bStrategyVal').title = $('bStrategyVal').textContent;
-    $('bZapretLbl').textContent = t('zapret');
-    $('bManageLbl').textContent = t('manage');
-
-    // СОСТОЯНИЕ: имя сверху, значение снизу (full-width, тултип).
-    $('capState').textContent = t('capState');
-    $('svcEngineLbl').textContent = t('svcEngine');
-    var eng = dash.engine || { on: st === stateKeys.running, detail: e.strategy || '' };
-    var engVal = eng.on ? t('running') : stateText(st);
-    if (eng.on && eng.detail) engVal += ' · ' + eng.detail;
-    setSvcVal('svcEngineVal', engVal, eng.on ? 'on' : (st === stateKeys.error ? 'err' : 'off'));
-    $('svcDnsLbl').textContent = t('svcDns');
-    setSvcVal('svcDnsVal', svcText(dash.dns), (dash.dns && dash.dns.on) ? 'on' : 'off');
-    $('svcSocksLbl').textContent = t('svcSocks');
-    setSvcVal('svcSocksVal', svcText(dash.socks), (dash.socks && dash.socks.on) ? 'on' : 'off');
-    $('svcTgLbl').textContent = t('svcTg');
-    setSvcVal('svcTgVal', svcText(dash.tg), (dash.tg && dash.tg.on) ? 'on' : 'off');
-
-    $('bQuitSimple').textContent = t('quitSimple');
-    $('bQuitSimpleSub').textContent = t('quitSimpleSub');
-    $('bQuitFull').textContent = t('quitFull');
-    $('bQuitFullSub').textContent = t('quitFullSub');
-    $('bAppRestart').textContent = t('appRestart');
-    $('bBack').textContent = t('back');
-    $('bBack2').textContent = t('back');
-    $('bBack3').textContent = t('back');
-    $('capStrat').textContent = t('capStrat');
-
-    renderStrategies(strategies);
-
-    // Подменю «Запрет»: стратегия + тумблеры обхода.
-    $('capZapret').textContent = t('capZapret');
-    $('zbStrategyLbl').textContent = t('strategy');
-    var stratVal = currentName || t('noStrategy');
-    if (st === stateKeys.running && eng.on && eng.detail && eng.detail.indexOf('·') >= 0) {
-      stratVal = eng.detail;
-    }
-    setSvcVal('zbStrategyVal', stratVal, 'on');
-
-    // Подменю «Управление»: движок, автозапуск, обновления.
-    $('capManage').textContent = t('capManage');
-    $('rEngine').setAttribute('data-engine', st === stateKeys.running ? 'stop' : 'start');
-    $('bEngine').textContent = st === stateKeys.running ? t('engineStop') : t('engineStart');
-    $('bAutoLbl').textContent = t('autostart');
-    $('bAutoSw').classList.toggle('on', !!s.autostart);
-    var upd = s.updates || {};
-    $('capUpd').textContent = t('capUpd');
-    $('updWrap').classList.toggle('hidden', !upd.zpui && !upd.zapret);
-    $('rUpZpui').classList.toggle('hidden', !upd.zpui);
-    $('rUpZapret').classList.toggle('hidden', !upd.zapret);
-    $('rUpZpui').querySelector('.lbl').textContent = t('updZpui');
-    $('rUpZapret').querySelector('.lbl').textContent = t('updZapret');
-
-    // Мини-строка (режим mini)
-    $('mEngineLbl').textContent = t('engine');
-    $('mDot').style.background = dotClass(st);
-    var mEngine = $('mEngine');
-    mEngine.textContent = stateText(st);
-    mEngine.className = 'val ' + (st === stateKeys.running ? 'on' : (st === stateKeys.error ? 'err' : (st !== stateKeys.stopped ? 'warn' : 'off')));
-    $('mAvailLbl').textContent = t('avail');
-    var mPct = $('mPct');
-    mPct.textContent = p >= 0 ? p + '%' : t('noData');
-    var cls = pctClass(p);
-    mPct.className = 'val ' + (cls === 'good' ? 'on' : (cls === 'mid' ? 'warn' : (cls === 'bad' ? 'err' : 'off')));
-    var sp = s.speed || {};
-    $('mSpeed').textContent = '\u2193 ' + fmtSpeed(sp.down) + ' \u00b7 \u2191 ' + fmtSpeed(sp.up);
-
-    postResize();
-  }
-
-  function setView(v) {
-    document.body.dataset.view = v;
-    // Сообщаем Go вид: подменю окно не двигают (фиксированный размер).
-    window.chrome.webview.postMessage(JSON.stringify({ type: 'view', name: v }));
-    postResize();
-  }
-
   window.__panel = {
     setMode: function (m) {
       document.body.dataset.mode = (m === 'mini') ? 'mini' : 'menu';
       if (m !== 'mini') {
         document.body.dataset.view = 'menu';
-        // Go держит гейт resize по виду: сброс в меню сообщаем явно.
-        window.chrome.webview.postMessage(JSON.stringify({ type: 'view', name: 'menu' }));
       }
       lastSentH = 0;
       postResize();
@@ -834,8 +596,16 @@
     shown: function (on) {
       document.body.classList.toggle('shown', on !== false);
     },
-    apply: function (s) { last = s; render(s); }
+    apply: function (s) { last = s; render(s); },
+    offline: function () { document.body.dataset.offline = '1'; }
   };
+  var last = null;
+
+  var viewGate = { strategies: 1, zapret: 1, manage: 1 };
+  function setView(v) {
+    document.body.dataset.view = v;
+    postResize();
+  }
 
   Array.prototype.forEach.call(document.querySelectorAll('[data-act]'), function (b) {
     b.addEventListener('click', function () {
@@ -844,14 +614,12 @@
       if (act === 'zapretTab') { setView('zapret'); return; }
       if (act === 'manageTab') { setView('manage'); return; }
       if (act === 'back') { setView('menu'); return; }
-      // Тумблеры вкладки «Запрет»: целевое состояние — инверсия текущего
-      // (применяется сразу, панель не закрывается).
       if (act === 'dns' || act === 'socks' || act === 'tg') {
-        var cur = last && last[act] && last[act].on;
+        var swEl = b.querySelector('.sw');
+        var cur = swEl ? swEl.classList.contains('on') : false;
         var next = !cur;
+        if (swEl) swEl.classList.toggle('on', next);
         send(act, next ? 'on' : 'off');
-        var sw = b.querySelector('.sw');
-        if (sw) sw.classList.toggle('on', next);
         return;
       }
       send(act, b.getAttribute('data-arg') || '');
@@ -859,54 +627,59 @@
   });
 
   document.addEventListener('DOMContentLoaded', function () {
-    window.chrome.webview.postMessage(JSON.stringify({ type: 'ready' }));
+    try { window.chrome.webview.postMessage(JSON.stringify({ type: 'ready' })); } catch (e) {}
     postResize();
-    // Страховка: если панель показана без Go-команды shown (старая сборка
-    // экзешника с новым дисковым HTML) — не оставлять body прозрачным.
     setTimeout(function () { document.body.classList.add('shown'); }, 500);
   });
 })();
 </script>
 
+<script src="mcp-tray-client.js"></script>
+
 <script>
-// РЕПРО-ШИМ: демо-данные вместо Go-хоста (автогенерация, не править руками — править assets/index.html)
+  // Тонкий клиент (Tray.exe): действия панели через MCP, статусы — опросом.
+  // Хост-режим (window.chrome.webview) не трогается.
+  (function () {
+    if (window.chrome && window.chrome.webview) return;
+    var int = setInterval(function () {
+      if (window.__trayMcp && window.__trayMcp.mode() === 'mcp') {
+        clearInterval(int);
+        // первый опрос сразу после подключения
+        if (window.__trayMcp.getState) window.__trayMcp.getState();
+      }
+    }, 200);
+  })();
+</script>
+
+
+<script>
+// РЕПРО-ШИМ: живое состояние из MCP tray_get_state (автогенерация)
 (function(){
   if(!window.chrome) window.chrome={};
-  if(!window.chrome.webview) window.chrome.webview={
-    postMessage:function(m){ /* репро: события Go игнорируются */ }
-  };
-  var pts=function(base,vary){var a=[],x=base;for(var i=0;i<48;i++){x+=(Math.random()-0.5)*vary;x=Math.max(40,Math.min(100,x));a.push(Math.round(x))}return a};
-  var st={lang:'ru',version:'2.1.5',sandbox:true,theme:'dark',
-    engine:{state:'running',strategy:'general (ZPUI SMART)'},
-    updates:{zpui:false,zapret:false},autostart:true,
-    strategies:[
-      {Name:'general (ALT13)',Filename:'general (ALT13).bat',Current:false,Score:89,HasScore:true},
-      {Name:'general (ZPUI SMART)',Filename:'general (ZPUI SMART).bat',Current:true,Score:87,HasScore:true},
-      {Name:'general (ALT11)',Filename:'general (ALT11).bat',Current:false,Score:68,HasScore:true},
-      {Name:'general (ALT14)',Filename:'general (ALT14).bat',Current:false,Score:68,HasScore:true},
-      {Name:'general (ALT8)',Filename:'general (ALT8).bat',Current:false,Score:68,HasScore:true},
-      {Name:'general (EXP)',Filename:'general (EXP).bat',Current:false,Score:68,HasScore:true},
-      {Name:'general (FAKE TLS AUTO ALT)',Filename:'x.bat',Current:false,Score:68,HasScore:true},
-      {Name:'general (SIMPLE FAKE)',Filename:'x.bat',Current:false,Score:67,HasScore:true},
-      {Name:'general (ALT9)',Filename:'x.bat',Current:false,Score:67,HasScore:true},
-      {Name:'general (ALT)',Filename:'x.bat',Current:false,Score:67,HasScore:true}],
-    availability:{percent:87},
-    dashboard:{series:[
-      {id:'standard',points:pts(88,12),pct:86,ok:36,total:42},
-      {id:'key',points:pts(90,8),pct:90,ok:19,total:21},
-      {id:'user',points:pts(88,14),pct:88,ok:7,total:8}]},
-    speed:{down:9.82,up:6.55},
-    dns:{on:true},socks:{on:false},tg:{on:true}};
+  if(!window.chrome.webview) window.chrome.webview={ postMessage:function(m){} };
+  var st = {"autostart": false, "availability": {"percent": 88}, "dashboard": {"series": [{"id": "standard", "points": [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 85, 85, 85, 85, 85, 85, 88, 88, 88, 88, 88, 88, 88, 88, 88, 88, 88, 88, 88, 88, 88, 88, 88, 88], "pct": 88, "ok": 37, "total": 42}, {"id": "user", "points": [82,77,81,94,89,93,100,73,77,90,85,89,100,97,73,86,81,85,98,93,97,82,77,81], "pct": 88, "ok": 7, "total": 8}, {"id": "key", "points": [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 85.71428571428571, 85.71428571428571, 85.71428571428571, 85.71428571428571, 85.71428571428571, 85.71428571428571, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048, 90.47619047619048], "pct": 90, "ok": 19, "total": 21}], "engine": {"on": true, "detail": "general (ZPUI SMART).bat · 88"}, "dns": {"on": false, "detail": ""}, "socks": {"on": true, "detail": ""}, "tg": {"on": true, "detail": ""}}, "dns": {"on": false}, "engine": {"state": "running", "strategy": "general (ZPUI SMART)", "version": "2.0.0"}, "lang": "ru", "socks": {"on": true}, "speed": {"down": 8130.880129888062, "up": 1860.6235015220764}, "status": "ok", "strategies": [{"Name": "general (ALT)", "Filename": "general (ALT).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (ALT10)", "Filename": "general (ALT10).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (ALT11)", "Filename": "general (ALT11).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (ALT12)", "Filename": "general (ALT12).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (ALT13)", "Filename": "general (ALT13).bat", "Current": false, "Score": 51.42857142857143, "HasScore": true}, {"Name": "general (ALT14)", "Filename": "general (ALT14).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (ALT2)", "Filename": "general (ALT2).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (ALT3)", "Filename": "general (ALT3).bat", "Current": false, "Score": 37.52380952380953, "HasScore": true}, {"Name": "general (ALT4)", "Filename": "general (ALT4).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (ALT5)", "Filename": "general (ALT5).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (ALT6)", "Filename": "general (ALT6).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (ALT7)", "Filename": "general (ALT7).bat", "Current": false, "Score": 82.456284043692, "HasScore": true}, {"Name": "general (ALT8)", "Filename": "general (ALT8).bat", "Current": false, "Score": 0, "HasScore": false}, {"Name": "general (ALT9)", "Filename": "general (ALT9).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (EXP)", "Filename": "general (EXP).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (FAKE TLS AUTO ALT)", "Filename": "general (FAKE TLS AUTO ALT).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (FAKE TLS AUTO ALT2)", "Filename": "general (FAKE TLS AUTO ALT2).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (FAKE TLS AUTO ALT3)", "Filename": "general (FAKE TLS AUTO ALT3).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (FAKE TLS AUTO ALT4)", "Filename": "general (FAKE TLS AUTO ALT4).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (FAKE TLS AUTO)", "Filename": "general (FAKE TLS AUTO).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (SIMPLE FAKE ALT)", "Filename": "general (SIMPLE FAKE ALT).bat", "Current": false, "Score": 0, "HasScore": true}, {"Name": "general (SIMPLE FAKE ALT2)", "Filename": "general (SIMPLE FAKE ALT2).bat", "Current": false, "Score": 61.582417582417584, "HasScore": true}, {"Name": "general (SIMPLE FAKE)", "Filename": "general (SIMPLE FAKE).bat", "Current": false, "Score": 61.81318681318682, "HasScore": true}, {"Name": "general (ZPUI SMART)", "Filename": "general (ZPUI SMART).bat", "Current": true, "Score": 88.48717948717949, "HasScore": true}, {"Name": "general", "Filename": "general.bat", "Current": false, "Score": 69.18282544091979, "HasScore": true}], "tg": {"on": true}, "theme": "dark", "updates": {"zapret": false, "zpui": false}, "version": "2.1.5", "autoInstallUpdates": false, "powerSaving": false};
+  function fixPct(st){
+    (st.dashboard&&st.dashboard.series||[]).forEach(function(s){
+      var pts=(s.points||[]).filter(function(p){return typeof p==='number'&&p>=0});
+      if((s.pct===undefined||s.pct===null||s.pct<0)&&pts.length) s.pct=pts[pts.length-1];
+      if(!s.ok&&!s.total&&pts.length) s.total=42, s.ok=Math.round(s.pct/100*42);
+    });
+    return st;
+  }
   function push(){
+    st=fixPct(st);
     try{
       window.__panel.setMode('menu');
       window.__panel.shown(true);
       window.__panel.apply(st);
-    }catch(e){setTimeout(push,300)}
+    }catch(e){document.title='ERR: '+e.message+' @ '+String(e.stack||'').split(String.fromCharCode(10))[1]}
   }
-  setTimeout(push,120);
+  setTimeout(push,150);
 })();
-
 </script>
 </body>
-</html>
+</html>  .two-col { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+  .two-col .lbl { flex: none; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .two-col .sub { font-size: 10.5px; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+

@@ -2,7 +2,7 @@ import { useT } from '../../i18n/index.jsx';
 import { sound } from '../../sound';
 import Spinner from './Spinner';
 
-export default function Switch({ checked, onChange, label, disabled, loading, pending, hideState, flash, size }) {
+export default function Switch({ checked, onChange, label, disabled, loading, pending, hideState, flash, size, ...rest }) {
   const { t } = useT();
   const sizeClass = size === 'lg' ? ' switch-lg' : '';
   return (
@@ -11,6 +11,7 @@ export default function Switch({ checked, onChange, label, disabled, loading, pe
         <span className="switch-state" data-on={checked ? '1' : '0'}>{t(checked ? 'common.on' : 'common.off')}</span>
       )}
       <button
+        {...rest}
         className={'switch-track' + sizeClass + (pending ? ' pending' : '') + (flash ? ' act-flash-' + flash : '')}
         role="switch"
         aria-checked={!!checked}

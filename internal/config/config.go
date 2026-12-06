@@ -54,6 +54,12 @@ type Config struct {
 	AutoStart       bool          `json:"autostart"`
 	Logs            LogConfig     `json:"logs"`
 	AutoUpdateCheck bool          `json:"auto_update_check"`
+	// AutoInstallUpdates — «Авто-установка обновлений» (тумблер «Поведение и
+	// запуск», спека component-build-updates, дополнение владельца 05.12):
+	// проверка обновлений всегда активна; тумблер включает автоскачивание и
+	// установку: компоненты — сразу, приложение — стейдж с применением при
+	// следующем запуске. Дефолт false.
+	AutoInstallUpdates bool `json:"auto_install_updates"`
 	// AutoSkipDeadDomains — авто-добавление несуществующих доменов (устойчивый
 	// NXDOMAIN) в skip-resources.txt. По умолчанию выключено: юзер решил, что
 	// файл исключений должен наполняться только руками.
@@ -150,6 +156,10 @@ type Config struct {
 	// ComponentUpdates — режим обновления per-компонент (R12): "auto" |
 	// "manual"; отсутствующий id = auto (проверка при запуске ставит сама).
 	ComponentUpdates map[string]string `json:"component_updates,omitempty"`
+
+	// ComponentGitFallback — git-фолбэк компонентных обновлений (цепочка
+	// «сервер → git»); nil/true = включён (дефолт по спеке §3).
+	ComponentGitFallback *bool `json:"components_git_fallback,omitempty"`
 
 	ServiceCrashCount int   `json:"service_crash_count"`
 	ServiceLastCrash  int64 `json:"service_last_crash"`

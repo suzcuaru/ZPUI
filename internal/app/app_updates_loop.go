@@ -32,9 +32,6 @@ func (a *App) startUpdateCheckLoop() {
 			return
 		case <-time.After(delay):
 		}
-		if !a.cfg.AutoUpdateCheck {
-			continue
-		}
 		a.runUpdateCheck()
 	}
 }
@@ -81,6 +78,12 @@ func (a *App) runUpdateCheck() {
 				a.safeGo(func() {
 					a.forceInstallServerUpdate(srv.URL, zpuiLatest, srv.SHA256, srv.File)
 				})
+			} else if a.cfg.GetAutoInstallUpdates() {
+				// Тумблер «Авто-установка обновлений»: скачиваем тихий
+				// установщик и стейджим — применится при следующем запуске
+				// (force-канал сервера ставит сам, без стейджа).
+				latest := zpuiLatest
+				a.safeGo(func() { a.stageZPUIUpdate(latest) })
 			}
 		} else {
 			a.setZPUIUpdateAvailable("")

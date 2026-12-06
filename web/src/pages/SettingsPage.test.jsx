@@ -44,6 +44,12 @@ function makeApp(info, accountMe) {
     UpdateExtension: vi.fn().mockResolvedValue({ status: 'ok', via: 'setup', version: '1.3.0', browsers: [] }),
     // is_tester приходит из AccountMe; нет поля/ответа — вкладка скрыта (graceful)
     AccountMe: vi.fn().mockResolvedValue(accountMe === undefined ? { login: 'u' } : accountMe),
+    // компонентные обновления (tray/tgproxy/service) — биндинги go-агента
+    GetComponents: vi.fn().mockResolvedValue(
+      info && info.compUpdates !== undefined ? { components: info.compUpdates } : null,
+    ),
+    UpdateComponent: vi.fn().mockResolvedValue({ status: 'ok' }),
+    SetConfig: vi.fn().mockResolvedValue({ status: 'ok' }),
   };
 }
 
@@ -162,5 +168,49 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     renderPage();
     await waitFor(() => expect(app.AccountMe).toHaveBeenCalled());
     expect(screen.queryByRole('tab', { name: 'Данные и диагностика' })).toBeNull();
+  });
+
+  it('компонентные ряды: tray/tgproxy/service, «Обновить» гонит UpdateComponent(id)', async () => {
+    const app = makeApp(INFO({
+      compUpdates: {
+        tray: { version: '1.0.0', latest: '1.1.0', update_needed: true },
+        tgproxy: { version: '2.0.0', latest: '2.0.0', update_needed: false },
+        service: { version: '', latest: '', update_needed: false },
+      },
+    }));
+    window.go = { app: { App: app } };
+    renderPage();
+    const updBtn = await waitFor(() => screen.getByRole('button', { name: 'Обновить' }));
+    expect(screen.getByText('Доступно')).toBeTruthy();
+    expect(screen.getByText('v1.1.0')).toBeTruthy();
+    expect(screen.getByText('ZPUI-Tray')).toBeTruthy();
+    expect(screen.getByText('TG-прокси')).toBeTruthy();
+    fireEvent.click(updBtn);
+    // биндинг go-агента передаёт в UpdateComponent строку id компонента
+    await waitFor(() => expect(app.UpdateComponent).toHaveBeenCalledWith('tray'));
+  });
+
+  it('нет данных компонентных обновлений (биндинга нет): ряды скрыты', async () => {
+    const app = makeApp(INFO());
+    window.go = { app: { App: app } };
+    renderPage();
+    await waitFor(() => expect(app.GetExtensionInfo).toHaveBeenCalled());
+    expect(screen.queryByText('ZPUI-Tray')).toBeNull();
+    expect(screen.queryByText('TG-прокси')).toBeNull();
+    expect(screen.queryByText('ZPUI-Service')).toBeNull();
+  });
+
+  it('поведение и запуск: «Проверка обновлений» нет, «Авто-установка обновлений» пишет auto_install_updates', async () => {
+    const app = makeApp(INFO(), { is_tester: true, login: 'u' });
+    window.go = { app: { App: app } };
+    renderPage();
+    // старого тумблера больше нет
+    expect(screen.queryByText('Проверка обновлений')).toBeNull();
+    // новый тумблер с описанием; по умолчанию выключен, клик пишет конфиг
+    const sw = await waitFor(() => screen.getByRole('switch', { name: 'Авто-установка обновлений' }));
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(sw);
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    await waitFor(() => expect(app.SetConfig).toHaveBeenCalledWith({ auto_install_updates: true }), { timeout: 2000 });
   });
 });

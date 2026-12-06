@@ -97,6 +97,7 @@ type Dashboard struct {
 }
 
 const (
+	panelHideFade = 160 * time.Millisecond
 	modeHidden = 0
 	modeMini   = 1
 	modeFull   = 2
@@ -137,6 +138,7 @@ type App struct {
 	version    string
 	iconData   []byte
 	sandbox    bool
+	quitting   atomic.Bool
 
 	hwnd              uintptr
 	hicon             uintptr
@@ -468,6 +470,24 @@ func copyUTF16(dst []uint16, s string) {
 
 // confirmEngineStop — подтверждение полного выхода: диалог предупреждает,
 // что движок запрета будет выключен. true — пользователь согласился.
+// ConfirmEngineStop — экспортированная обёртка подтверждения полного
+// выхода (тонкий клиент ZPUI-Tray через MCP tray_action quit_full).
+func ConfirmEngineStop() bool {
+	return confirmEngineStop()
+}
+
+// quitAfterFade — скрыть панель (fade 160 мс) и исполнить действие в фоне:
+// тяжёлые quit/restart-операции не блокируют STA-поток панели (иначе
+// Windows рисует ghost-копию — «серость»).
+func (t *App) quitAfterFade(action func()) {
+	t.quitting.Store(true)
+	t.hidePanel()
+	go func() {
+		time.Sleep(panelHideFade)
+		action()
+	}()
+}
+
 func confirmEngineStop() bool {
 	title, _ := windows.UTF16PtrFromString("ZPUI — Выход")
 	msg, _ := windows.UTF16PtrFromString(
@@ -675,18 +695,20 @@ func (a *App) panelAction(name, arg string) {
 		a.lastPush = time.Time{}
 	case "quitSimple":
 		// Простой выход: закрыть приложение, движок/служба продолжают работать.
-		a.hidePanel()
-		if a.sandbox {
-			a.controller.Quit()
-		} else {
-			a.controller.CloseApp()
-		}
+		a.quitAfterFade(func() {
+			if a.sandbox {
+				a.controller.Quit()
+			} else {
+				a.controller.CloseApp()
+			}
+		})
 	case "quitFull":
 		// Полный выход: закрыть приложение, выключить движок, вернуть DNS.
-		a.hidePanel()
-		if a.sandbox || confirmEngineStop() {
-			a.controller.Quit()
-		}
+		a.quitAfterFade(func() {
+			if a.sandbox || confirmEngineStop() {
+				a.controller.Quit()
+			}
+		})
 	case "toggleMini":
 		if !a.sandbox {
 			return

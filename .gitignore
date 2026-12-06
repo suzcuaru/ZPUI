@@ -22,7 +22,9 @@ dist/*/*
 !dist/*/x86/skip-resources-system.txt
 backups/
 web/node_modules/
-web/web/wailsjs/
+/web/wailsjs/
+/web/dist/
+/trayapp.exe
 resource_windows_*.syso
 versioninfo.json
 coverage

@@ -210,6 +210,7 @@ func (a *App) GetConfig() map[string]interface{} {
 	a.cfg.RView(func() {
 		m["web_port"] = a.cfg.Web.Port
 		m["auto_update_check"] = a.cfg.AutoUpdateCheck
+		m["auto_install_updates"] = a.cfg.AutoInstallUpdates
 		m["theme"] = a.cfg.Theme
 		m["first_run_done"] = a.cfg.FirstRunDone
 		m["start_minimized"] = a.cfg.StartMinimized
@@ -283,6 +284,9 @@ func (a *App) SetConfig(opts map[string]interface{}) map[string]interface{} {
 		}
 		if v, ok := opts["auto_update_check"].(bool); ok {
 			c.AutoUpdateCheck = v
+		}
+		if v, ok := opts["auto_install_updates"].(bool); ok {
+			c.AutoInstallUpdates = v
 		}
 		if v, ok := opts["auto_skip_dead_domains"].(bool); ok {
 			c.AutoSkipDeadDomains = v

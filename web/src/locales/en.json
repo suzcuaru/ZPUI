@@ -1522,7 +1522,6 @@
     "autoStartTgProxy": "Auto-start Telegram proxy",
     "startMinimized": "Start minimized",
     "closeToTray": "Close to tray",
-    "updateCheck": "Update check",
     "checkInterval": "Resource check frequency",
     "checkIntervalDesc": "How often to check resource availability",
     "updates": "Updates",
@@ -1595,7 +1594,12 @@
       "notInstalled": "Not installed",
       "serverOffline": "Server unavailable",
       "manage": "Manage"
-    }
+    },
+    "autoInstallUpdates": "Auto-install updates",
+    "autoInstallUpdatesDesc": "The app downloads available updates and applies them on its next launch",
+    "compAvailable": "Available",
+    "compUpdate": "Update",
+    "compUpdateStarted": "Component update started"
   },
   "themeEditor": {
     "title": "Custom theme",

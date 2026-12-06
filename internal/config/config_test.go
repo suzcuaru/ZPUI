@@ -242,19 +242,21 @@ func TestSetXboxDnsEnabled(t *testing.T) {
 	}
 }
 
-func TestShouldNotifyUpdatesDependOnAutoUpdateCheck(t *testing.T) {
+// Проверка обновлений всегда активна (решение владельца 05.12),
+// auto_update_check больше не управляет уведомлениями об обновлениях.
+func TestShouldNotifyUpdatesIndependentOfAutoUpdateCheck(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Load(filepath.Join(dir, "c.json"), "zapret")
 	cfg.NotificationsEnabled = true
 
 	cfg.AutoUpdateCheck = false
-	if cfg.ShouldNotify("zpui_update") || cfg.ShouldNotify("zapret_update") {
-		t.Errorf("update notifications should be off when AutoUpdateCheck is off")
+	if !cfg.ShouldNotify("zpui_update") || !cfg.ShouldNotify("zapret_update") {
+		t.Errorf("update notifications should be on even when AutoUpdateCheck is off")
 	}
 
-	cfg.AutoUpdateCheck = true
-	if !cfg.ShouldNotify("zpui_update") || !cfg.ShouldNotify("zapret_update") {
-		t.Errorf("update notifications should be on when AutoUpdateCheck is on")
+	cfg.NotificationsEnabled = false
+	if cfg.ShouldNotify("zpui_update") || cfg.ShouldNotify("zapret_update") {
+		t.Errorf("update notifications should be off when notifications disabled")
 	}
 }
 
@@ -473,12 +475,8 @@ func TestShouldNotifyAllEvents(t *testing.T) {
 	cfg.NotifyResourceDrop = true
 	cfg.NotifyErrors = true
 
-	if cfg.ShouldNotify("zpui_update") || cfg.ShouldNotify("zapret_update") {
-		t.Errorf("update events should follow AutoUpdateCheck (off)")
-	}
-	cfg.AutoUpdateCheck = true
 	if !cfg.ShouldNotify("zpui_update") || !cfg.ShouldNotify("zapret_update") {
-		t.Errorf("update events should be on when AutoUpdateCheck on")
+		t.Errorf("update events should not depend on AutoUpdateCheck")
 	}
 	if !cfg.ShouldNotify("service_crash") {
 		t.Errorf("service_crash should be on")

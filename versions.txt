@@ -1,4 +1,5 @@
 zpui=2.1.5
 service=1.1.0
-extension=1.0.8
+extension=1.0.10
+tray=1.0.0
 server=https://zpui-life.ru

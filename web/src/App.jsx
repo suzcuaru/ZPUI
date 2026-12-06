@@ -377,7 +377,6 @@ export default function App() {
   const powerLevel = status?.power_saving_level || powerCfg.level || 2;
   // Уровень 3 («максимальная экономия»): глушит анимации и кастомную тему.
   const powerSaveMax = powerSaving && powerLevel === 3;
-  const [autoUpdateCheck, setAutoUpdateCheck] = useState(true);
   const [updateModal, setUpdateModal] = useState(null);
   const failCountRef = useRef(0);
   // Сериализованный прошлый /api/status: новый объект кладём в state только
@@ -842,24 +841,18 @@ export default function App() {
   };
   usePolling(pollHealth, startupDone ? 30000 : 0);
 
-  // Проверка обновлений управляется единым тумблером «проверка обновлений».
+  // Update checks: всегда активны, только при запуске приложения
+  // (выключателя проверок больше нет; авто-установка — отдельный тумблер
+  // auto_install_updates в «Поведении и запуске»). Ретрай нужен: первый
+  // запуск гоняется со сборкой кэша версий на бэкенде. Никаких периодических
+  // проверок.
   useEffect(() => {
     if (!startupDone) return;
-    api('GET', '/api/config').then(c => {
-      if (c) setAutoUpdateCheck(c.auto_update_check !== false);
-    });
-  }, [startupDone]);
-
-  // Update checks: только при запуске приложения и только если включён
-  // тумблер «проверка обновлений». Ретрай нужен: первый запуск гоняется
-  // со сборкой кэша версий на бэкенде. Никаких периодических проверок.
-  useEffect(() => {
-    if (!startupDone || !autoUpdateCheck) return;
     const runChecks = () => { checkZpuiUpdate(); checkZapretUpdate(); };
     const initId = setTimeout(runChecks, 2000);
     const retryId = setTimeout(runChecks, 15000);
     return () => { clearTimeout(initId); clearTimeout(retryId); };
-  }, [startupDone, autoUpdateCheck]);
+  }, [startupDone]);
 
   // Модалка «доступно обновление» при обнаружении (дедуп по версии за сессию).
   // На стенде модалку не навязываем — её открывает чип обновления в тайтлбаре.

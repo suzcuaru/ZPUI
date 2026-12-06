@@ -130,6 +130,11 @@ func (a *App) mcpTools() []mcpserver.Tool {
 			"url": str("URL, например https://youtube.com"),
 		}, "url")},
 		{Name: "theme", Description: "Тема оформления приложения: активный пресет (light/dark/system/custom) и карта CSS-переменных активной темы (vars) — крась свой UI в стиле ZPUI.", InputSchema: obj(nil)},
+		{Name: "tray_get_state", Description: "Состояние для трей-панели ZPUI-Tray: движок, стратегия, обновления, автозапуск, доступность, скорость, DNS/SOCKS/TG, язык и тема.", InputSchema: obj(nil)},
+		{Name: "tray_action", Description: "Действие из трей-панели: engine (start/stop), dns/socks/tg (on/off), set_strategy (arg — имя файла), autostart, open, open_updates, restart_app, quit_simple, quit_full.", InputSchema: obj(map[string]interface{}{
+			"name": str("действие: engine | dns | socks | tg | set_strategy | autostart | open | open_updates | restart_app | quit_simple | quit_full"),
+			"arg":  str("аргумент действия: start/stop, on/off, имя стратегии"),
+		}, "name")},
 	}
 }
 
@@ -318,6 +323,10 @@ func (a *App) mcpDispatch(name string, args map[string]interface{}) (interface{}
 			ids = v
 		}
 		return a.UpdateExtension(ids), nil
+	case "tray_get_state":
+		return a.mcpTrayState(), nil
+	case "tray_action":
+		return a.mcpTrayAction(args)
 	}
 	return nil, fmt.Errorf("неизвестный инструмент: %s", name)
 }

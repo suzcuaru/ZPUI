@@ -8,7 +8,7 @@ import { useT } from '../i18n';
 import { ArrowRight, Trash2, RefreshCw, Download, AlertTriangle, Power, HardDriveDownload, Palette, Layers, Volume2, Database, Puzzle } from 'lucide-react';
 import { usePolling } from '../hooks/usePolling';
 import { useDebouncedSave } from '../hooks/useDebouncedSave';
-import { useUpdateCheck, checkZpuiUpdate, checkZapretUpdate } from '../hooks/useUpdateCheck';
+import { useUpdateCheck } from '../hooks/useUpdateCheck';
 import { openUpdateModal, showUpdateModal, startExtensionUpdate, useUpdateFlow } from '../hooks/useUpdateFlow';
 import ThemeEditorTab from '../components/ThemeEditorTab';
 import { useConfirm } from '../components/ui/ConfirmDialog';
@@ -33,60 +33,6 @@ function thresholdLabel(threshold, t) {
   return threshold + '%';
 }
 
-// ZsvcPanel — панель службы ZPUI над панелью ZAPRET: версия/uptime и
-// автозапуск (поллинг раз в 30с). Плитки «Приложение» и «Краши» убраны
-// (решение владельца 14.11). Одна и та же рамка при загрузке и с данными —
-// вкладка не «прыгает».
-function ZsvcPanel() {
-  const { t } = useT();
-  const [svc, setSvc] = useState(null);
-  const [fails, setFails] = useState(0);
-  const load = useCallback(async () => {
-    const cached = apiCacheGet('/api/service/panel');
-    if (cached) setSvc(cached);
-    const r = await api('GET', '/api/service/panel');
-    if (r && !r.error) {
-      apiCachePut('/api/service/panel', r);
-      setSvc(r);
-      setFails(0);
-    } else setFails((n) => n + 1);
-  }, []);
-  usePolling(load, 30000);
-
-  const loading = !svc;
-  const noData = loading && fails >= 3;
-  const up = Number(svc?.uptime_sec) || 0;
-  const uptime = up > 0
-    ? (up >= 3600
-        ? t('settings.svcUptimeHm', { h: Math.floor(up / 3600), m: Math.floor((up % 3600) / 60) })
-        : t('settings.svcUptimeM', { m: Math.floor(up / 60) }))
-    : '';
-  const sub = (txt) => txt || '\u00A0';
-  return (
-    <div className="section zsvc-panel">
-      <div className="zsvc-head">
-        <span className="zsvc-title">{t('settings.svcPanelTitle')}</span>
-        {loading
-          ? <span className="zpset-pill off">{noData ? t('settings.svcNoData') : '—'}</span>
-          : <span className={'zpset-pill ' + (svc.running ? 'on' : 'off')}>
-              {svc.running ? t('settings.svcRunning') : t('settings.svcStopped')}
-            </span>}
-      </div>
-      <div className="zsvc-tiles">
-        <div className="zsvc-tile">
-          <span className="zsvc-tile-k">{t('settings.svcRowVersion')}</span>
-          <span className="zsvc-tile-v mono">{loading ? '—' : (svc.installed ? `v${svc.version || '—'}` : t('settings.svcNotInstalled'))}</span>
-          <span className="zsvc-tile-sub">{sub(!loading && svc.running && uptime ? uptime : '')}</span>
-        </div>
-        <div className="zsvc-tile">
-          <span className="zsvc-tile-k">{t('settings.svcRowAutostart')}</span>
-          <span className={'zsvc-tile-v ' + (!loading && svc.autostart ? 'ok' : '')}>{loading ? '—' : (svc.autostart ? t('settings.svcAutostartYes') : t('settings.svcAutostartNo'))}</span>
-          <span className="zsvc-tile-sub">{'\u00A0'}</span>
-        </div>
-      </div>
-    </div>
-  );
-}
 export default function SettingsPage({ status, onOpenLogs }) {
   const showToast = useToast();
   const { t, lang, changeLang } = useT();
@@ -102,6 +48,9 @@ export default function SettingsPage({ status, onOpenLogs }) {
   const [syncInfo, setSyncInfo] = useState(null); // канал ZPUI Sync: recommended для карточки ZAPRET
   const [updSource, setUpdSource] = useState(null); // источник обновлений: auto/server/yandex/github/ghproxy
   const [extInfo, setExtInfo] = useState(null); // браузерный плагин: пакет, версии, обновление (/api/extension/info)
+  // Компонентные обновления (tray/tgproxy/service): /api/updates/components.
+  // Биндингов go-агента может ещё не быть — api() вернёт null → ряды скрыты.
+  const [compUpd, setCompUpd] = useState(null);
   // Оптимистичные оверлеи тумблера автозапуска и режима службы: сами значения
   // приходят из /api/status мгновенно (конфиг и кэш бэкенда), оверлей держится
   // до подтверждения очередным тиком статуса — скелетоны не нужны.
@@ -124,22 +73,6 @@ export default function SettingsPage({ status, onOpenLogs }) {
 
   const { zpuiCheck, zapretCheck } = useUpdateCheck();
   const flow = useUpdateFlow();
-
-  // ── Вкладка «Общие» ──
-  const [manualCheckBusy, setManualCheckBusy] = useState(false);
-
-  // Быстрое действие «Проверить обновления сейчас»: существующие маршруты
-  // проверки ZPUI и Zapret, результаты подхватывают карточки (useUpdateCheck).
-  const runManualUpdateCheck = useCallback(async () => {
-    if (manualCheckBusy) return;
-    setManualCheckBusy(true);
-    try {
-      await checkZpuiUpdate();
-      await checkZapretUpdate();
-    } finally {
-      setManualCheckBusy(false);
-    }
-  }, [manualCheckBusy]);
 
   const loadConfig = async () => {
     const d = await api('GET', '/api/config');
@@ -171,6 +104,40 @@ export default function SettingsPage({ status, onOpenLogs }) {
     if (d && !d.error && d.source) setUpdSource(d.source);
   };
 
+  const loadCompUpd = async () => {
+    // Формат терпит оба представления go-биндинга: карта по имени или
+    // массив компонентов (контракт component-build-updates §6).
+    const r = await api('GET', '/api/updates/components');
+    if (!r || r.error) {
+      setCompUpd(null);
+      return;
+    }
+    const raw = r.components !== undefined ? r.components : r;
+    if (Array.isArray(raw)) {
+      const map = {};
+      for (const c of raw) {
+        const key = c.name || c.id;
+        if (key) map[key] = c;
+      }
+      setCompUpd(map);
+    } else if (raw && typeof raw === 'object') {
+      setCompUpd(raw);
+    } else {
+      setCompUpd(null);
+    }
+  };
+
+  const updateComponent = async (name) => {
+    // Биндинг go-агента принимает id компонента; дублируем поле name — безвредно.
+    const r = await api('POST', '/api/updates/component/update', { id: name, name });
+    if (!r || r.error) {
+      showToast((r && r.error) || t('toast.requestFailed'), 'error');
+      return;
+    }
+    showToast(t('settings.compUpdateStarted'), 'success');
+    loadCompUpd();
+  };
+
   const loadExtInfo = async () => {
     // SWR-кэш, как у панели службы: мгновенный отклик при возврате на вкладку
     const cached = apiCacheGet(EXT_INFO_ROUTE);
@@ -189,7 +156,9 @@ export default function SettingsPage({ status, onOpenLogs }) {
     loadSyncInfo();
     loadUpdSource();
     loadExtInfo();
+    loadCompUpd();
   }, []);
+  usePolling(loadCompUpd, 60000);
   usePolling(loadVersions, 60000);
   usePolling(loadSyncInfo, 60000);
 
@@ -630,16 +599,15 @@ export default function SettingsPage({ status, onOpenLogs }) {
             </MiniRow>
             <MiniRow label={t('settings.startMinimized')}><Switch checked={config.start_minimized || false} onChange={() => update({ start_minimized: !config.start_minimized })} /></MiniRow>
             <MiniRow label={t('settings.closeToTray')}><Switch checked={config.close_to_tray !== false} onChange={() => update({ close_to_tray: !config.close_to_tray })} /></MiniRow>
-            {/* Автоочистка кеша при запуске: тот же ключ, что и тумблер
-                в модалке очистки кешей (CacheModal) */}
+            {/* Проверка обновлений — всегда активна (выключателя нет);
+                вместо неё — тумблер авто-установки доступных обновлений */}
             <div className="set-row">
               <div className="set-row-info">
-                <span className="set-row-title">{t('cache.autoclean')}</span>
-                <span className="set-row-desc">{t('cache.autocleanDesc')}</span>
+                <span className="set-row-title">{t('settings.autoInstallUpdates')}</span>
+                <span className="set-row-desc">{t('settings.autoInstallUpdatesDesc')}</span>
               </div>
-              <Switch checked={config.cache_autoclean === true} onChange={() => update({ cache_autoclean: !(config.cache_autoclean === true) })} />
+              <Switch aria-label={t('settings.autoInstallUpdates')} checked={config.auto_install_updates === true} onChange={() => update({ auto_install_updates: !(config.auto_install_updates === true) })} />
             </div>
-            <MiniRow label={t('settings.updateCheck')}><Switch checked={config.auto_update_check !== false} onChange={() => update({ auto_update_check: !config.auto_update_check })} /></MiniRow>
             {/* Автозапуск SOCKS5 = тот же флаг, что и тумблер на вкладке прокси;
                 живой сервер поднимает фоновый синхронизатор в течение 10 секунд */}
             <MiniRow label={t('settings.autoStartSocksProxy')}><Switch checked={config.proxy_enabled === true} onChange={() => update({ proxy_enabled: config.proxy_enabled !== true })} /></MiniRow>
@@ -698,17 +666,6 @@ export default function SettingsPage({ status, onOpenLogs }) {
           <div className="section-title set-section-title upd-head">
             <span className="upd-head-title">{t('settings.updates')}</span>
             <span className="upd-head-actions">
-              <button
-                type="button"
-                className="btn btn-sm set-check-btn"
-                data-tooltip={t('settings.checkNowTip')}
-                data-tooltip-pos="bottom"
-                aria-label={t('settings.checkNow')}
-                disabled={manualCheckBusy}
-                onClick={runManualUpdateCheck}
-              >
-                {manualCheckBusy ? <Spinner size={12} /> : <RefreshCw size={12} strokeWidth={2} />}
-              </button>
               <span
                 className="upd-source-wrap"
                 data-tooltip={t('settings.updSourceTip')}
@@ -757,9 +714,21 @@ export default function SettingsPage({ status, onOpenLogs }) {
             t={t}
           />
 
-        </div>
+          {['tray', 'tgproxy', 'service'].map((name) => {
+            const c = compUpd ? compUpd[name] : null;
+            if (!c || (!c.version && !c.latest && !c.update_needed)) return null;
+            return (
+              <ComponentUpdateCard
+                key={name}
+                name={name}
+                info={c}
+                onUpdate={() => updateComponent(name)}
+                t={t}
+              />
+            );
+          })}
 
-        <ZsvcPanel />
+        </div>
 
         <div className="section zpset-section">
           <div className="zpset-head">
@@ -1031,6 +1000,51 @@ function SimpleUpdateCard({ name, current, latest, checkState, updateNeeded, dow
           </button>
         ) : (
           <span className="upd-status latest">{t('status.upToDate')}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ComponentUpdateCard — ряд компонентного обновления (Трей/TG-прокси/
+// Служба) в панели «Обновления»: версия, статус по правилу владельца
+// (update_needed считает бэкенд — при новом ПРИЛОЖЕНИИ компонентные
+// предложения не показываются), «Обновить» через тихий установщик.
+// blocked_reason — человекочитаемая причина от бэка (например, git-фолбэк).
+function ComponentUpdateCard({ name, info, onUpdate, t }) {
+  const names = { tray: 'ZPUI-Tray', tgproxy: 'TG-прокси', service: 'ZPUI-Service' };
+  const fmtVer = (v) => (v ? (v.startsWith('v') ? v : 'v' + v) : '—');
+  const need = info.update_needed === true;
+  const blocked = !!info.blocked_reason;
+
+  return (
+    <div className="upd-card">
+      <div className="upd-info">
+        <div className="upd-simple-row">
+          <span className="upd-name">{names[name] || name}</span>
+          <span className="upd-cur-ver">{fmtVer(info.version)}</span>
+          {need && info.latest && (
+            <>
+              <ArrowRight size={11} strokeWidth={2.5} style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />
+              <span className="upd-new-ver">{fmtVer(info.latest)}</span>
+            </>
+          )}
+        </div>
+        {blocked && <span className="upd-ext-sub">{info.blocked_reason}</span>}
+      </div>
+      <div className="upd-actions">
+        {need ? (
+          <>
+            <span className="upd-status available">{t('settings.compAvailable')}</span>
+            <button type="button" className="btn btn-sm upd-btn-check" onClick={onUpdate}>
+              <Download size={11} strokeWidth={2.2} />
+              {t('settings.compUpdate')}
+            </button>
+          </>
+        ) : info.version ? (
+          <span className="upd-status latest">{t('status.upToDate')}</span>
+        ) : (
+          <span className="upd-status none">—</span>
         )}
       </div>
     </div>

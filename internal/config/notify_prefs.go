@@ -48,8 +48,10 @@ func (c *Config) ShouldNotify(event string) bool {
 	}
 	switch event {
 	case "zpui_update", "zapret_update":
-		// Уведомления об обновлениях управляются единым тумблером «проверка обновлений».
-		return c.AutoUpdateCheck
+		// Проверка обновлений всегда активна (решение владельца 05.12,
+		// тумблер auto_update_check выведен): уведомление гейтится только
+		// мастером уведомлений.
+		return true
 	case "service_crash":
 		return c.NotifyServiceCrash
 	case "resource_drop":
