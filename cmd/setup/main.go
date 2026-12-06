@@ -101,6 +101,9 @@ func main() {
 			WebviewIsTransparent: true,
 			WindowIsTranslucent:  true,
 			BackdropType:         windows.None,
+			// Без decorations: Win11 сам скругляет окно (~8px) — получалась
+			// вторая дуга поверх 24px CSS-панели. Окно квадратное, скругляет CSS.
+			DisableFramelessWindowDecorations: true,
 		},
 	})
 	if err != nil {

@@ -88,3 +88,32 @@ func TestCleanComponentsKeepsTgproxy(t *testing.T) {
 		t.Fatalf("unknown component must be removed, stat err = %v", err)
 	}
 }
+
+// Регресс 06.12: чистильщик стирал components/tray как «неизвестный» сразу
+// после установки — автозапуск поднимал exe, чистильщик удалял файлы
+// («трей-плагина нет в компонентах», 4-й случай вайтулиста).
+func TestCleanComponentsKeepsTray(t *testing.T) {
+	a := newNXTestApp(t)
+	comp := filepath.Join(a.exeDir, "components")
+	tray := filepath.Join(comp, "tray")
+	if err := os.MkdirAll(tray, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"ZPUI-Tray.exe": "MZ",
+		"index.html":    "<!doctype html>",
+		"version.txt":   "1.1.0",
+	} {
+		if err := os.WriteFile(filepath.Join(tray, name), []byte(data), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	a.cleanComponents(a.exeDir)
+
+	for _, name := range []string{"ZPUI-Tray.exe", "index.html", "version.txt"} {
+		if _, err := os.Stat(filepath.Join(tray, name)); err != nil {
+			t.Fatalf("tray component file %s must survive cleanup: %v", name, err)
+		}
+	}
+}

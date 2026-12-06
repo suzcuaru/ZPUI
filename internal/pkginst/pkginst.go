@@ -147,9 +147,10 @@ func isUserPath(rel string) bool {
 	return false
 }
 
-// KillApps гасит приложение, движок и мост Telegram (без вопросов, как NSI-обновлятор).
+// KillApps гасит приложение, движок, мост Telegram и трей-плагин (без
+// вопросов, как NSI-обновлятор); плагин поднимется автозапуском приложения.
 func KillApps() {
-	for _, img := range []string{"ZPUI.exe", "winws2.exe", "winws.exe", "ZPUI-TgProxy.exe"} {
+	for _, img := range []string{"ZPUI.exe", "winws2.exe", "winws.exe", "ZPUI-TgProxy.exe", "ZPUI-Tray.exe"} {
 		cmd := exec.Command("taskkill", "/IM", img, "/F")
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 		_ = cmd.Run()
