@@ -88,15 +88,19 @@ func main() {
 		Height:           480,
 		DisableResize:    true,
 		Frameless:        true,
-		BackgroundColour: &options.RGBA{R: 0x14, G: 0x14, B: 0x18, A: 0xff},
+		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0}, // прозрачно: углы скругляет CSS (--radius-window), иначе тёмные квадраты за панелью
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
 		OnStartup: app.Startup,
 		Bind:      []interface{}{app},
 		Windows: &windows.Options{
-			WebviewIsTransparent: false,
-			WindowIsTranslucent:  false,
+			// Настоящая альфа: Wails ставит окну WS_EX_NOREDIRECTIONBITMAP,
+			// BackdropType None (DWMSBT_NONE) убирает системную подложку
+			// (mica/blur) — углы, прозрачные в CSS, показывают рабочий стол.
+			WebviewIsTransparent: true,
+			WindowIsTranslucent:  true,
+			BackdropType:         windows.None,
 		},
 	})
 	if err != nil {

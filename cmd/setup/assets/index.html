@@ -4,30 +4,60 @@
 <meta charset="utf-8">
 <title>Установка ZPUI</title>
 <style>
-/* Дизайн-система ZPUI (Документы/Дизайн-заметки.md §5, тёмная тема) */
+/* ── Токены: дословно из web/src/styles/base.css (:root + [data-theme="dark"],
+   тёмная тема — эффективный набор приложения; стиль системных окон —
+   «ZPUI GUI 3.0», эталон — cmd/updater/assets/index.html) ── */
 :root{
-  --bg-page:#141418; --bg-card:#20202a; --bg-inset:#16161e;
-  --bg-hover:rgba(255,255,255,0.06); --bg-active:rgba(107,163,255,0.10);
-  --border:#2e2e38; --border-light:#262630;
-  --text-primary:#e5e5ed; --text-secondary:#9ea3b3; --text-tertiary:#8a8fa0;
-  --accent:#6ba3ff; --accent-hover:#82b3ff;
-  --accent-soft:rgba(107,163,255,0.12); --accent-text:#fff;
-  --grad-accent:linear-gradient(135deg,var(--accent),#9b6df2);
-  --success:#34d058; --success-bg:rgba(52,208,88,0.12);
-  --danger:#f55e5e; --danger-bg:rgba(245,94,94,0.10);
-  --radius-sm:6px; --radius-md:10px; --radius-lg:14px;
-  --font:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
-  --font-mono:'JetBrains Mono','Cascadia Code','Consolas',monospace;
-  --ease-out:cubic-bezier(0.16,1,0.3,1);
-  --dur-fast:120ms; --dur-base:180ms;
+  --border-w: 2px;
+  --border-w-strong: 3px;
+  --bg-page: #141418;
+  --bg-section: #1c1c24;
+  --bg-card: #20202a;
+  --bg-hover: rgba(255,255,255,0.06);
+  --bg-active: rgba(107,163,255,0.10);
+  --bg-inset: #16161e;
+  --border: #2e2e38;
+  --border-light: #262630;
+  --text-primary: #e5e5ed;
+  --text-secondary: #9ea3b3;
+  --text-tertiary: #8a8fa0;
+  --accent: #6ba3ff;
+  --accent-hover: #82b3ff;
+  --accent-soft: rgba(107,163,255,0.12);
+  --accent-text: #ffffff;
+  --success: #34d058;
+  --success-bg: rgba(52,208,88,0.12);
+  --danger: #f55e5e;
+  --danger-bg: rgba(245,94,94,0.10);
+  --warning: #ffcc33;
+  --warning-bg: rgba(255,204,51,0.12);
+  --shadow-md: 0 4px 14px rgba(0,0,0,0.35);
+  --shadow-lg: 0 8px 26px rgba(0,0,0,0.4);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-window: 24px;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
+  --grad-accent: linear-gradient(135deg, var(--accent), #9b6df2);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 240ms;
 }
+
+/* ── Каркас окна 760×480: Wails-окно прозрачное (см. main.go), углы скругляет
+   .win через --radius-window — как .startup-overlay у обновлятора ── */
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:760px;height:480px;overflow:hidden}
-body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--bg-page);color:var(--text-primary);user-select:none;cursor:default}
+html,body{width:760px;height:480px;overflow:hidden;background:transparent}
+body{font-family:var(--font);font-size:13.5px;line-height:1.5;color:var(--text-primary);user-select:none;-webkit-user-select:none;cursor:default}
+.mono{font-family:var(--font-mono)}
 
-.win{display:flex;flex-direction:column;width:100%;height:100%;position:relative;overflow:hidden;background:var(--bg-page)}
+.win{display:flex;flex-direction:column;width:760px;height:480px;position:relative;overflow:hidden;
+  background:var(--bg-page);border-radius:var(--radius-window)}
 
-/* ── Тайтлбар как в приложении (34px, лого-градиент, тонкие глифы) ── */
+/* ── Тайтлбар (34px, лого-градиент, тонкие глифы) ── */
 .tbar{flex:none;height:34px;display:flex;align-items:center;gap:10px;padding:0 0 0 14px;background:var(--bg-page);position:relative;z-index:2}
 .tbar-logo{font-size:17px;font-weight:800;letter-spacing:1px;line-height:34px;background:var(--grad-accent);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
 .tbar-ver{font-family:var(--font-mono);font-size:11px;color:var(--text-tertiary)}
@@ -39,7 +69,7 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
 .tbar-cap svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 
 /* ── Фирменный фон окон: пятна + сетка + вотермарк (Дизайн-заметки §3) ── */
-.bgfx{position:absolute;inset:34px 0 0 0;z-index:0;pointer-events:none;background:
+.bgfx{position:absolute;inset:0;z-index:0;pointer-events:none;background:
   radial-gradient(600px 400px at 15% 20%, rgba(91,140,255,.14), transparent 60%),
   radial-gradient(700px 500px at 85% 80%, rgba(155,109,242,.12), transparent 60%)}
 .bgfx::after{content:"";position:absolute;inset:0;
@@ -50,19 +80,21 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
 
 .content{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;z-index:1;padding:20px 44px 16px}
 
-/* ── Рейка этапов — как на стартовом экране приложения ── */
+/* ── Рейка этапов — как на стартовом экране приложения (health.css);
+   готовый шаг — SVG-галка, не юникод-символ ── */
 .stages{flex:none;display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:18px}
 .stage{display:flex;align-items:center;gap:7px;flex:none}
 .stage .dot{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
   font-size:11px;font-weight:700;border:2px solid var(--border);color:transparent;background:transparent;transition:all .3s ease}
+.stage .dot svg{width:11px;height:11px;stroke:var(--accent-text);fill:none;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
 .stage .lb{font-size:12.5px;font-weight:600;color:var(--text-tertiary);white-space:nowrap;transition:color .3s ease}
 .stage .line{width:30px;height:2px;border-radius:1px;background:var(--border);transition:background .3s ease}
-.stage.is-done .dot{background:var(--success);border-color:var(--success);color:#fff}
+.stage.is-done .dot{background:var(--success);border-color:var(--success)}
 .stage.is-done .lb{color:var(--text-secondary)}
 .stage.is-done .line{background:var(--success);opacity:.5}
 .stage.is-active .dot{border-color:var(--accent);color:var(--accent)}
 .stage.is-active .lb{color:var(--accent)}
-@keyframes stagePulse{0%,100%{box-shadow:0 0 0 0 rgba(107,163,255,0)}50%{box-shadow:0 0 0 4px var(--accent-soft)}}
+@keyframes stagePulse{0%,100%{box-shadow:0 0 0 0 rgba(255,255,255,0)}50%{box-shadow:0 0 0 4px var(--accent-soft)}}
 .stage.is-active .dot{animation:stagePulse 1.6s ease-in-out infinite}
 
 .pages{flex:1;min-height:0;position:relative}
@@ -73,13 +105,12 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
 .h{font-size:17px;font-weight:600;letter-spacing:-0.2px;color:var(--text-primary)}
 .hs{font-size:13px;color:var(--text-secondary);margin-top:4px}
 .caps{font-size:10.5px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--text-tertiary)}
-.mono{font-family:var(--font-mono)}
 
 /* Панель/карточка */
 .panel{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-lg)}
 .inset{background:var(--bg-inset);border-radius:var(--radius-md)}
 
-/* Кнопки — прямоугольники 30px, радиус 6 */
+/* ── Кнопки 34px — эталон .btn обновлятора (hover без transform-дёрганий) ── */
 .btn{min-width:104px;height:34px;padding:0 18px;border-radius:var(--radius-sm);
   border:1px solid var(--border);background:var(--bg-card);color:var(--text-primary);
   font-family:var(--font);font-size:13px;font-weight:500;cursor:pointer;
@@ -88,30 +119,34 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
 .btn:hover{background:var(--bg-hover);border-color:var(--text-tertiary)}
 .btn:active{transform:scale(0.96)}
 .btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.btn.pri{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
-.btn.pri:hover{background:var(--accent);color:var(--accent-text);transform:translateY(-1px);box-shadow:0 2px 8px var(--accent-soft)}
-.btn.pri:active{transform:scale(0.96)}
+.btn.acc{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+.btn.acc:hover{background:var(--accent);border-color:var(--accent);color:var(--accent-text);box-shadow:0 2px 8px var(--accent-soft)}
 .btn.done{background:var(--success-bg);border-color:transparent;color:var(--success);font-weight:600}
-.btn.done:hover{background:var(--success);border-color:var(--success);color:#fff;transform:translateY(-1px);box-shadow:0 2px 8px var(--success-bg)}
+.btn.done:hover{background:var(--success);border-color:var(--success);color:var(--accent-text);box-shadow:0 2px 8px var(--success-bg)}
 .btn.done:active{transform:scale(0.96)}
 .btn[disabled]{opacity:.5;cursor:default;pointer-events:none}
 
-/* Чекбокс — квадратный со скруглением (язык тумблера ZPUI) */
+/* ── Чекбокс — квадратный с SVG-галкой (lucide check). SVG живёт в разметке
+   всегда, видимость ведёт класс .on — никаких innerHTML-инъекций и юникода ── */
 .chk{display:flex;gap:10px;align-items:center;font-size:12.5px;color:var(--text-primary);cursor:pointer}
-.cbx{width:18px;height:18px;border-radius:5px;border:1px solid var(--border);background:var(--bg-inset);
+.cbx{width:18px;height:18px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-inset);
   display:inline-flex;align-items:center;justify-content:center;flex:none;cursor:pointer;
   transition:all var(--dur-fast) var(--ease-out)}
 .cbx:hover{border-color:var(--text-tertiary)}
+.cbx svg{width:11px;height:11px;stroke:var(--accent-text);fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity var(--dur-fast) var(--ease-out)}
 .cbx.on{background:var(--accent);border-color:var(--accent)}
-.cbx.on::after{content:"";width:5px;height:9px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg)}
+.cbx.on svg{opacity:1}
 
 /* Бейдж версии */
 .badge{display:inline-flex;align-items:center;padding:3px 12px;border-radius:8px;
   background:var(--accent-soft);color:var(--accent);font-family:var(--font-mono);font-size:12px;font-weight:600}
 
-/* Скроллбар 4px */
-.scroll::-webkit-scrollbar{width:4px}
+/* Скроллбар 4px (web/src/styles/base.css:112-115) */
+.scroll{scrollbar-gutter:stable}
+.scroll::-webkit-scrollbar{width:4px;height:4px}
+.scroll::-webkit-scrollbar-track{background:transparent}
 .scroll::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+.scroll::-webkit-scrollbar-thumb:hover{background:var(--text-tertiary)}
 
 /* ── Приветствие ── */
 .pg-welcome{align-items:center;justify-content:center;text-align:center;padding-bottom:6px}
@@ -132,8 +167,9 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
 
 /* ── Режим и компоненты (карточки выбора) ── */
 .cards{margin-top:16px;display:flex;flex-direction:column;gap:10px}
+.pg-components .cards{flex:1;min-height:0;overflow-y:auto}
 .card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-md);
-  padding:12px 14px;display:flex;gap:12px;align-items:center;cursor:pointer;
+  padding:12px 14px;display:flex;gap:12px;align-items:center;cursor:pointer;flex:none;
   transition:all var(--dur-fast) var(--ease-out)}
 .card:hover{border-color:var(--text-tertiary)}
 .card.sel{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent) inset}
@@ -145,13 +181,20 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
 .card .ci svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;display:block}
 .card.sel .ci{color:var(--accent)}
 
-/* ── Установка ── */
+/* ── Установка: единый прогресс pb (ui/ProgressBar) с косыми полосами ── */
 .prow{display:flex;align-items:baseline;justify-content:space-between;margin-top:2px}
 .pct{font-family:var(--font-mono);font-size:12px;font-weight:700;color:var(--accent)}
-.prog{height:8px;border-radius:4px;background:var(--bg-inset);border:1px solid var(--border-light);overflow:hidden;margin:10px 0 12px}
-.prog i{display:block;height:100%;width:0;border-radius:4px;background:var(--accent);transition:width .35s var(--ease-out)}
-.prog.run i{background-image:linear-gradient(90deg,transparent,var(--accent-hover),transparent);background-size:200% 100%;animation:shine 1.2s linear infinite}
-@keyframes shine{to{background-position:-200% 0}}
+.pb{display:flex;flex-direction:column;gap:4px;min-width:0;margin:10px 0 12px}
+.pb-track{height:8px;border-radius:4px;background:var(--bg-inset);border:var(--border-w) solid var(--border-light);overflow:hidden;position:relative}
+.pb-fill{height:100%;width:0;border-radius:inherit;background:var(--accent);transition:width 300ms var(--ease-out)}
+.pb-striped .pb-fill{
+  background-image:linear-gradient(135deg,
+    rgba(255,255,255,0.22) 25%, transparent 25%,
+    transparent 50%, rgba(255,255,255,0.22) 50%,
+    rgba(255,255,255,0.22) 75%, transparent 75%);
+  background-size:14px 14px;
+  animation:pbStripes 700ms linear infinite}
+@keyframes pbStripes{from{background-position:0 0}to{background-position:14px 0}}
 .log{flex:1;min-height:0;padding:10px 14px;font-family:var(--font-mono);font-size:11.5px;line-height:1.95;overflow:hidden}
 .log .lab{display:inline-block;width:84px;font-weight:700}
 .log .now{color:var(--accent)} .log .ok{color:var(--success)} .log .wait{color:var(--text-tertiary)}
@@ -166,15 +209,15 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
 .pg-finish .chk{margin-top:18px}
 .pg-finish .wn-btn{margin-top:14px;min-width:0;height:30px;padding:0 14px}
 
-/* «Что нового» — кнопка + модалка (как в обновляторе) */
+/* «Что нового» — кнопка + модалка */
 .btn.wn-btn{background:transparent;color:var(--text-secondary)}
 .btn.wn-btn:hover{background:transparent;border-color:var(--accent);color:var(--accent)}
-.overlay{position:absolute;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.4)}
+.overlay{position:absolute;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.4);border-radius:var(--radius-window)}
 .overlay.on{display:flex;animation:fadeIn var(--dur-fast) ease}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 .modal{width:min(560px,calc(100% - 48px));max-height:calc(100% - 56px);display:flex;flex-direction:column;
   background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-lg);
-  box-shadow:0 8px 24px rgba(0,0,0,.3);animation:pageIn var(--dur-base) var(--ease-out)}
+  box-shadow:var(--shadow-lg);animation:pageIn var(--dur-base) var(--ease-out)}
 .m-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 12px 10px 16px;border-bottom:1px solid var(--border-light)}
 .m-title{font-size:14px;font-weight:600;color:var(--text-primary)}
 .m-cap{width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:none;border-radius:var(--radius-sm);background:transparent;color:var(--text-secondary);cursor:pointer;transition:background var(--dur-fast) ease,color var(--dur-fast) ease}
@@ -194,7 +237,12 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
   background:var(--bg-page);border-top:1px solid var(--border-light);position:relative;z-index:2}
 .brand{margin-right:auto;font-size:11px;color:var(--text-tertiary)}
 
-@media (prefers-reduced-motion: reduce){*{animation:none !important;transition:none !important}}
+@media (prefers-reduced-motion: reduce){
+  .pb-striped .pb-fill{animation:none}
+  .stage.is-active .dot{animation:none}
+  .page.on,.overlay.on,.modal{animation:none}
+  *{transition:none !important}
+}
 </style>
 </head>
 <body>
@@ -245,7 +293,7 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
         <div class="h">Лицензионное соглашение</div>
         <div class="hs">Прочитайте условия перед установкой</div>
         <div class="lic inset scroll" id="licText">Загрузка…</div>
-        <div class="chk" id="rowLic" role="checkbox" aria-checked="false" tabindex="0"><span class="cbx" id="cbxLic"></span><span>Я прочитал(а) и принимаю условия лицензионного соглашения</span></div>
+        <div class="chk" id="rowLic" role="checkbox" aria-checked="false" tabindex="0"><span class="cbx" id="cbxLic"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></span><span>Я прочитал(а) и принимаю условия лицензионного соглашения</span></div>
       </section>
 
       <section class="page" id="pg-mode">
@@ -263,27 +311,27 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
         </div>
       </section>
 
-      <section class="page" id="pg-components">
+      <section class="page pg-components" id="pg-components">
         <div class="h">Компоненты</div>
         <div class="hs">Что создать вместе с приложением</div>
-        <div class="cards">
+        <div class="cards scroll">
           <div class="card sel" id="optDesktop" role="checkbox" aria-checked="true">
-            <span class="cbx on" id="cbxDesktop"></span>
+            <span class="cbx on" id="cbxDesktop"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></span>
             <div><div class="ct">Ярлык на рабочем столе</div><div class="cd">Быстрый запуск с рабочего стола Windows.</div></div>
             <span class="ci"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
           </div>
           <div class="card sel" id="optStartMenu" role="checkbox" aria-checked="true">
-            <span class="cbx on" id="cbxStartMenu"></span>
+            <span class="cbx on" id="cbxStartMenu"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></span>
             <div><div class="ct">Ярлык в меню «Пуск»</div><div class="cd">Папка ZPUI в списке программ — как у обычных приложений.</div></div>
             <span class="ci"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
           </div>
         </div>
-        <span class="caps" style="margin-top:auto;padding-bottom:8px">Ярлыки можно изменить позже — переустановка не требуется</span>
+        <span class="caps" style="flex:none;margin-top:10px">Ярлыки можно изменить позже — переустановка не требуется</span>
       </section>
 
       <section class="page" id="pg-install">
         <div class="prow"><div class="h">Ход установки</div><span class="pct" id="pct">0%</span></div>
-        <div class="prog run" id="bar"><i></i></div>
+        <div class="pb pb-striped" id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="pb-track"><div class="pb-fill" id="fill"></div></div></div>
         <div class="log inset" id="log"></div>
         <p class="note" id="note">Обычно занимает меньше минуты.</p>
       </section>
@@ -292,7 +340,7 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
         <div class="fin-badge"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></div>
         <div class="h">ZPUI установлен</div>
         <div class="hs">Все компоненты на месте — можно запускать. Управление появится в трее.</div>
-        <div class="chk" id="rowRun" role="checkbox" aria-checked="true" tabindex="0"><span class="cbx on" id="cbxRun"></span><span>Запустить ZPUI</span></div>
+        <div class="chk" id="rowRun" role="checkbox" aria-checked="true" tabindex="0"><span class="cbx on" id="cbxRun"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></span><span>Запустить ZPUI</span></div>
         <button class="btn wn-btn" id="btnWn">Что нового</button>
       </section>
     </div>
@@ -313,12 +361,13 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
     <span class="brand" id="brand">ZPUI · zpui-life.ru</span>
     <button class="btn" id="btnBack" style="display:none">Назад</button>
     <button class="btn" id="btnCancel">Отмена</button>
-    <button class="btn pri" id="btnNext">Далее</button>
+    <button class="btn acc" id="btnNext">Далее</button>
   </div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
+const CHECK = '<svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>';
 
 let info = {new:'', old:'', hasOld:false, license:''};
 let page = 'welcome';
@@ -335,8 +384,7 @@ function stage(n) {
     const i = +s.dataset.st;
     s.classList.toggle('is-done', i < n);
     s.classList.toggle('is-active', i === n);
-    if (i < n) s.querySelector('.dot').textContent = '✓';
-    else s.querySelector('.dot').textContent = i + 1;
+    s.querySelector('.dot').innerHTML = i < n ? CHECK : String(i + 1);
   });
 }
 function show(id) {
@@ -350,17 +398,23 @@ function show(id) {
   if (id === 'finish') {
     $('btnCancel').style.display = 'none';
     $('btnNext').textContent = 'Готово';
-    $('btnNext').classList.remove('pri');
+    $('btnNext').classList.remove('acc');
     $('btnNext').classList.add('done');
   } else {
     $('btnNext').textContent = 'Далее';
-    $('btnNext').classList.add('pri');
+    $('btnNext').classList.add('acc');
     $('btnNext').classList.remove('done');
   }
   $('btnNext').removeAttribute('disabled');
   if (id === 'license' && !licOk) $('btnNext').setAttribute('disabled','');
 }
 function setCbx(el, on) { el.classList.toggle('on', on); }
+function setProgress(p) {
+  p = Math.max(0, Math.min(100, Math.round(p)));
+  $('fill').style.width = p + '%';
+  $('pct').textContent = p + '%';
+  $('bar').setAttribute('aria-valuenow', String(p));
+}
 function addLine(kind, label, text) {
   const log = $('log');
   const d = document.createElement('div');
@@ -383,20 +437,20 @@ function startInstall(runMode) {
 function doneShow(data) {
   finished = true;
   if (data && data.ok) {
-    $('pct').textContent = '100%';
-    $('bar').firstElementChild.style.width = '100%';
-    $('bar').classList.remove('run');
+    $('bar').classList.remove('pb-striped');
+    setProgress(100);
     document.querySelectorAll('#log .lab.now').forEach(el => { el.className = 'lab ok'; el.textContent = 'Выполнено'; });
     document.querySelectorAll('#log .now:not(.lab)').forEach(el => { el.className = 'info'; });
     show('finish');
   } else {
     const err = (data && data.err) || 'неизвестная ошибка';
+    $('bar').classList.remove('pb-striped');
     addLine('err', 'Ошибка', err);
     addLine('wait', 'Ожидание', 'Установка прервана');
     $('note').textContent = 'Установка не завершена.';
     $('btnNext').style.display = 'inline-flex';
     $('btnNext').textContent = 'Закрыть';
-    $('btnNext').classList.remove('pri');
+    $('btnNext').classList.remove('acc');
   }
 }
 
@@ -458,11 +512,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') wnHide(); })
 window.runtime.EventsOn('pkg:step', data => {
   if (page !== 'install') show('install');
   if (!data) return;
-  if (data.value != null && data.value >= 0) {
-    const p = Math.round(data.value * 100);
-    $('pct').textContent = p + '%';
-    $('bar').firstElementChild.style.width = p + '%';
-  }
+  if (data.value != null && data.value >= 0) setProgress(data.value * 100);
   if (data.phase) {
     document.querySelectorAll('#log .lab.now').forEach(el => { el.className = 'lab ok'; el.textContent = 'Выполнено'; });
     document.querySelectorAll('#log .now:not(.lab)').forEach(el => { el.className = 'info'; });

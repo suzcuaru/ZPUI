@@ -5,7 +5,8 @@
 <title>Обновление ZPUI</title>
 <style>
 /* ── Токены: дословно из web/src/styles/base.css (:root + [data-theme="dark"],
-   тёмная тема — эффективный набор приложения; в theme.css своего :root нет) ── */
+   тёмная тема — эффективный набор приложения; стиль системных окон —
+   «ZPUI GUI 3.0», общий блок у setup/uninstall/updater) ── */
 :root{
   --border-w: 2px;
   --border-w-strong: 3px;
@@ -30,15 +31,20 @@
   --danger-bg: rgba(245,94,94,0.10);
   --warning: #ffcc33;
   --warning-bg: rgba(255,204,51,0.12);
+  --shadow-md: 0 4px 14px rgba(0,0,0,0.35);
+  --shadow-lg: 0 8px 26px rgba(0,0,0,0.4);
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-window: 24px;
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
+  --grad-accent: linear-gradient(135deg, var(--accent), #9b6df2);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 120ms;
   --dur-base: 180ms;
+  --dur-slow: 240ms;
 }
 
 /* ── База pb (ui/ProgressBar): дословно web/src/styles/theme.css:340-367 ── */
@@ -174,6 +180,7 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;color:var(--text-p
 @media (prefers-reduced-motion: reduce){
   .pb-striped .pb-fill{animation:none}
   .startup-status-msg{animation:none}
+  .up-actions{animation:none}
 }
 </style>
 </head>
