@@ -183,22 +183,24 @@ func (a *App) GetStatus() map[string]interface{} {
 		modInfo["start_minimized"] = a.cfg.StartMinimized
 	})
 
-	return map[string]interface{}{
-		// Метка последнего завершённого ручного прогона подбора (unix-сек):
-		// дашборд по ней показывает напоминание, когда прогону больше 7 дней.
-		"selection_last_at": a.selectionLastAt(),
-		"zapret": map[string]interface{}{
-			"status":            zapretStatus,
-			"version":           a.zapret.GetVersion(),
-			"engine":            "zapret",
-			"strategy":          strategy,
-			"zapretDir":         a.cfg.GetZapretPath(),
-			"auto_test_running": a.zapret.IsAutoTestRunning(),
-			"service_installed": svcInstalled,
-			// Конструктор SMART: конфиг кратко, hash/applied, последний балл
-			// и результаты тестов (freeze/video/доступность) из БД подборов.
-			"smart": a.zapret.SmartSnapshot(),
-		},
+		return map[string]interface{}{
+			// Метка последнего завершённого ручного прогона подбора (unix-сек):
+			// дашборд по ней показывает напоминание, когда прогону больше 7 дней.
+			"selection_last_at": a.selectionLastAt(),
+			"zapret": map[string]interface{}{
+				"status":            zapretStatus,
+				"version":           a.zapret.GetVersion(),
+				"engine":            "zapret",
+				"strategy":          strategy,
+				"zapretDir":         a.cfg.GetZapretPath(),
+				"auto_test_running": a.zapret.IsAutoTestRunning(),
+				"service_installed": svcInstalled,
+				// Конструктор SMART: конфиг кратко, hash/applied, последний балл
+				// и результаты тестов (freeze/video/доступность) из БД подборов.
+				"smart": a.zapret.SmartSnapshot(),
+				// Lua-списки zapret2: гейт видимости подвкладки без запроса.
+				"lua": a.zapret.LuaInfo(),
+			},
 		"tg_proxy": map[string]interface{}{
 			"running":          a.tgproxy.IsRunning(),
 			"fallback_running": a.tgproxy.FallbackRunning(),

@@ -7,7 +7,7 @@ import (
 )
 
 func TestCatalogCoversR6(t *testing.T) {
-	want := []string{"core", "tgproxy", "zapret", "extension", "wintun", "tray", "skills", "themes"}
+	want := []string{"core", "tgproxy", "zapret", "extension", "wintun", "skills", "themes"}
 	seen := map[string]bool{}
 	for _, c := range Catalog() {
 		if c.ID == "" {
@@ -134,10 +134,9 @@ func TestInstalledVersions(t *testing.T) {
 	for _, i := range list {
 		byID[i.ID] = i
 	}
-	if len(list) != 9 {
-		t.Fatalf("installed list length = %d, want 9", len(list))
+	if len(list) != 7 {
+		t.Fatalf("installed list length = %d, want 7", len(list))
 	}
-
 
 	tgp := byID["tgproxy"]
 	if tgp.Version != "1.11.3" || tgp.Source != SourceFallback || !tgp.Installed || tgp.Required {
@@ -157,9 +156,9 @@ func TestInstalledVersions(t *testing.T) {
 		t.Fatalf("zapret dir = %q, want override %q", zap.Dir, filepath.ToSlash(zapretDir))
 	}
 
-	tray := byID["tray"]
-	if tray.Version != "" || tray.Source != "" {
-		t.Fatalf("tray must allow missing version: %+v", tray)
+	th := byID["themes"]
+	if th.Version != "" || th.Source != "" {
+		t.Fatalf("themes must allow missing version: %+v", th)
 	}
 
 	wt := byID["wintun"]

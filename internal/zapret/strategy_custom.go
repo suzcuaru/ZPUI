@@ -23,7 +23,7 @@ const customStrategyVersion = 2
 
 const customStrategyMarker = ":: zpui-smart:v"
 
-const customStrategyVersionNext = 5
+const customStrategyVersionNext = 6
 
 const customStrategyMarkerNext = ":: zpui-smart2:v"
 
@@ -84,16 +84,22 @@ func customStrategyVersionOf(content, marker string) int {
 // EnsureCustomStrategy восстанавливает собственную стратегию ZPUI в папке
 // запрета: обновление дистрибутива затирает её вместе со списками. Шаблон
 // выбирается по установленному движку: zapret2 — генерация из конфига
-// конструктора (config.SmartConfig, hash-маркер REM ZPUI-SMART-HASH), zapret1
+// конструктора (config.SmartConfig, паспорт REM ZPUI-SMART-*), zapret1
 // — статический шаблон. Файл без «своего» маркера, с устаревшей версией или с
-// хешем не от текущего конфига перезаписывается.
+// хешем не от текущего конфига перезаписывается (с новым паспортом и записью
+// в реестр сборок smart.json, причина auto или one-shot override тюнера).
 func (m *Manager) EnsureCustomStrategy() error {
 	path := filepath.Join(m.cfg.GetZapretPath(), customStrategyFile)
 	if engineIsNext(m.cfg) {
-		if err := ensureSmartFileUpToDate(path, m.cfg.GetSmartConfig()); err != nil {
+		rewritten, err := m.ensureSmartFile(path, m.cfg.GetSmartConfig())
+		if err != nil {
 			return fmt.Errorf("write %s: %w", customStrategyFile, err)
 		}
-		m.log.Info("zapret", "Собственная стратегия актуальна: "+customStrategyFile)
+		if rewritten {
+			m.log.Info("zapret", "Собственная стратегия перезаписана: "+customStrategyFile)
+		} else {
+			m.log.Info("zapret", "Собственная стратегия актуальна: "+customStrategyFile)
+		}
 		return nil
 	}
 	if cur, err := os.ReadFile(path); err == nil {

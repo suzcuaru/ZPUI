@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,7 +16,6 @@ import (
 	"zpui/internal/config"
 	"zpui/internal/database"
 	"zpui/internal/dnsproxy"
-	"zpui/internal/executil"
 	"zpui/internal/isp"
 	"zpui/internal/logger"
 	"zpui/internal/mcpserver"
@@ -23,9 +23,11 @@ import (
 	"zpui/internal/notify"
 	"zpui/internal/pkginst"
 	"zpui/internal/proxy"
+	"zpui/internal/smarttune"
 	"zpui/internal/syncclient"
 	"zpui/internal/tgproxy"
 	"zpui/internal/themes"
+	"zpui/internal/traybridge"
 	"zpui/internal/warp"
 	"zpui/internal/xboxdns"
 	"zpui/internal/zapret"
@@ -51,6 +53,7 @@ type App struct {
 	tgproxy  *tgproxy.Manager
 	socks    *proxy.SOCKS5Server
 	mcp      *mcpserver.Server
+	trayBridgeSrv *traybridge.Server
 	monitor  *monitor.TrafficMonitor
 	xboxDns  *xboxdns.Manager
 	dnsProxy *dnsproxy.Proxy
@@ -150,6 +153,10 @@ type App struct {
 	shutdownOnce sync.Once
 	quitOnce     sync.Once
 
+	// exiting — Quit() начался: фоновые циклы (прогрев панели трея) ничего
+	// нового не поднимают.
+	exiting atomic.Bool
+
 	// CloseApp из трея: приложение закрывается, но движок запрета (режим
 	// службы) оставляется работать — Shutdown пропускает гашение winws.
 	keepEngineOnQuit atomic.Bool
@@ -238,6 +245,12 @@ type App struct {
 	syncRunnerMu sync.Mutex
 	syncRunner   *syncclient.Runner
 
+	// smartTune — авто-тюнер SMART (app_api_smart_tune.go): ленивая
+	// инициализация, автозапуск при первом запуске — autoSmartTuneOnce.
+	smartTune          *smarttune.Tuner
+	smartTuneOnce      sync.Once
+	autoSmartTuneOnce  sync.Once
+
 	// bootAt — момент старта процесса (uptime в data.status).
 	bootAt time.Time
 
@@ -288,6 +301,37 @@ func NewApp(
 	})
 	// Автоподбор чинит DNS-подмену YouTube через этот хук (включает Xbox DNS).
 	zapretMgr.SetYouTubeFixHook(a.enableXboxDNSForAutoselect)
+	// Рекомендация DNS тюнера SMART (профиль оператора, smarttune) — блок
+	// dns снапшота конструктора. Оператор — из БД, без сетевого детекта:
+	// снапшот читается на каждом /api/status.
+	zapretMgr.SetSmartDnsRecommendedFn(func() []string {
+		operator := ""
+		if op, err := database.GetCurrentOperator(); err == nil && op != nil {
+			operator = op.OperatorKey
+		}
+		return smarttune.RecommendedDns(cfg.DataDir(), operator)
+	})
+	// Метаданные паспорта стратегии SMART (REM ZPUI-SMART-OPERATOR/ASN/APP):
+	// оператор — из БД без сетевого детекта, ASN — верхним регистром (AS12389).
+	// Оператор не определён — в паспорте явный unknown (R3).
+	zapretMgr.SetSmartPassportMetaFn(func() (operator, asn, appVersion string) {
+		operator, asn = "unknown", "unknown"
+		if op, err := database.GetCurrentOperator(); err == nil && op != nil {
+			if name := strings.TrimSpace(op.OperatorName); name != "" {
+				operator = name
+			} else if key := strings.TrimSpace(op.OperatorKey); key != "" {
+				operator = key
+			}
+			if key := strings.TrimSpace(op.OperatorKey); key != "" {
+				if info, err := database.GetOperatorInfo(key); err == nil && info != nil {
+					if v := strings.ToUpper(strings.TrimSpace(info.ASN)); v != "" {
+						asn = v
+					}
+				}
+			}
+		}
+		return operator, asn, a.version
+	})
 	// Зеркало запрета: при недоступности GitHub версия и архив качаются
 	// с сервера управления.
 	zapretMgr.SetServerURLFn(func() string { return ServerURL })
@@ -491,6 +535,8 @@ func (a *App) Startup(ctx context.Context) {
 	// MCP-сервер управления ИИ-агентами и компонентами: работает всегда,
 	// opt-out — тумблер в модалке «MCP» (config.mcp.disabled).
 	a.supervisedGo("mcp", a.startMcp)
+	// Мост панели трея (named pipe, T1): реюз mcpTray*-обработчиков.
+	a.supervisedGo("traybridge", a.startTrayBridge)
 	a.supervisedGo("server-ping", a.startServerPingLoop)
 	// График «Трафик»: скорости копятся в бэкенде с самого старта — при
 	// открытии монитора график уже с историей, а не с нуля.
@@ -513,6 +559,12 @@ func (a *App) Startup(ctx context.Context) {
 	a.migrateIpsetMode()
 	a.safeGo(a.syncStrategiesForOperator)
 	a.watchStartupReady()
+	// Авто-тюнер SMART при первом запуске (R4): ждёт штатного автоподбора
+	// старта, затем отложенный прогон, если профиля оператора ещё нет.
+	a.safeGo(a.autoSmartTuneHook)
+	// Авто-пилот SMART (foldin 07.12): плановый/пороговый ретюн по правилам
+	// smart_auto — фоновая горутина вместо exe-компонента ZPUI-SmartTune.exe.
+	a.safeGo(a.startSmartAuto)
 
 	// Модуль синхронизации между экземплярами ZPUI в ЛВС выведен из продукта:
 	// не стартует (вкладка удалена), API сохранён на случай возврата.
@@ -583,6 +635,9 @@ func (a *App) Startup(ctx context.Context) {
 
 	a.supervisedGo("xboxdns", func() {
 		a.dnsStartupRepair()
+		// Связка SMART ↔ DNS (R11): режим auto — рекомендация тюнера
+		// восстанавливается после перезагрузки.
+		a.smartDnsRestoreAuto()
 		if a.cfg.GetXboxDnsConfig().Enabled && !a.xboxDns.IsSetInSystem() {
 			a.dnsReapplyStartup()
 		}
@@ -760,6 +815,9 @@ func (a *App) Shutdown(ctx context.Context) {
 
 		a.log.Info("app", "Shutting down...")
 
+		// Авто-тюнер: идущий прогон с замерами движка гасим сразу.
+		a.smartAutoCancelAtShutdown()
+
 		// Страховка Quit: при закрытии окна без close-to-tray Shutdown идёт
 		// напрямую; повторный app-exiting для службы безвреден.
 		a.svcNotifying("exiting")
@@ -784,6 +842,9 @@ func (a *App) Shutdown(ctx context.Context) {
 		a.monitor.Stop()
 		if a.mcp != nil {
 			a.mcp.Stop()
+		}
+		if a.trayBridgeSrv != nil {
+			a.trayBridgeSrv.Stop()
 		}
 		step("tgproxy + monitor + mcp stopped")
 
@@ -817,9 +878,17 @@ func (a *App) Shutdown(ctx context.Context) {
 		if a.keepEngineOnQuit.Load() && a.HasSystemZapretService() {
 			a.log.Info("app", "Shutdown: keepEngine — zapret service stays running")
 		} else {
-			for _, exe := range []string{"winws2.exe", "winws.exe"} {
-				go executil.HiddenCmd("taskkill", "/IM", exe, "/F").Run()
+			// При установленной службе сначала её остановка: taskkill живого
+			// winws без остановки службы = краш для SCM, авторестарт через
+			// 60 с поднимал движок вопреки выходу (аудит T7.3).
+			if a.HasSystemZapretService() {
+				for _, name := range []string{"winws2", "zapret"} {
+					stopSystemService(name)
+				}
 			}
+			// Синхронно: драйвер WinDivert выгружается только после смерти
+			// winws, иначе он остаётся в ядре и держит файлы установки.
+			zapret.StopEngineForExit()
 		}
 
 		a.log.Info("app", fmt.Sprintf("Shutdown complete (total %s)", time.Since(total).Round(time.Millisecond)))

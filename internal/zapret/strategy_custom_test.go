@@ -10,7 +10,9 @@ import (
 	"zpui/internal/config"
 )
 
-// newTestManagerNext — тестовый менеджер с движком zapret2 (bin/winws2.exe).
+// newTestManagerNext — тестовый менеджер с движком zapret2 (bin/winws2.exe)
+// и дистрибутивными дефолтами ролей blob-файлов (конструктор резолвит файлы
+// по наличию на диске, как на живой машине).
 func newTestManagerNext(t *testing.T) (*Manager, *config.Config, string) {
 	t.Helper()
 	m, cfg, dir := newTestManager(t)
@@ -20,6 +22,14 @@ func newTestManagerNext(t *testing.T) (*Manager, *config.Config, string) {
 	}
 	if err := os.WriteFile(filepath.Join(bin, nextEngineExe), nil, 0644); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range []string{
+		config.SmartDefaultQuicBlob, config.SmartDefaultHttpBlob,
+		config.SmartDefaultDiscordBlob, config.SmartDefaultGameBlob,
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("x"), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return m, cfg, dir
 }

@@ -1,0 +1,35 @@
+/* DEV-ONLY стили стенда devsmart.html (в прод не собираются: файл
+   импортирует только src/devsmart.jsx). Панель управления сценариями —
+   служебная, для скриншотов скрывается (H или «скрыть»). */
+
+.devsmart-bar {
+  position:fixed; top:10px; right:12px; z-index:2000;
+  display:flex; align-items:center; gap:6px;
+  padding:6px 8px; border-radius:var(--radius-md);
+  background:var(--bg-card); border:1px solid var(--border);
+  box-shadow:var(--shadow-md); font-size:11px; color:var(--text-secondary);
+}
+.devsmart-brand {
+  font-size:10px; font-weight:700; letter-spacing:0.05em;
+  color:var(--accent); padding-right:2px;
+}
+.devsmart-select {
+  max-width:280px; height:24px; padding:0 6px;
+  font-size:11px; color:var(--text-primary);
+  background:var(--bg-inset); border:1px solid var(--border);
+  border-radius:var(--radius-sm); outline:none;
+}
+.devsmart-check { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+.devsmart-check input { accent-color:var(--accent); }
+.devsmart-btn {
+  height:24px; padding:0 8px; font-size:11px; cursor:pointer;
+  color:var(--text-secondary); background:var(--bg-inset);
+  border:1px solid var(--border); border-radius:var(--radius-sm);
+}
+.devsmart-btn:hover { color:var(--accent); border-color:var(--accent); }
+
+/* Кадр «окна приложения»: фиксированная высота, панель скроллится внутри */
+.devsmart-frame {
+  height:100vh; display:flex; flex-direction:column;
+  padding:10px 12px 12px; box-sizing:border-box; min-width:0; overflow:hidden;
+}

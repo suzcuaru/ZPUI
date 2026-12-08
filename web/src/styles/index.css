@@ -18,6 +18,7 @@
 @import './misc-panels.css';
 @import './smart-select.css';
 @import './smart-panel.css';
+@import './state-icons.css';
 
 .zapret-versions-engine { margin-top:6px; font-size:10px; color:var(--text-tertiary); text-align:center; }
 

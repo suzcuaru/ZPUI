@@ -15,7 +15,6 @@ func TestResolveBuildTarget(t *testing.T) {
 		"full":     BuildTargetFull,
 		"ALL":      BuildTargetFull,
 		"App":      "app",
-		"TRAY":     "tray",
 		"tgproxy":  "tgproxy",
 		" Service": "service",
 		"extension": "extension",
@@ -26,25 +25,29 @@ func TestResolveBuildTarget(t *testing.T) {
 		}
 	}
 
+	// tray/smarttune выведены (foldin 07.12): цель больше не существует.
+	if _, err := ResolveBuildTarget("tray"); err == nil {
+		t.Error("removed target tray must fail")
+	}
 	_, err := ResolveBuildTarget("widget")
-	if err == nil || !strings.Contains(err.Error(), "widget") || !strings.Contains(err.Error(), "tray") {
+	if err == nil || !strings.Contains(err.Error(), "widget") || !strings.Contains(err.Error(), "tgproxy") {
 		t.Errorf("unknown target must fail listing targets, got %v", err)
 	}
 }
 
 // Раскладка компонентной сборки: dist/components/<id>/<ver>.
 func TestResolveComponentDist(t *testing.T) {
-	spec, err := ResolveComponentDist(`C:\repo`, "tray", "1.0.0")
+	spec, err := ResolveComponentDist(`C:\repo`, "tgproxy", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(spec.DistDir, filepath.Join("dist", "components", "tray", "1.0.0")) {
+	if !strings.HasSuffix(spec.DistDir, filepath.Join("dist", "components", "tgproxy", "1.0.0")) {
 		t.Errorf("unexpected dist dir: %s", spec.DistDir)
 	}
-	if spec.Artifact != "ZPUI-Tray.exe" {
+	if spec.Artifact != "ZPUI-TgProxy.exe" {
 		t.Errorf("artifact = %q", spec.Artifact)
 	}
-	if _, err := ResolveComponentDist(`C:\repo`, "tray", ""); err == nil {
+	if _, err := ResolveComponentDist(`C:\repo`, "tgproxy", ""); err == nil {
 		t.Error("empty version must fail")
 	}
 	if _, err := ResolveComponentDist(`C:\repo`, "widget", "1.0.0"); err == nil {
@@ -55,8 +58,8 @@ func TestResolveComponentDist(t *testing.T) {
 // Дымок записи метаданных компонентной сборки (без реальной сборки).
 func TestWriteComponentDistMeta(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "ZPUI-Tray.exe"), []byte("x"), 0o644)
-	spec := ComponentDistSpec{ID: "tray", Version: "1.0.0", DistDir: dir, Artifact: "ZPUI-Tray.exe"}
+	os.WriteFile(filepath.Join(dir, "ZPUI-TgProxy.exe"), []byte("x"), 0o644)
+	spec := ComponentDistSpec{ID: "tgproxy", Version: "1.0.0", DistDir: dir, Artifact: "ZPUI-TgProxy.exe"}
 	if err := WriteComponentDistMeta(spec); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +76,7 @@ func TestWriteComponentDistMeta(t *testing.T) {
 	if err := json.Unmarshal(mfData, &mf); err != nil {
 		t.Fatal(err)
 	}
-	if mf.Component != "tray" || mf.Version != "1.0.0" || mf.Artifact != "ZPUI-Tray.exe" {
+	if mf.Component != "tgproxy" || mf.Version != "1.0.0" || mf.Artifact != "ZPUI-TgProxy.exe" {
 		t.Errorf("manifest fields wrong: %+v", mf)
 	}
 	for _, f := range mf.Files {

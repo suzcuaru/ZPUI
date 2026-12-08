@@ -138,6 +138,8 @@ const GET_ROUTES = {
   '/api/zapret/strategy-validate-live': (app, p) => app.ValidateStrategyLive((p && p.filename) || ''),
   // ── SMART-конструктор (MCP smart_get): снимок конфига + applied-верификация ──
   '/api/zapret/smart': (app) => app.SmartGet(),
+  // ── Инвентарь файлов движка (кэш из smart.json, без сканирования) ──
+  '/api/zapret/smart/files': (app) => app.SmartFiles(),
   // ── Авто-тюнер SMART (MCP smart_tune_status): фазы/прогресс/лог последнего и текущего прогона ──
   '/api/zapret/smart/tune/status': (app) => app.SmartTuneStatus(),
   // ── Lua-списки движка zapret2 (каталог <zapret>/lua) ──
@@ -201,8 +203,11 @@ const POST_ROUTES = {
   '/api/zapret/copy-strategy': (app, b) => app.CopyStrategy((b && b.filename) || '', (b && b.name) || ''),
   '/api/zapret/validate-strategy': (app, b) => app.ValidateStrategy((b && b.content) || ''),
   // ── SMART-конструктор (MCP smart_set / smart_apply): whitelisted-конфиг →
-  // регенерация файла → установка через штатный SetStrategy/InstallService ──
-  '/api/zapret/smart/set': (app, b) => app.SmartSet((b && b.config) || {}),
+  // регенерация файла → установка через штатный SetStrategy/InstallService.
+  // rebuild:true — принудительная запись файла с новым паспортом ──
+  '/api/zapret/smart/set': (app, b) => app.SmartSet((b && b.config) || {}, !!(b && b.rebuild)),
+  // ── Пересканирование папки движка и возврат свежего инвентаря ──
+  '/api/zapret/smart/scan': (app) => app.SmartScan(),
   '/api/zapret/smart/apply': (app) => app.SmartApply(),
   // ── Авто-тюнер SMART: старт/отмена прогона; применение лучшего — на бэкенде,
   // без шага подтверждения (спека 06.12, R4) ──
@@ -227,6 +232,7 @@ const POST_ROUTES = {
   '/api/auth/email/forgot': (app, b) => app.V4RecoveryStart((b && b.login) || '', (b && b.keyword) || ''),
   '/api/auth/email/forgot/verify': (app, b) => app.V4RecoveryFinish((b && b.reset_token) || '', (b && b.new_password) || ''),
   '/api/auth/logout': (app) => app.V4Logout(),
+  '/api/account/device-login': (app) => app.V4DeviceLogin(),
   '/api/auth/prompt/dismissed': (app, b) => app.SetAuthPromptDismissed(!!(b && b.on)),
   '/api/account/nick': (app, b) => app.V4NickChange((b && b.nick) || '', (b && b.code) || ''),
   '/api/account/email/change': (app, b) => app.V4EmailChange((b && b.email) || '', (b && b.code) || ''),

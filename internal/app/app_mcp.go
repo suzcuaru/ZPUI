@@ -78,9 +78,20 @@ func (a *App) mcpTools() []mcpserver.Tool {
 			"apply":  map[string]interface{}{"type": "boolean", "description": "true — сразу применить (эквивалент smart_apply)"},
 		}, "config")},
 		{Name: "smart_apply", Description: "Применить конструктор SMART: регенерация файла general (ZPUI SMART).bat из текущего конфига + установка стратегии штатным механизмом. Ответ — applied-проверка (applied/reason/detail).", InputSchema: obj(nil)},
+		{Name: "smart_tune_start", Description: "Запустить авто-тюнер SMART (асинхронно): аудит блокировок ключевых ресурсов, генерация кандидатов-мутаций конструктора, замеры волнами (до 3), само-коррекция, полностью автоматическое применение лучшего, DNS-рекомендация в режиме auto. Повторный запуск во время работы — ошибка. Прогресс — smart_tune_status, готовность в UI.", InputSchema: obj(nil)},
+		{Name: "smart_tune_status", Description: "Статус авто-тюнера SMART: running, phase, phase_index/phases_total, progress (0-100), живой log, last_result (итог последнего прогона: config_before/config_after, blocked, blocks_remain, strategies_top, applied).", InputSchema: obj(nil)},
+		{Name: "smart_tune_cancel", Description: "Отменить прогон авто-тюнера SMART в любой фазе (конфиг возвращается к стартовому).", InputSchema: obj(nil)},
 		{Name: "run_autoselect", Description: "Запустить автоподбор стратегии (асинхронно). Результат — события автоподбора; статус потом через get_status.", InputSchema: obj(map[string]interface{}{
 			"mode": map[string]interface{}{"type": "string", "enum": []string{"smart", "full", "game", "startup"}, "description": "smart — умный подбор (по умолчанию), full — полный прогон, game — игровой, startup — стартовый"},
 		})},
+		{Name: "lua_list", Description: "Список lua-файлов каталога <zapret>\\lua движка zapret2 (≥ 2.0.0): {available, files:[{name,size,modified,builtin}]}. builtin=true — файл из дистрибутива, удалять/перезаписывать нельзя.", InputSchema: obj(nil)},
+		{Name: "lua_add", Description: "Добавить пользовательский .lua в каталог lua движка. Только .lua без путей, до 256 КБ; перезапись существующего файла запрещена (сначала lua_remove). Файл подхватывается стратегиями через %LUA% при следующем старте движка.", InputSchema: obj(map[string]interface{}{
+			"name":    str("имя файла, например my-list.lua"),
+			"content": str("полный текст lua-скрипта"),
+		}, "name", "content")},
+		{Name: "lua_remove", Description: "Удалить пользовательский .lua из каталога lua. Файлы дистрибутива (blobs.lua, zapret-lib.lua, zapret-antidpi.lua, wssize-*.lua) удалить нельзя.", InputSchema: obj(map[string]interface{}{
+			"name": str("имя файла из lua_list"),
+		}, "name")},
 		{Name: "get_availability", Description: "История доступности ресурсов: стандартные/пользовательские/ключевые за период.", InputSchema: obj(map[string]interface{}{
 			"hours": map[string]interface{}{"type": "integer", "description": "сколько часов назад (по умолчанию 24)"},
 		})},
@@ -170,6 +181,12 @@ func (a *App) mcpDispatch(name string, args map[string]interface{}) (interface{}
 		return a.mcpSmartSet(args)
 	case "smart_apply":
 		return a.mcpSmartApply()
+	case "smart_tune_start":
+		return a.SmartTuneStart(), nil
+	case "smart_tune_status":
+		return a.SmartTuneStatus(), nil
+	case "smart_tune_cancel":
+		return a.SmartTuneCancel(), nil
 	case "run_autoselect":
 		mode, _ := args["mode"].(string)
 		if mode == "" {
@@ -182,6 +199,21 @@ func (a *App) mcpDispatch(name string, args map[string]interface{}) (interface{}
 		}
 		a.RunAutoSelectStream(mode, "", false, false, "")
 		return map[string]interface{}{"started": true, "mode": mode}, nil
+	case "lua_list":
+		return a.LuaList(), nil
+	case "lua_add":
+		name, _ := args["name"].(string)
+		content, _ := args["content"].(string)
+		if name == "" || content == "" {
+			return nil, fmt.Errorf("аргументы name и content обязательны")
+		}
+		return a.LuaAdd(name, content), nil
+	case "lua_remove":
+		name, _ := args["name"].(string)
+		if name == "" {
+			return nil, fmt.Errorf("аргумент name обязателен")
+		}
+		return a.LuaRemove(name), nil
 	case "get_availability":
 		hours := 24
 		if v, ok := args["hours"].(float64); ok && v > 0 && v <= 720 {

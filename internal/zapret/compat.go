@@ -164,9 +164,7 @@ func (m *Manager) applyCompatZip(zipPath string, snap *BackupSnapshot) error {
 	// Кэш версии (version.txt) от прежнего поколения недействителен: после
 	// смены дистрибутива источник истины — LOCAL_VERSION в service.bat.
 	os.Remove(filepath.Join(m.cfg.GetZapretPath(), components.VersionFile))
-	ver := detectZapretVersion(m.cfg)
-	m.setVersion(ver)
-	syncVersionFile(m.cfg, ver)
+	ver := m.applyDetectedVersion()
 	m.RestoreState(snap)
 	if err := m.WriteLiveBackup(); err != nil {
 		m.log.Warn("updater", "zapret backup: "+err.Error())

@@ -221,7 +221,7 @@ func extractComponentArchive(archivePath, componentDir, componentID string, allo
 		if rel == VersionFile {
 			continue
 		}
-		if len(allowed) > 0 && !allowed[rel] {
+		if len(allowed) > 0 && !allowed[strings.ToLower(rel)] {
 			continue
 		}
 		if f.FileInfo().IsDir() {

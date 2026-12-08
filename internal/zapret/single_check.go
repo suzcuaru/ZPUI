@@ -24,7 +24,10 @@ type SingleTestResult struct {
 	Score     float64 `json:"score,omitempty"`
 	Grade     string  `json:"grade,omitempty"`
 	Cancelled bool    `json:"cancelled,omitempty"`
-	// Сетевые пробы (probes.go): video — redirector.googlevideo.com,
+	// Resources — детали проверенных целей: тюнер SMART группирует их по
+	// правилам и считает число работающих групп (R5).
+	Resources []ResourceResult `json:"resources,omitempty"`
+	// Сетевые пробы (probes.go): video — доставка видео googlevideo,
 	// freeze — «замирание на 16–20 КБ». Checked=false — проба не состоялась.
 	VideoChecked  bool `json:"video_checked,omitempty"`
 	VideoOK       bool `json:"video_ok,omitempty"`
@@ -140,6 +143,7 @@ func (m *Manager) TestSingleStrategy(filename string) (*SingleTestResult, error)
 			totalMs += r.LatencyMs
 		}
 	}
+	res.Resources = detail
 	if res.Total > 0 {
 		res.Pct = res.OkCount * 100 / res.Total
 	}

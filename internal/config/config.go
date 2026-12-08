@@ -107,10 +107,15 @@ type Config struct {
 	// ключа — тоже включено).
 	FreezeProbe *bool `json:"freeze_probe,omitempty"`
 
-	// Smart — конфиг конструктора SMART-стратегии (smart_prefs.go). nil =
-	// дефолт (текущий рабочий набор v4). nil-указатель — потому что конфиг с
-	// одними false-флагами должен отличаться от «конструктор не открывали».
-	Smart *SmartConfig `json:"smart,omitempty"`
+	// SmartDns — связка SMART ↔ DNS (smart_prefs.go): режим auto —
+	// рекомендованный тюнером набор провайдеров применяется при SMART
+	// (в том числе после перезагрузки); user — ручные правки DNS
+	// пользователя не перезаписываются.
+	SmartDns *SmartDnsState `json:"smart_dns,omitempty"`
+
+	// SmartAuto — правила авто-режима SMART (smart_prefs.go): такт,
+	// плановый/пороговый ретюн и часы тишины авто-пилота тюнера.
+	SmartAuto *SmartAutoConfig `json:"smart_auto,omitempty"`
 
 	AutoStartZapret  bool `json:"auto_start_zapret"`
 	AutoStartProxy   bool `json:"auto_start_proxy"`
@@ -228,7 +233,20 @@ type Config struct {
 	// телефон подключиться не мог в принципе).
 	TgproxyBindMigrated bool `json:"tgproxy_bind_migrated"`
 
+	// Smart — ЛЕГАСИ: настройки конструктора SMART переехали в smart.json
+	// (smart_store.go). Поле держится только ради миграции при первом старте
+	// (ensureSmartFile переносит значения и стирает секцию сохранением).
+	Smart *SmartConfig `json:"smart,omitempty"`
+
 	configPath string
+
+	// Хранилище smart.json — собственный мьютекс: GetSmartConfig зовётся на
+	// каждом опросе статуса, общий mu конфига не нужен.
+	smartMu       sync.Mutex
+	smartState    *SmartFile
+	smartLoaded   bool
+	smartWarning  string
+	smartMigrated bool
 }
 
 // GameFilterConfig — диапазоны портов игрового фильтра (глобальные из
@@ -281,10 +299,23 @@ type ServerConfig struct {
 	// Сессия личного кабинета.
 	AccountEmail string `json:"account_email"`
 	AccountToken string `json:"account_token"`
+	// Секрет «запомненного устройства»: выдаётся сервером после обычного
+	// входа и меняется на сессию при старте (автовход). Выход его стирает.
+	DeviceToken string `json:"device_token,omitempty"`
 	// «Больше не показывать» у предложения авторизоваться при запуске.
 	AuthPromptDismissed bool `json:"auth_prompt_dismissed"`
 	// Кеш профиля и подписки (офлайн-работа на подписке).
 	Profile *CachedProfile `json:"profile,omitempty"`
+}
+
+// GetDeviceSecret — секрет «запомненного устройства» ("" — не запомнено).
+func (c *Config) GetDeviceSecret() string {
+	return c.GetServerConfig().DeviceToken
+}
+
+// SetDeviceSecret — сохранить секрет устройства; пустая строка забывает его.
+func (c *Config) SetDeviceSecret(secret string) {
+	_ = c.UpdateServerConfig(func(s *ServerConfig) { s.DeviceToken = secret })
 }
 
 // SyncDataConfig — настройки канала ZPUI Sync: мастер-тумблер (nil = включён
@@ -414,6 +445,7 @@ func Load(configPath, zapretDir string) *Config {
 		// DNS-файлы нужны уже на первом старте (seed поставки / sync доезжают
 		// до SetSystemProviders раньше следующего запуска).
 		cfg.ensureDnsFiles()
+		cfg.ensureSmartFile()
 		cfg.Save()
 		return cfg
 	}
@@ -424,6 +456,7 @@ func Load(configPath, zapretDir string) *Config {
 		cfg.XboxDns.Providers = map[string]bool{}
 		cfg.XboxDns.Custom = []CustomDns{}
 		cfg.ensureDnsFiles()
+		cfg.ensureSmartFile()
 		cfg.Save()
 		return cfg
 	}
@@ -560,6 +593,10 @@ func Load(configPath, zapretDir string) *Config {
 	// DNS-файлы: dns-system.json (сид/сервер) и dns-user.json (миграция
 	// пользовательских записей из config.json). См. dns_files.go.
 	cfg.ensureDnsFiles()
+
+	// smart.json: память конструктора SMART (настройки, реестр сборок,
+	// инвентарь, сводка тюнера); миграция legacy-секции smart из config.json.
+	cfg.ensureSmartFile()
 
 	// Xbox DNS (xbox-dns.ru) выведен из базовых провайдеров: легаси-флаг
 	// глушится при каждом старте — пресет больше не применяется и не

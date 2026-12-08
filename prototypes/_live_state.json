@@ -1,0 +1,363 @@
+{
+ "autostart": false,
+ "availability": {
+  "percent": 85
+ },
+ "dashboard": {
+  "series": [
+   {
+    "id": "standard",
+    "points": [
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     85,
+     -1,
+     -1,
+     -1
+    ],
+    "pct": 85,
+    "ok": 36,
+    "total": 42
+   },
+   {
+    "id": "user",
+    "points": [
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1
+    ],
+    "pct": -1,
+    "ok": 0,
+    "total": 0
+   },
+   {
+    "id": "key",
+    "points": [
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     -1,
+     85.71428571428571,
+     -1,
+     -1,
+     -1
+    ],
+    "pct": 86,
+    "ok": 18,
+    "total": 21
+   }
+  ],
+  "engine": {
+   "on": true,
+   "detail": "general (ZPUI SMART).bat · 87"
+  },
+  "dns": {
+   "on": false,
+   "detail": ""
+  },
+  "socks": {
+   "on": true,
+   "detail": ""
+  },
+  "tg": {
+   "on": true,
+   "detail": ""
+  }
+ },
+ "dns": {
+  "on": false
+ },
+ "engine": {
+  "state": "running",
+  "strategy": "general (ZPUI SMART)",
+  "version": "2.0.0"
+ },
+ "lang": "ru",
+ "socks": {
+  "on": true
+ },
+ "speed": {
+  "down": 6004.863324121477,
+  "up": 2649.7005133949774
+ },
+ "status": "ok",
+ "strategies": [
+  {
+   "Name": "general (ALT)",
+   "Filename": "general (ALT).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT10)",
+   "Filename": "general (ALT10).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT11)",
+   "Filename": "general (ALT11).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT12)",
+   "Filename": "general (ALT12).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT13)",
+   "Filename": "general (ALT13).bat",
+   "Current": false,
+   "Score": 51.42857142857143,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT14)",
+   "Filename": "general (ALT14).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT2)",
+   "Filename": "general (ALT2).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT3)",
+   "Filename": "general (ALT3).bat",
+   "Current": false,
+   "Score": 38.38712845561433,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT4)",
+   "Filename": "general (ALT4).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT5)",
+   "Filename": "general (ALT5).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT6)",
+   "Filename": "general (ALT6).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT7)",
+   "Filename": "general (ALT7).bat",
+   "Current": false,
+   "Score": 86.35164835164835,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ALT8)",
+   "Filename": "general (ALT8).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": false
+  },
+  {
+   "Name": "general (ALT9)",
+   "Filename": "general (ALT9).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (EXP)",
+   "Filename": "general (EXP).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (FAKE TLS AUTO ALT)",
+   "Filename": "general (FAKE TLS AUTO ALT).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (FAKE TLS AUTO ALT2)",
+   "Filename": "general (FAKE TLS AUTO ALT2).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (FAKE TLS AUTO ALT3)",
+   "Filename": "general (FAKE TLS AUTO ALT3).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (FAKE TLS AUTO ALT4)",
+   "Filename": "general (FAKE TLS AUTO ALT4).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (FAKE TLS AUTO)",
+   "Filename": "general (FAKE TLS AUTO).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (SIMPLE FAKE ALT)",
+   "Filename": "general (SIMPLE FAKE ALT).bat",
+   "Current": false,
+   "Score": 0,
+   "HasScore": true
+  },
+  {
+   "Name": "general (SIMPLE FAKE ALT2)",
+   "Filename": "general (SIMPLE FAKE ALT2).bat",
+   "Current": false,
+   "Score": 61.582417582417584,
+   "HasScore": true
+  },
+  {
+   "Name": "general (SIMPLE FAKE)",
+   "Filename": "general (SIMPLE FAKE).bat",
+   "Current": false,
+   "Score": 82.3112250605197,
+   "HasScore": true
+  },
+  {
+   "Name": "general (ZPUI SMART)",
+   "Filename": "general (ZPUI SMART).bat",
+   "Current": true,
+   "Score": 86.58241758241758,
+   "HasScore": true
+  },
+  {
+   "Name": "general",
+   "Filename": "general.bat",
+   "Current": false,
+   "Score": 86.35164835164835,
+   "HasScore": true
+  }
+ ],
+ "tg": {
+  "on": true
+ },
+ "theme": "dark",
+ "updates": {
+  "zapret": false,
+  "zpui": false
+ },
+ "version": "2.1.5",
+ "autoInstallUpdates": false,
+ "powerSaving": false
+}

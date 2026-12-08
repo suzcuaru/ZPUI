@@ -124,6 +124,16 @@ func killEngine() {
 	}
 }
 
+// StopEngineForExit гасит процессы движка и выгружает драйверы WinDivert.
+// Остановку служб движка делает вызывающий код (SCM) до вызова: taskkill
+// живого процесса при живой записи службы SCM воспринимает как краш.
+// Загруженный драйвер переживает смерть winws и держит файлы установки,
+// поэтому полный выход обязан его выгрузить.
+func StopEngineForExit() {
+	killEngine()
+	StopWinDivertDrivers()
+}
+
 // engineAlive — жив ли хоть один процесс движка (winws2.exe или winws.exe).
 func engineAlive() bool {
 	for _, exe := range engineTasks() {
@@ -178,41 +188,55 @@ func engineEssentialFiles(cfg *config.Config) []string {
 // (стартовая проверка целостности приложения использует тот же список).
 func EssentialFiles(cfg *config.Config) []string { return engineEssentialFiles(cfg) }
 
-func engineDetectVersion(cfg *config.Config) string {
-	if v := components.ReadVersionAt(cfg.GetZapretPath()); v != "" {
-		return v
+// localVersionFromServiceBat — версия, которую объявляет сам комплект:
+// строка LOCAL_VERSION в service.bat папки запрета ("" — нет файла/строки).
+func localVersionFromServiceBat(cfg *config.Config) string {
+	data, err := os.ReadFile(filepath.Join(cfg.GetZapretPath(), "service.bat"))
+	if err != nil {
+		return ""
 	}
-	svcFile := filepath.Join(cfg.GetZapretPath(), "service.bat")
-	if data, err := os.ReadFile(svcFile); err == nil {
-		for _, line := range strings.Split(string(data), "\n") {
-			t := strings.TrimSpace(line)
-			if t == "" {
-				continue
-			}
-			upper := strings.ToUpper(t)
-			if strings.HasPrefix(upper, "REM ") || strings.HasPrefix(upper, "::") || strings.HasPrefix(t, "#") {
-				continue
-			}
-			if strings.Contains(upper, "LOCAL_VERSION") {
-				parts := strings.SplitN(t, "=", 2)
-				if len(parts) == 2 {
-					v := strings.TrimSpace(parts[1])
-					if idx := strings.Index(v, "&"); idx >= 0 {
-						v = v[:idx]
-					}
-					v = strings.Trim(strings.TrimSpace(v), `"`)
-					if v != "" {
-						return v
-					}
+	for _, line := range strings.Split(string(data), "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" {
+			continue
+		}
+		upper := strings.ToUpper(t)
+		if strings.HasPrefix(upper, "REM ") || strings.HasPrefix(upper, "::") || strings.HasPrefix(t, "#") {
+			continue
+		}
+		if strings.Contains(upper, "LOCAL_VERSION") {
+			parts := strings.SplitN(t, "=", 2)
+			if len(parts) == 2 {
+				v := strings.TrimSpace(parts[1])
+				if idx := strings.Index(v, "&"); idx >= 0 {
+					v = v[:idx]
+				}
+				v = strings.Trim(strings.TrimSpace(v), `"`)
+				if v != "" {
+					return v
 				}
 			}
 		}
 	}
+	return ""
+}
+
+// detectEngineVersion — версия установленного комплекта. Источник истины —
+// сам комплект (LOCAL_VERSION service.bat); version.txt (каталог компонентов)
+// — фолбэк, затем ENGINE_VERSION, затем "unknown".
+func detectEngineVersion(cfg *config.Config) string {
+	if v := localVersionFromServiceBat(cfg); v != "" {
+		return v
+	}
+	if v := components.ReadVersionAt(cfg.GetZapretPath()); v != "" {
+		return v
+	}
 	if b, err := os.ReadFile(filepath.Join(cfg.GetZapretPath(), "ENGINE_VERSION")); err == nil {
-		v := strings.TrimSpace(string(b))
-		if v != "" {
+		if v := strings.TrimSpace(string(b)); v != "" {
 			return v
 		}
 	}
 	return "unknown"
 }
+
+func engineDetectVersion(cfg *config.Config) string { return detectEngineVersion(cfg) }

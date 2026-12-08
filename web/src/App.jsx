@@ -186,11 +186,28 @@ export default function App() {
     setAuthState('none');
   }, []);
 
+  // Запомненное устройство: пока учётной записи нет, пробуем войти по
+  // секрету, выданному сервером после прошлого входа, и только потом
+  // показываем форму/предложение входа.
+  const deviceLoginTriedRef = useRef(false);
   useEffect(() => {
     if (!startupDone) return;
     api('GET', '/api/config').then((c) => {
       setAuthEnabled(c ? c.authorization_enabled === true : false);
     });
+    if (deviceLoginTriedRef.current) {
+      refreshAuth();
+      return;
+    }
+    deviceLoginTriedRef.current = true;
+    // Автовход не блокирует отрисовку состояния: форма/офлайн-статус
+    // появляются сразу, при успехе состояние аккаунта обновляется ещё раз.
+    (async () => {
+      const srv = await api('GET', '/api/server/status').catch(() => null);
+      if (!srv || srv.error || srv.account_set === true) return;
+      const res = await api('POST', '/api/account/device-login').catch(() => null);
+      if (res && !res.error) refreshAuth();
+    })();
     refreshAuth();
   }, [startupDone, refreshAuth]);
 

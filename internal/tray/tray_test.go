@@ -5,8 +5,6 @@ package tray
 import (
 	"encoding/binary"
 	"testing"
-
-	"golang.org/x/sys/windows"
 )
 
 // buildTestICO собирает .ico-контейнер с заданными кадрами (w,h,bpp).
@@ -126,106 +124,61 @@ func TestEngineStateLabel(t *testing.T) {
 	}
 }
 
-// TestMenuItems — состав и подписи нативного меню: 4 пункта + разделитель,
-// «Открыть» — default, язык приложения выбирает словарь.
-func TestMenuItems(t *testing.T) {
-	ru := menuItems("ru")
-	wantRu := []string{"Открыть ZPUI", "Перезапустить", "", "Выход", "Полный выход"}
-	if len(ru) != len(wantRu) {
-		t.Fatalf("ru items: %d", len(ru))
-	}
-	for i, it := range ru {
-		if it.Label != wantRu[i] {
-			t.Errorf("ru[%d] label: %q, want %q", i, it.Label, wantRu[i])
-		}
-	}
-	if !ru[0].Default || ru[0].ID != menuCmdOpen {
-		t.Fatalf("first item must be default Open: %+v", ru[0])
-	}
-	if ru[2].ID != 0 {
-		t.Fatalf("third item must be separator: %+v", ru[2])
-	}
+type fakeWindowController struct{ shows, hides int }
 
-	en := menuItems("en")
-	wantEn := []string{"Open ZPUI", "Restart", "", "Quit", "Full exit"}
-	for i, it := range en {
-		if it.Label != wantEn[i] {
-			t.Errorf("en[%d] label: %q, want %q", i, it.Label, wantEn[i])
-		}
-	}
-	// Неизвестный язык — русский (дефолт).
-	if menuItems("fr")[0].Label != wantRu[0] {
-		t.Fatal("unknown lang must fall back to ru")
-	}
-}
+func (f *fakeWindowController) GetCachedResourcePercent() int { return -1 }
+func (f *fakeWindowController) EngineState() string           { return "stopped" }
+func (f *fakeWindowController) ShuttingDown() bool             { return false }
+func (f *fakeWindowController) ShowWindow()                    { f.shows++ }
+func (f *fakeWindowController) HideWindow()                    { f.hides++ }
 
-// TestMenuActionMapping — маппинг id пункта меню → действие.
-func TestMenuActionMapping(t *testing.T) {
-	cases := map[uint32]string{
-		menuCmdOpen:       "open",
-		menuCmdRestart:    "restart",
-		menuCmdQuitSimple: "quit_simple",
-		menuCmdQuitFull:   "quit_full",
-		0:                 "", // разделитель
-		99:                "", // неизвестный id
-	}
-	for id, want := range cases {
-		if got := menuAction(id); got != want {
-			t.Errorf("menuAction(%d): got %q, want %q", id, got, want)
-		}
-	}
-	// Каждому не-разделителю пунктов меню отвечает известное действие.
-	for _, it := range menuItems("ru") {
-		if it.ID == 0 {
-			continue
-		}
-		if menuAction(it.ID) == "" {
-			t.Errorf("menu item %q has no action", it.Label)
-		}
-	}
-}
-
-// TestHandoffIconState — чистая логика handoff: плагин запущен → своя иконка
-// снимается; закрыт → возвращается; changed=false — Shell_NotifyIcon не
-// дёргаем (не спамить при неизменном состоянии).
-func TestHandoffIconState(t *testing.T) {
+// Решение ЛКМ-тоггла — по фактическому состоянию окна: показанное прячется,
+// скрытое и свёрнутое показывается, окна нет — ничего.
+func TestWindowToggleCmd(t *testing.T) {
 	cases := []struct {
-		plugin, up, exe bool
-		wantUp, change  bool
+		name       string
+		st         mainWindowState
+		show, hide bool
 	}{
-		{plugin: true, up: true, wantUp: false, change: true},           // плагин встал — снять свою
-		{plugin: true, up: false, wantUp: false, change: false},         // уже снята — не трогать
-		{plugin: false, up: true, wantUp: true, change: false},          // своя стоит — не трогать
-		{plugin: false, up: false, wantUp: true, change: true},          // плагин ушёл — вернуть
-		{plugin: false, up: false, exe: true, wantUp: false, change: false}, // компонента установлена — свой значок не возвращаем
-		{plugin: false, up: true, exe: true, wantUp: false, change: true},   // компонента установлена — снять остаток
+		{"окна нет", mainWindowState{}, false, false},
+		{"показано — скрыть", mainWindowState{found: true, visible: true}, false, true},
+		{"свёрнуто — показать", mainWindowState{found: true, visible: true, minimised: true}, true, false},
+		{"скрыто — показать", mainWindowState{found: true}, true, false},
 	}
-	for i, c := range cases {
-		want, changed := handoffIconState(c.plugin, c.up, c.exe)
-		if want != c.wantUp || changed != c.change {
-			t.Errorf("case %d (plugin=%v up=%v exe=%v): got (%v,%v), want (%v,%v)",
-				i, c.plugin, c.up, c.exe, want, changed, c.wantUp, c.change)
+	for _, c := range cases {
+		show, hide := windowToggleCmd(c.st)
+		if show != c.show || hide != c.hide {
+			t.Errorf("%s: show=%v hide=%v, хотим show=%v hide=%v", c.name, show, hide, c.show, c.hide)
 		}
 	}
 }
 
-// TestTrayInstanceRunning — детект по реальному kernel-мьютексу: создали →
-// жив, закрыли последний хендл → объекта нет.
-func TestTrayInstanceRunning(t *testing.T) {
-	name := `Local\ZPUI-Tray-Instance-Test-5f3a`
-	if trayInstanceRunning(name) {
-		t.Fatal("absent mutex must not be reported running")
+// Тоггл идёт через контроллер (события окна и флаг видимости остаются
+// честными); нативный путь — только запасной выход без контроллера.
+func TestApplyWindowToggleUsesController(t *testing.T) {
+	c := &fakeWindowController{}
+	native := 0
+	show, hide := func() { native++ }, func() { native++ }
+
+	applyWindowToggle(c, mainWindowState{found: true, visible: true}, show, hide)
+	applyWindowToggle(c, mainWindowState{found: true}, show, hide)
+	if c.hides != 1 || c.shows != 1 || native != 0 {
+		t.Fatalf("контроллер: shows=%d hides=%d native=%d, хотим 1/1/0", c.shows, c.hides, native)
 	}
-	p, _ := windows.UTF16PtrFromString(name)
-	h, err := windows.CreateMutex(nil, false, p)
-	if err != nil || h == 0 {
-		t.Fatalf("CreateMutex: %v", err)
+
+	applyWindowToggle(nil, mainWindowState{found: true, visible: true}, show, hide)
+	applyWindowToggle(nil, mainWindowState{found: true}, show, hide)
+	if native != 2 {
+		t.Fatalf("без контроллера нативный выход: %d, хотим 2", native)
 	}
-	if !trayInstanceRunning(name) {
-		t.Error("created mutex must be detected")
-	}
-	windows.CloseHandle(h)
-	if trayInstanceRunning(name) {
-		t.Error("closed mutex must not be detected")
+
+	applyWindowToggle(nil, mainWindowState{}, show, hide)
+	if native != 2 {
+		t.Fatalf("окна нет — ничего не делать, native=%d", native)
 	}
 }
+
+// Нативное меню ПКМ и handoff-плагин выведены (спека foldin 07.12):
+// тесты TestMenuItems/TestMenuActionMapping/TestHandoffIconState/
+// TestTrayInstanceRunning удалены вместе с кодом. Действия панели — в
+// pipe-мосте (internal/traybridge), у иконки остались ЛКМ/ПКМ-тогглы.

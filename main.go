@@ -32,6 +32,7 @@ import (
 	"zpui/internal/power"
 	"zpui/internal/singleinstance"
 	"zpui/internal/tray"
+	"zpui/internal/traypanel"
 	"zpui/internal/xboxdns"
 	"zpui/internal/zapret"
 	"zpui/internal/zsvc"
@@ -96,6 +97,7 @@ var (
 	flHidden       = flag.Bool("hidden", false, "запуск с окном в трее (задача автозапуска)")
 	flTray         = flag.Bool("tray", false, "алиас -hidden")
 	flRunStartTask = flag.Bool("run-start-task", false, "релей автозапуска: скрыто запустить задачу ZPUI-Start и выйти")
+	flTrayPanel    = flag.Bool("traypanel", false, "режим панели трея: только окно 350x450 (второй процесс ZPUI.exe), без основного приложения")
 )
 
 // runDiag — ZPUI.exe -diag: проверка окружения в консоль без GUI и без админа.
@@ -294,6 +296,12 @@ func main() {
 		return
 	}
 
+	// Панель трея — второй процесс того же exe: без UAC-флоу, без
+	// singleinstance-мьютекса приложения и без внутренних серверов.
+	if *flTrayPanel {
+		os.Exit(traypanel.Run())
+	}
+
 	executil.SetProcessAppID("ZPUI")
 
 	exePath, err := os.Executable()
@@ -378,8 +386,8 @@ func main() {
 	// Ручной запуск всегда открывает окно.
 	app.SetStartHidden(startHidden)
 
-	// Создаём tray (контроллер = app, управляет окном через Wails runtime).
-	// exeDir нужен handoff-циклу: плагин умер/не запущен → перезапуск.
+	// Создаём tray (контроллер = app, тултип по данным app). exeDir нужен
+	// ПКМ-спавну панели (ZPUI.exe --traypanel).
 	trayApp := tray.New(cfg, logMgr, app, version, trayIcon, exeDir)
 	go func() {
 		runtime.LockOSThread()
@@ -389,22 +397,6 @@ func main() {
 			}
 		}()
 		trayApp.Run()
-	}()
-
-	// Модуль авто-режима SMART (компонент smarttune, exe): установлен —
-	// запускаем detached чуть позже старта (спека 2026-12-07-smarttune-auto-module).
-	// Нет exe — авто-режима нет, всё остальное работает как раньше.
-	go func() {
-		time.Sleep(30 * time.Second)
-		smExe := filepath.Join(exeDir, "components", "smarttune", "ZPUI-SmartTune.exe")
-		if _, err := os.Stat(smExe); err != nil {
-			return
-		}
-		if err := executil.DetachedCmd(smExe).Start(); err != nil {
-			logMgr.Warn("smarttune", "module launch: "+err.Error())
-		} else {
-			logMgr.Info("smarttune", "auto-mode module launched")
-		}
 	}()
 
 	// Готовим embedded assets для Wails

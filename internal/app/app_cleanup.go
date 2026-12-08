@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
+	"zpui/internal/executil"
 	"zpui/internal/updater"
 )
 
@@ -34,15 +36,8 @@ var knownComponents = map[string][]string{
 	// Браузерное расширение: подписанный пакет (без exe), чистильщик не должен
 	// его стирать как «неизвестный» — иначе установка в браузеры ломалась.
 	"extension": {"zpui-extension.crx"},
-	// Трей-плагин (тонкий клиент ZPUI-Tray.exe): чистка 06.12 стирала папку
-	// как «неизвестный компонент» сразу после установки — автозапуск поднимал
-	// exe, чистильщик удалял файлы (4-й случай вайтулиста после
-	// service/wintun/tgproxy).
-	"tray": {"ZPUI-Tray.exe", "index.html", "version.txt"},
-	// Правила авто-тюнера SMART (данные, без exe; 5-й случай вайтлиста):
-	// встроенный в exe дефолт — фолбэк, установленный rules.json компонента
-	// чистильщик стирать не должен.
-	"smarttune": {"ZPUI-SmartTune.exe", "rules.json", "version.txt"},
+	// tray/smarttune — выведенные компоненты (foldin 07.12): папки у
+	// пользователей сносит чистильщик как «неизвестные» — ЦЕЛЕВОЕ поведение.
 }
 
 // versionFolderRe — имя папки-версии вида «1.6.3» (остатки старого бага
@@ -70,6 +65,10 @@ func (a *App) runStartupCleanup() {
 	}
 	a.cleanTempFiles(exeDir)
 	a.cleanTempFiles(filepath.Join(exeDir, "components"))
+
+	// До чистки папок: запущенный модуль старой установки держит свой exe,
+	// папка выведенного компонента иначе не удалится до следующего старта.
+	a.killOrphanModules()
 
 	if a.startupLog != nil {
 		a.startupLog.Write("CLEANUP", "Проверка целостности exe-файлов...")
@@ -100,6 +99,20 @@ func (a *App) runStartupCleanup() {
 
 	if a.startupLog != nil {
 		a.startupLog.Write("BOOT", "Инициализация завершена")
+	}
+}
+
+// killOrphanModules — добивание exe-модулей выведенных компонентов прошлых
+// сессий (спека foldin 07.12): осиротевшие ZPUI-SmartTune.exe/ZPUI-Tray.exe
+// переживали рестарт приложения (родитель мёртв). Best-effort taskkill /IM:
+// наши образы — ZPUI.exe, панель (--traypanel) — тоже ZPUI.exe, чужие
+// образы по построению задеть нельзя. Transient-мера: через пару релизов
+// (когда процессов старых установок не останется) можно убрать.
+func (a *App) killOrphanModules() {
+	for _, img := range []string{"ZPUI-SmartTune.exe", "ZPUI-Tray.exe"} {
+		if _, err := executil.RunWithTimeout(10*time.Second, "taskkill", "/IM", img, "/F"); err == nil {
+			a.log.Warn("cleanup", "orphan module killed: "+img)
+		}
 	}
 }
 

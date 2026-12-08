@@ -54,6 +54,7 @@ var protectedUserRel = []string{
 	"domains.txt",
 	"dns-system.json",
 	"dns-user.json",
+	"smart.json",
 	"zapret/lists/list-general-user.txt",
 	"zapret/lists/list-exclude-user.txt",
 	"zapret/lists/ipset-exclude-user.txt",
@@ -127,6 +128,9 @@ func isUserPath(rel string) bool {
 		"skip-resources.txt", "skip-resources-system.txt", "domains.txt", "exclusions-server.txt",
 		// DNS 2.0: системный список ведёт сервер, пользовательский - юзер.
 		"dns-system.json", "dns-user.json",
+		// Память конструктора SMART (настройки, реестр сборок, инвентарь,
+		// сводка тюнера) — обновление/переустановка её не стирает.
+		"smart.json",
 		// Пользовательские списки zapret: не распаковываются вовсе (плейсхолдеры
 		// пакета не должны даже на миг затирать содержимое — возвращает их
 		// Restore, но не распаковывать надёжнее).
@@ -150,7 +154,11 @@ func isUserPath(rel string) bool {
 // KillApps гасит приложение, движок, мост Telegram и трей-плагин (без
 // вопросов, как NSI-обновлятор); плагин поднимется автозапуском приложения.
 // smarttune exe (модуль авто-режима) гасится в KillApps наравне с остальными.
+// Служба движка останавливается ДО taskkill winws (T7.3): принудительная
+// смерть процесса при живой записи службы — SCM-recovery поднимает движок
+// через 60 с поверх распаковки нового пакета.
 func KillApps() {
+	zapret.StopEngineServicesForMaintenance()
 	for _, img := range []string{"ZPUI.exe", "winws2.exe", "winws.exe", "ZPUI-TgProxy.exe", "ZPUI-Tray.exe", "ZPUI-SmartTune.exe"} {
 		cmd := exec.Command("taskkill", "/IM", img, "/F")
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
@@ -226,10 +234,10 @@ func extractOnce(f *zip.File, dst string) error {
 }
 
 // payloadTree — список файлов нужной битности из пакета.
-func payloadTree(p *Payload, archPrefix string) (main, wintun, service, tgproxy, tray, smarttune, zapret, root []*zip.File, err error) {
+func payloadTree(p *Payload, archPrefix string) (main, wintun, service, tgproxy, zapret, root []*zip.File, err error) {
 	r, err := zip.NewReader(p.Reader, p.Size)
 	if err != nil {
-		return nil, nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("битый пакет: %w", err)
+		return nil, nil, nil, nil, nil, nil, fmt.Errorf("битый пакет: %w", err)
 	}
 	for _, f := range r.File {
 		name := filepath.ToSlash(filepath.Clean(f.Name))
@@ -260,14 +268,6 @@ func payloadTree(p *Payload, archPrefix string) (main, wintun, service, tgproxy,
 			if strings.HasPrefix(rel, "components/extension/") && !f.FileInfo().IsDir() {
 				tgproxy = append(tgproxy, f)
 			}
-			// tray — тонкий клиент ZPUI-Tray.exe + панель (components/tray/).
-			if strings.HasPrefix(rel, "components/tray/") && !f.FileInfo().IsDir() {
-				tray = append(tray, f)
-			}
-			// smarttune — правила авто-тюнера (данные, без exe).
-			if strings.HasPrefix(rel, "components/smarttune/") && !f.FileInfo().IsDir() {
-				smarttune = append(smarttune, f)
-			}
 		case rel == "zapret" || strings.HasPrefix(rel, "zapret/"):
 			if !f.FileInfo().IsDir() {
 				zapret = append(zapret, f)
@@ -278,7 +278,7 @@ func payloadTree(p *Payload, archPrefix string) (main, wintun, service, tgproxy,
 			}
 		}
 	}
-	return main, wintun, service, tgproxy, tray, smarttune, zapret, root, nil
+	return main, wintun, service, tgproxy, zapret, root, nil
 }
 
 // keepCRX — оставить уже установленный пакет плагина: пакет из установщика
@@ -300,44 +300,6 @@ func keepCRX(dst string, f *zip.File) bool {
 	}
 	want, err := extension.ReadVersionBytes(data)
 	if err != nil || want == "" {
-		return false
-	}
-	return updater.CompareVersions(want, have) < 0
-}
-
-// payloadComponentVersion — версия ресурсного компонента из payload
-// (version.txt в его папке); "" — записи в пакете нет.
-func payloadComponentVersion(files []*zip.File, archPrefix, compDir string) string {
-	want := compDir + "/" + components.VersionFile
-	for _, f := range files {
-		if relPath(f, archPrefix) != want {
-			continue
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return ""
-		}
-		data, err := io.ReadAll(io.LimitReader(rc, 1<<20))
-		rc.Close()
-		if err != nil {
-			return ""
-		}
-		return strings.TrimSpace(string(data))
-	}
-	return ""
-}
-
-// keepComponentNewer — гард даунгрейда дискового ресурсного компонента
-// (smarttune; повторяет keepCRX плагина и анти-даунгрейд zapret): установленная
-// version.txt НОВЕЕ версии из payload → папку на диске не сносим и не
-// перезаписываем. Без version.txt хотя бы с одной стороны гард не срабатывает.
-func keepComponentNewer(dir, compDir string, files []*zip.File, archPrefix string) bool {
-	have := components.ReadVersionAt(filepath.Join(dir, filepath.FromSlash(compDir)))
-	if have == "" {
-		return false
-	}
-	want := payloadComponentVersion(files, archPrefix, compDir)
-	if want == "" {
 		return false
 	}
 	return updater.CompareVersions(want, have) < 0
@@ -370,9 +332,7 @@ func payloadHasFile(files []*zip.File, archPrefix, rel string) bool {
 
 // payloadComponentDirs — какие подпапки components/ есть в пакете: сносим
 // и перезаписываем только их; tgproxy-группа смешанная (там же extension).
-// Для smarttune снос условный: установленная версия новее комплектной
-// переживает установку (см. keepComponentNewer).
-func payloadComponentDirs(archPrefix string, wintun, service, tgproxy, tray, smarttune []*zip.File) []string {
+func payloadComponentDirs(archPrefix string, wintun, service, tgproxy []*zip.File) []string {
 	seen := map[string]bool{}
 	for range wintun {
 		seen["wintun"] = true
@@ -387,14 +347,8 @@ func payloadComponentDirs(archPrefix string, wintun, service, tgproxy, tray, sma
 		}
 		seen["tgproxy"] = true
 	}
-	for range tray {
-		seen["tray"] = true
-	}
-	for range smarttune {
-		seen["smarttune"] = true
-	}
 	var out []string
-	for _, name := range []string{"extension", "service", "smarttune", "tgproxy", "tray", "wintun"} {
+	for _, name := range []string{"extension", "service", "tgproxy", "wintun"} {
 		if seen[name] {
 			out = append(out, name)
 		}
@@ -430,7 +384,7 @@ func runningUnderWOW64() bool {
 // установленной (zapretKeepVer).
 func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret bool, zapretKeepVer string) error {
 	prefix := hostArchPrefix()
-	mainFiles, wintun, serviceFiles, tgproxyFiles, trayFiles, smarttuneFiles, zapret, root, err := payloadTree(p, prefix)
+	mainFiles, wintun, serviceFiles, tgproxyFiles, zapret, root, err := payloadTree(p, prefix)
 	if err != nil {
 		return err
 	}
@@ -446,16 +400,9 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 		zapret = nil
 	}
 
-	// Правила тюнера: компонент мог обновиться из канала обновлений до версии
-	// новее комплектной — тогда папка переживает установку нетронутой.
-	smarttuneKeep := keepComponentNewer(dir, "components/smarttune", smarttuneFiles, prefix)
-	if smarttuneKeep && step != nil {
-		step("", -1, "правила тюнера оставлены — в пакете версия старее")
-	}
-
 	// Плагин браузера: решение даунгрейд-гарда — ДО сноса components/
 	// (иначе папка уже пуста, версия с диска нечитаема и гард всегда
-	// проигрывает payload'у). Папка переживает установку целиком, как smarttune.
+	// проигрывает payload'у). Папка переживает установку целиком.
 	var crxEntry *zip.File
 	for _, f := range tgproxyFiles {
 		if filepath.ToSlash(relPath(f, prefix)) == "components/extension/"+extension.File {
@@ -468,7 +415,7 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 		step("", -1, "плагин браузера оставлен — в пакете версия старее")
 	}
 
-	total := len(mainFiles) + len(wintun) + len(tgproxyFiles) + len(trayFiles) + len(smarttuneFiles) + len(zapret) + 1
+	total := len(mainFiles) + len(wintun) + len(tgproxyFiles) + len(zapret) + 1
 	done := 0
 	report := func(base, from, to float64) {
 		if step != nil {
@@ -492,11 +439,8 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 	// Снос только известных компонентов payload'а (Ф2): пользовательские и
 	// неизвестные подпапки components/ переживают установку, а установленные
 	// компоненты, которых в пакете нет (сборка моста не удалась), сохраняются.
-	// smarttune и extension при сработавшем гарде даунгрейда из сноса исключены.
-	for _, name := range payloadComponentDirs(prefix, wintun, serviceFiles, tgproxyFiles, trayFiles, smarttuneFiles) {
-		if name == "smarttune" && smarttuneKeep {
-			continue
-		}
+	// extension при сработавшем гарде даунгрейда из сноса исключён.
+	for _, name := range payloadComponentDirs(prefix, wintun, serviceFiles, tgproxyFiles) {
 		if name == "extension" && extensionKeep {
 			continue
 		}
@@ -535,23 +479,6 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 	// не было в пакете — из VERSIONINFO exe). Best-effort.
 	_ = components.EnsureFromVersionInfo(filepath.Join(dir, "components", "service"), "ZPUI-Service.exe")
 	_ = components.EnsureFromVersionInfo(filepath.Join(dir, "components", "tgproxy"), "ZPUI-TgProxy.exe")
-	_ = components.EnsureFromVersionInfo(filepath.Join(dir, "components", "tray"), "ZPUI-Tray.exe")
-
-	// Трей-компонент: exe может держать запущенный ZPUI-Tray.exe — занятое
-	// не ломает установку, обновит приложение (рестарт компонента).
-	for _, f := range trayFiles {
-		rel := relPath(f, prefix)
-		if rel == "" {
-			continue
-		}
-		if err := extractOne(f, filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
-			if step != nil {
-				step("", -1, "файл трея занят, пропущен — обновит приложение")
-			}
-		}
-		done++
-		report(0.10, float64(done), 0.72)
-	}
 
 	// Мост Telegram и браузерный плагин: обычно не запущены в момент
 	// установки (KillApps), но если файл занят — не ломаем установку,
@@ -571,22 +498,6 @@ func extractTree(p *Payload, dir string, step Step, uninstallExe, withZapret boo
 		if err := extractOne(f, filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
 			if step != nil {
 				step("", -1, "файл моста Telegram занят, пропущен — обновит приложение")
-			}
-		}
-		done++
-		report(0.10, float64(done), 0.72)
-	}
-
-	// Правила тюнера SMART: данные без exe — заняться не могут, но при
-	// сработавшем гарде даунгрейда не распаковываются вовсе.
-	for _, f := range smarttuneFiles {
-		rel := relPath(f, prefix)
-		if rel == "" || smarttuneKeep {
-			continue
-		}
-		if err := extractOne(f, filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
-			if step != nil {
-				step("", -1, "файл правил тюнера не записан: "+err.Error())
 			}
 		}
 		done++
@@ -740,7 +651,7 @@ func InstallFresh(p *Payload, dir, ver string, clean, desktop, startMenu bool, s
 	}()
 
 	keepVer := zapretVersionFromDir(dir)
-	var keptDir, keptTuner string
+	var keptDir string
 	if clean {
 		if payVer, _ := payloadZapretVersion(p); keepVer != "" && payVer != "" && !updater.IsNewer(payVer, keepVer) {
 			kept := filepath.Join(dir, "zapret.keep")
@@ -751,16 +662,6 @@ func InstallFresh(p *Payload, dir, ver string, clean, desktop, startMenu bool, s
 			}
 		} else {
 			keepVer = ""
-		}
-		// Тюнер SMART: установленная версия новее комплектной переживает и
-		// чистую переустановку — та же схема «в сторону и обратно», что у
-		// zapret.keep. Папка-гард — в корне установки: components/ сносится
-		// RemoveInstallation целиком.
-		if smarttuneKeepFor(p, dir) {
-			kept := filepath.Join(dir, "smarttune.keep")
-			if os.Rename(filepath.Join(dir, "components", "smarttune"), kept) == nil {
-				keptTuner = kept
-			}
 		}
 		if step != nil {
 			step("Удаление предыдущей копии…", 0.05, "")
@@ -781,13 +682,6 @@ func InstallFresh(p *Payload, dir, ver string, clean, desktop, startMenu bool, s
 		// больше не нужна: сохранённая (новее) становится каноничной.
 		_ = os.RemoveAll(filepath.Join(dir, "zapret"))
 		_ = os.Rename(keptDir, filepath.Join(dir, "zapret"))
-	}
-	if keptTuner != "" {
-		// Комплектные правила из payload уступают место сохранённой (новее)
-		// версии компонента.
-		_ = os.RemoveAll(filepath.Join(dir, "components", "smarttune"))
-		_ = os.MkdirAll(filepath.Join(dir, "components"), 0o755)
-		_ = os.Rename(keptTuner, filepath.Join(dir, "components", "smarttune"))
 	}
 	if step != nil {
 		step("Ярлыки и реестр…", 0.90, "")
@@ -1183,52 +1077,11 @@ var zapretUserLists = []string{
 
 // payloadHasZapret — пакет содержит дерево zapret (Setup несёт, обновлятор нет).
 func payloadHasZapret(p *Payload) bool {
-	_, _, _, _, _, _, zapret, _, err := payloadTree(p, hostArchPrefix())
+	_, _, _, _, zapret, _, err := payloadTree(p, hostArchPrefix())
 	if err != nil {
 		return false
 	}
 	return len(zapret) > 0
-}
-
-// payloadSmarttuneVersion — версия правил тюнера в пакете
-// (components/smarttune/version.txt дерева нужной битности).
-func payloadSmarttuneVersion(p *Payload) (string, error) {
-	r, err := zip.NewReader(p.Reader, p.Size)
-	if err != nil {
-		return "", err
-	}
-	want := hostArchPrefix() + "components/smarttune/" + components.VersionFile
-	for _, f := range r.File {
-		if f.FileInfo().IsDir() {
-			continue
-		}
-		if filepath.ToSlash(filepath.Clean(f.Name)) != want {
-			continue
-		}
-		src, err := f.Open()
-		if err != nil {
-			return "", err
-		}
-		defer src.Close()
-		data, err := io.ReadAll(src)
-		if err != nil {
-			return "", err
-		}
-		return strings.TrimSpace(string(data)), nil
-	}
-	return "", nil
-}
-
-// smarttuneKeepFor — нужен ли гард даунгрейда при ЧИСТОЙ переустановке:
-// установленная version.txt новее комплектной → папку уносим в сторону
-// (smarttune.keep в корне установки) и возвращаем после распаковки.
-func smarttuneKeepFor(p *Payload, dir string) bool {
-	paySmt, _ := payloadSmarttuneVersion(p)
-	if paySmt == "" {
-		return false
-	}
-	have := components.ReadVersionAt(filepath.Join(dir, "components", "smarttune"))
-	return have != "" && updater.CompareVersions(paySmt, have) < 0
 }
 
 // payloadZapretVersion — версия запрета в пакете (x86/x64/zapret/service.bat).

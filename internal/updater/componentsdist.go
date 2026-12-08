@@ -21,7 +21,7 @@ import (
 const BuildTargetFull = "full"
 
 // buildTargets — цели в порядке вызова build.bat.
-var buildTargets = []string{"app", "tray", "tgproxy", "service", "extension"}
+var buildTargets = []string{"app", "tgproxy", "service", "extension"}
 
 // BuildTargets — список компонентных целей (для сообщения об ошибке).
 func BuildTargets() []string {
@@ -52,7 +52,7 @@ func ResolveBuildTarget(arg string) (string, error) {
 
 // ComponentDistSpec — раскладка компонентной сборки.
 type ComponentDistSpec struct {
-	ID       string // цель: app|tray|tgproxy|service|extension
+	ID       string // цель: app|tgproxy|service|extension
 	Version  string
 	DistDir  string // <repo>/dist/components/<id>/<ver> (у app — components/app)
 	Artifact string // основной артефакт цели
@@ -62,7 +62,6 @@ type ComponentDistSpec struct {
 // (ZPUI.exe x64 и ZPUI-x86.exe) — основной ZPUI.exe.
 var componentArtifacts = map[string]string{
 	"app":       "ZPUI.exe",
-	"tray":      "ZPUI-Tray.exe",
 	"tgproxy":   "ZPUI-TgProxy.exe",
 	"service":   "ZPUI-Service.exe",
 	"extension": "zpui-extension.crx",

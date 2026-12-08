@@ -47,9 +47,11 @@ func (a *App) autoSwitchTick(ok, total int) {
 		a.autoSwitchMu.Unlock()
 		return
 	}
-	// Идёт подбор (prep/свип/финал/хвост) или проверка стратегий — движок
-	// сам перебирает варианты; движок не работает — сменить нечего и не на чем.
-	if a.selectionRunning.Load() || a.zapret.IsAutoTestRunning() || a.zapret.GetStatus() != zapret.StatusRunning {
+	// Идёт подбор (prep/свип/финал/хвост), проверка стратегий или тюнер
+	// SMART — движок сам перебирает варианты (замеры тюнера перестанавливают
+	// службу под кандидатов: низкая доступность при них — не вина стратегии);
+	// движок не работает — сменить нечего и не на чем.
+	if a.selectionRunning.Load() || a.zapret.IsAutoTestRunning() || a.smartTuneRunning() || a.zapret.GetStatus() != zapret.StatusRunning {
 		a.autoSwitchMu.Unlock()
 		return
 	}
@@ -100,7 +102,7 @@ func (a *App) autoSwitchConfirmSeries(from, best string, score, avail, threshold
 		case <-time.After(autoSwitchConfirmGap):
 		}
 		// Пользователь запустил подбор/проверку — вмешиваться нельзя.
-		if a.selectionRunning.Load() || a.zapret.IsAutoTestRunning() || a.zapret.GetStatus() != zapret.StatusRunning {
+		if a.selectionRunning.Load() || a.zapret.IsAutoTestRunning() || a.smartTuneRunning() || a.zapret.GetStatus() != zapret.StatusRunning {
 			a.log.Info("autoswitch", "confirm: идёт подбор/движок не работает — серия остановлена")
 			return
 		}
@@ -142,9 +144,9 @@ func (a *App) autoSwitchProbe() float64 {
 // autoSwitchApply — сама смена: лучшая стратегия, журнал/история/тост и одна
 // штатная проверка под новой стратегией (эта — уже в графике).
 func (a *App) autoSwitchApply(from, best string, score, avail float64) {
-	// Страховка: серия стартовала до подбора, а применяется уже во время него.
-	if a.selectionRunning.Load() {
-		a.log.Warn("autoswitch", "apply suppressed: strategy selection is running")
+	// Страховка: серия стартовала до подбора/тюнера, а применяется уже во время.
+	if a.selectionRunning.Load() || a.smartTuneRunning() {
+		a.log.Warn("autoswitch", "apply suppressed: strategy selection or SMART tune is running")
 		return
 	}
 	if err := a.zapret.SetStrategy(best); err != nil {

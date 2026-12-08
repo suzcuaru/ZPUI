@@ -13,6 +13,7 @@ var (
 	procGetConsoleWindow = modKernel32.NewProc("GetConsoleWindow")
 	procShowWindow       = modUser32ForConsole.NewProc("ShowWindow")
 	procIsWindowVisible  = modUser32ForConsole.NewProc("IsWindowVisible")
+	procIsIconic         = modUser32ForConsole.NewProc("IsIconic")
 )
 
 func getConsoleHWND() uintptr {

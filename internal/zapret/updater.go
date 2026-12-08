@@ -187,8 +187,7 @@ func (m *Manager) PerformUpdate(progress chan<- UpdateProgress) error {
 	sendProgress(progress, "Restoring state", 80)
 	m.RestoreState(snap)
 
-	ver := detectZapretVersion(m.cfg)
-	m.setVersion(ver)
+	ver := m.applyDetectedVersion()
 	m.log.Info("updater", fmt.Sprintf("Updated to version: %s", ver))
 
 	sendProgress(progress, "Update complete", 100)

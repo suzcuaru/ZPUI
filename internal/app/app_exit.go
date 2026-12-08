@@ -6,7 +6,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
-	"zpui/internal/executil"
+	"zpui/internal/zapret"
 	"zpui/internal/zsvc"
 )
 
@@ -18,9 +18,10 @@ const fullExitServiceTimeout = 15 * time.Second
 // FullExit — честный полный выход (спека tray-plugin-redesign §2.5): гасит
 // всё, что иначе продолжит работать после закрытия окна. Последовательность:
 // svcNotifying("exiting") → zsvc.Stop() (если служба ZPUI установлена;
-// watchdog иначе оживит winws через ~30 с) → стоп службы движка (SCM) и
-// taskkill winws2/winws → keepEngineOnQuit=false → Quit(). Ошибки не fatal:
-// система может быть уже чистой — логируем и продолжаем.
+// watchdog иначе оживит winws через ~30 с) → стоп службы движка (SCM) →
+// StopEngineForExit (taskkill winws2/winws + выгрузка драйверов WinDivert) →
+// keepEngineOnQuit=false → Quit(). Ошибки не fatal: система может быть уже
+// чистой — логируем и продолжаем.
 func (a *App) FullExit() {
 	a.log.Info("app", "Full exit requested")
 	a.svcNotifying("exiting")
@@ -33,12 +34,11 @@ func (a *App) FullExit() {
 		for _, name := range []string{"winws2", "zapret"} {
 			stopSystemService(name)
 		}
-		for _, exe := range []string{"winws2.exe", "winws.exe"} {
-			if err := executil.HiddenCmd("taskkill", "/IM", exe, "/F").Run(); err != nil {
-				a.log.Debug("app", "taskkill "+exe+": "+err.Error())
-			}
-		}
 	}
+	// Процессы движка и драйвер WinDivert: драйвер остаётся в ядре после
+	// смерти winws и держит файлы установки, поэтому без его выгрузки
+	// Program Files\ZPUI «занята» до перезагрузки.
+	zapret.StopEngineForExit()
 
 	a.keepEngineOnQuit.Store(false)
 	a.Quit()

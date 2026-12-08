@@ -111,7 +111,7 @@ func (m *Manager) SetStrategy(filename string) error {
 	// или ручного стопа) — применяем переустановкой службы: запуск дочерним
 	// процессом умирал бы вместе с приложением и подменял режим службы.
 	if serviceExists(engineSvcName(m.cfg)) {
-		if err := m.InstallService(filename); err != nil {
+		if err := m.installService(filename); err != nil {
 			return fmt.Errorf("service reinstall: %w", err)
 		}
 		m.notifyStrategyApplied(filename)
@@ -152,7 +152,7 @@ func (m *Manager) applyStrategy(strategyFile string) error {
 	defer m.applyMu.Unlock()
 
 	if serviceExists(engineSvcName(m.cfg)) {
-		if err := m.InstallService(strategyFile); err != nil {
+		if err := m.installService(strategyFile); err != nil {
 			return err
 		}
 		if strategyFile == "" {

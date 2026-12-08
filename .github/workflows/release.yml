@@ -1,0 +1,104 @@
+name: Release
+
+# Релиз по тегу v* (release-github.bat): те же проверки, что локально
+# (go vet/test, npm build), затем build.bat -> build-project.bat и
+# публикация GitHub Release с собранными артефактами.
+# Установщики с компонентами из соседних проектов собираются локально и
+# выкладываются на сервер через release-server.bat.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install wails + goversioninfo
+        shell: pwsh
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+          go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@latest
+          "$(go env GOPATH)\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $line = Get-Content versions.txt | Where-Object { $_ -match '^\s*zpui\s*=' } | Select-Object -First 1
+          $v = ($line -split '=', 2)[1].Trim()
+          if (-not $v) { Write-Error 'zpui version not found in versions.txt'; exit 1 }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "ZPUI v$v"
+
+      - name: Go vet + test
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Frontend test + build
+        working-directory: web
+        run: |
+          npm install
+          npm test
+          npm run build
+
+      - name: Build app (build.bat)
+        run: build.bat
+
+      - name: Fetch zapret for the installer payload
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $m = Invoke-RestMethod 'https://zpui-life.ru/updates/zapret'
+          $zip = Join-Path $env:TEMP 'zapret-ci.zip'
+          Invoke-WebRequest ("https://zpui-life.ru" + $m.url) -OutFile $zip
+          New-Item -ItemType Directory -Force build\zapret | Out-Null
+          Expand-Archive $zip -DestinationPath build\zapret -Force
+
+      - name: Build project installers (build-project.bat)
+        continue-on-error: true
+        run: build-project.bat
+
+      - name: Release notes from CHANGELOG
+        shell: pwsh
+        run: |
+          .\tools\changelog-section.ps1 -Version '${{ steps.ver.outputs.version }}' -InputPath CHANGELOG.md -OutputPath release-notes.md
+
+      - name: Collect artifacts
+        shell: pwsh
+        run: |
+          $d = 'dist/${{ steps.ver.outputs.version }}'
+          New-Item -ItemType Directory -Force release | Out-Null
+          foreach ($f in 'ZPUI.exe','ZPUI-x86.exe','versions.json','checksums.sha256') {
+            if (Test-Path "$d/$f") { Copy-Item "$d/$f" release }
+          }
+          Get-ChildItem "$d/ZPUI-Setup-*.exe","$d/ZPUI-Update-*.exe" -ErrorAction SilentlyContinue | Copy-Item -Destination release
+          Get-ChildItem release | Format-Table Name, Length
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ZPUI v${{ steps.ver.outputs.version }}
+          body_path: release-notes.md
+          files: release/*
+          fail_on_unmatched_files: false

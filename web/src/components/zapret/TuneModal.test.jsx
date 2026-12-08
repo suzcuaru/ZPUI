@@ -188,6 +188,31 @@ describe('TuneModal: итог «было → стало»', () => {
     expect(screen.queryByText('Запустить Умный подбор')).toBeNull();
   });
 
+  it('новые поля события done (waves, run_id, паспорт) не ломают итог (спека 2026-12-07)', async () => {
+    const app = makeApp();
+    const onApplied = vi.fn();
+    renderModal(app, { onApplied });
+    await screen.findByText('Авто-настройка SMART');
+    window.__tuneEmit('smart_tune:done', {
+      ok: true,
+      applied: true,
+      run_id: 'run-20261207-1607',
+      passport: { id: 'sm-7f3a91c2d4be', created_at: '2026-12-07T16:07:41+03:00', operator: 'PJSC Rostelecom', asn: 'AS12389' },
+      waves: [
+        { wave: 0, attempts: 1, best_score: 86.2 },
+        { wave: 1, attempts: 4, best_score: 89.35 },
+      ],
+      config_before: { version: 'v6', blob_http_fake: false },
+      config_after: { version: 'v6', blob_http_fake: true },
+      blocked: [],
+      blocks_remain: false,
+    });
+    await screen.findByText('Лучший вариант подобран и применён');
+    expect(onApplied).toHaveBeenCalled();
+    expect(document.querySelector('.tune-diff-row')).toBeTruthy();
+    expect(screen.queryByText(/run-20261207/)).toBeNull();
+  });
+
   it('ошибка: сообщение и возможность повторить', async () => {
     const app = makeApp();
     renderModal(app);

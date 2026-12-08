@@ -1,0 +1,83 @@
+{
+  "version": 2,
+  "comment": "Политики авто-тюнера SMART (спеки 2026-12-06 R12/A12 и 2026-12-07 T5.6; SmartTune — часть приложения). v2: techniques.file_field — файловые поля приёмов (схема v6), само-коррекция предлагает альтернативные файлы инвентаря той же роли; allowed_fields пополняются файловыми полями. Правила отделяют ПОЛИТИКУ алгоритма (цели аудита, группы блокировок, приёмы и их поля конфига, пороги волн, DNS-пресеты) от ДВИЖКА (фазы, замеры, применение, события, БД, профиль — ядро exe). В поставке действует встроенный дефолт (этот же JSON зашит в exe); rules.json рядом с exe перекрывает его, при отсутствии/поломке файла ядро работает на встроенном.",
+  "tuning": {
+    "max_waves": 3,
+    "candidates_per_wave": 3,
+    "min_improve": 1.0,
+    "repeats_step": 4,
+    "repeats_min": 1,
+    "repeats_max": 30,
+    "wave_pause_sec": 2,
+    "run_timeout_min": 30
+  },
+  "audit_targets": [
+    { "name": "GooglevideoProbe", "url": "https://redirector.googlevideo.com/report_error", "group": "googlevideo" },
+    { "name": "YouTubeWeb", "url": "https://www.youtube.com/", "group": "youtube-web" },
+    { "name": "YouTubeThumb", "url": "https://i.ytimg.com/", "group": "youtube-web" },
+    { "name": "GoogleBrowse", "url": "https://www.google.com/", "group": "youtube-web" },
+    { "name": "DiscordMain", "url": "https://discord.com/", "group": "discord-tcp" },
+    { "name": "DiscordCDN", "url": "https://cdn.discordapp.com/", "group": "discord-tcp" },
+    { "name": "DiscordActivities", "url": "https://discord-activities.com/", "group": "discord-tcp" },
+    { "name": "GeneralCloudflare", "url": "https://www.cloudflare.com/", "group": "http" },
+    { "name": "GeneralYandex", "url": "https://ya.ru/", "group": "http" }
+  ],
+  "group_hosts": {
+    "googlevideo": ["googlevideo.com"],
+    "youtube-web": ["youtube.com", "youtu.be", "ytimg.com", "youtubei.googleapis.com", "google.com", "ggpht.com"],
+    "discord-tcp": ["discord.com", "discordapp.com", "discordapp.net", "discord.gg", "discord.media", "discord-activities.com", "discordsays.com", "discordstatus.com", "dis.gd"],
+    "http": []
+  },
+  "infer_groups": {
+    "discord-udp": ["discord-tcp"],
+    "quic": ["googlevideo", "youtube-web"]
+  },
+  "probes": {
+    "video": true,
+    "voice_target": "",
+    "quic_target": "www.google.com:443",
+    "timeout_sec": 5
+  },
+  "techniques": {
+    "googlevideo": {
+      "recipe_field": "googlevideo_recipe",
+      "recipes": ["v3"],
+      "off_value": "off",
+      "repeats": "googlevideo_repeats",
+      "note": "доставка видео YouTube: zero4-фейк + multidisorder"
+    },
+    "youtube-web": {
+      "recipe_field": "youtube_web_recipe",
+      "recipes": ["v4", "v3"],
+      "off_value": "off",
+      "repeats": "youtube_repeats",
+      "note": "страницы и player API YouTube: hostfakesplit (v4) / fake+hostfakesplit (v3)"
+    },
+    "discord-tcp": { "onoff": "blob_discord_fake", "file_field": "discord_blob", "note": "Discord медиа/голос: UDP-фейк ACTIVE_DISCORD_UDP + repeats" },
+    "discord-udp": { "onoff": "blob_discord_fake", "file_field": "discord_blob", "note": "голос Discord — тот же приём, что discord-tcp" },
+    "quic": { "onoff": "blob_quic_fake", "file_field": "quic_blob", "note": "QUIC (UDP 443): фейк quic_initial" },
+    "http": { "onoff": "blob_http_fake", "file_field": "http_blob", "note": "общий HTTP/TLS: фейк tls_clienthello_sferum" }
+  },
+  "allowed_fields": {
+    "googlevideo_recipe": "string",
+    "youtube_web_recipe": "string",
+    "googlevideo_repeats": "int",
+    "youtube_repeats": "int",
+    "blob_quic_fake": "bool",
+    "blob_http_fake": "bool",
+    "blob_discord_fake": "bool",
+    "blob_game_fake": "bool",
+    "quic_blob": "string",
+    "http_blob": "string",
+    "discord_blob": "string",
+    "game_blob": "string"
+  },
+  "dns_presets": [
+    ["comss", "adguard"],
+    ["cloudflare", "adguard"],
+    ["comss"],
+    ["cloudflare"],
+    ["adguard"],
+    ["yandex"]
+  ]
+}

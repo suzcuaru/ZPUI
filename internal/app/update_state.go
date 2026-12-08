@@ -150,6 +150,31 @@ func (a *App) HasZapretUpdateAvailable() bool {
 	return updFlags.zapretAvailable
 }
 
+// markZapretUpdateFailed запоминает версию, установка которой не закрепилась:
+// до конца сеанса она больше не предлагается (R5). Сброс — перезапуск.
+func (a *App) markZapretUpdateFailed(version string) {
+	updateFlagsSet(func() { updateState.zapretFailedVersion = version })
+}
+
+// clearZapretUpdateFailed снимает подавление, если версия всё же установилась.
+func (a *App) clearZapretUpdateFailed(version string) {
+	updateFlagsSet(func() {
+		if updateState.zapretFailedVersion == version {
+			updateState.zapretFailedVersion = ""
+		}
+	})
+}
+
+// zapretUpdateSuppressed — версия уже не закрепилась в этом сеансе.
+func (a *App) zapretUpdateSuppressed(version string) bool {
+	if version == "" {
+		return false
+	}
+	suppressed := false
+	updateFlagsGet(func() { suppressed = updateState.zapretFailedVersion == version })
+	return suppressed
+}
+
 // zapretUpdateSource — источник, с которого будет качаться запрет.
 func (a *App) zapretUpdateSource() string {
 	updFlags.mu.Lock()

@@ -274,6 +274,23 @@ func migrate(d *sql.DB) error {
 		);
 
 		CREATE INDEX IF NOT EXISTS idx_sync_history_ts ON sync_history(ts);
+
+		CREATE TABLE IF NOT EXISTS smart_tune_samples (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			ts DATETIME NOT NULL,
+			operator TEXT DEFAULT '',
+			asn TEXT DEFAULT '',
+			config_hash TEXT DEFAULT '',
+			config TEXT DEFAULT '',
+			audit TEXT DEFAULT '',
+			score_before REAL DEFAULT 0,
+			score_after REAL DEFAULT 0,
+			tests TEXT DEFAULT '',
+			wave INTEGER DEFAULT 0,
+			outcome TEXT DEFAULT ''
+		);
+
+		CREATE INDEX IF NOT EXISTS idx_smart_tune_samples_ts ON smart_tune_samples(ts);
 	`)
 	if err != nil {
 		return err
@@ -297,6 +314,7 @@ func migrate(d *sql.DB) error {
 		`ALTER TABLE operator_strategies ADD COLUMN last_source TEXT DEFAULT ''`,
 		`ALTER TABLE strategy_games ADD COLUMN gf_tcp TEXT DEFAULT ''`,
 		`ALTER TABLE strategy_games ADD COLUMN gf_udp TEXT DEFAULT ''`,
+		`ALTER TABLE smart_tune_samples ADD COLUMN asn TEXT DEFAULT ''`,
 	} {
 		if _, err := d.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return fmt.Errorf("alter table: %w", err)

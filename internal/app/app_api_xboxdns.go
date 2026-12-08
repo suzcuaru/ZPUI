@@ -158,6 +158,10 @@ func (a *App) SetDnsConfig(opts map[string]interface{}) map[string]interface{} {
 
 	if v, ok := opts["enabled"].(bool); ok {
 		cfg.Enabled = v
+		// Мастер-тумблер DNS — ручное изменение: связка SMART ↔ DNS в user.
+		if v != wasEnabled {
+			_ = a.cfg.SetSmartDnsUser()
+		}
 	}
 	// xbox_enabled больше не патчится: пресет Xbox DNS выведен из базовых
 	// провайдеров и глушится при старте (см. config.Load).
@@ -433,6 +437,14 @@ func (a *App) ensureDnsStateHonest() {
 }
 
 func (a *App) ToggleDnsProvider(id string, on bool) map[string]interface{} {
+	return a.toggleDnsProviderInternal(id, on, true)
+}
+
+// toggleDnsProviderInternal — единый путь включения DNS-провайдеров
+// (ToggleDnsProvider, авто-тюнер SMART, восстановление после перезагрузки).
+// userAction — ручное изменение пользователем: связка SMART ↔ DNS переходит
+// в режим user, рекомендация больше не перезаписывает выбор.
+func (a *App) toggleDnsProviderInternal(id string, on, userAction bool) map[string]interface{} {
 	known := false
 	for _, p := range config.Providers() {
 		if p.ID == id {
@@ -447,6 +459,9 @@ func (a *App) ToggleDnsProvider(id string, on bool) map[string]interface{} {
 	}
 	if !known {
 		return errResp("unknown_provider: " + id)
+	}
+	if userAction {
+		_ = a.cfg.SetSmartDnsUser()
 	}
 	cfg := a.cfg.GetXboxDnsConfig()
 	prev := cfg
@@ -503,6 +518,7 @@ func (a *App) ToggleDnsCustom(id string, on bool) map[string]interface{} {
 	if !hit {
 		return errResp("unknown_custom: " + id)
 	}
+	_ = a.cfg.SetSmartDnsUser()
 	if on {
 		if a.dnsSourceLocked("custom") {
 			return errResp("source_locked")
@@ -589,6 +605,7 @@ func (a *App) SaveDnsCustom(id, name, typ, primary, secondary, doh string, enabl
 	if doh != "" && !config.ValidDohTemplate(doh) {
 		return errResp("invalid_doh")
 	}
+	_ = a.cfg.SetSmartDnsUser()
 
 	cfg := a.cfg.GetXboxDnsConfig()
 	prev := cfg
@@ -673,6 +690,7 @@ func (a *App) DeleteDnsCustom(id string) map[string]interface{} {
 	if len(custom) == len(cfg.Custom) {
 		return errResp("unknown_custom: " + id)
 	}
+	_ = a.cfg.SetSmartDnsUser()
 	cfg.Custom = custom
 	if !wasEnabled {
 		if err := a.cfg.SetXboxDnsConfig(cfg); err != nil {

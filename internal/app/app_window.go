@@ -11,6 +11,7 @@ import (
 func (a *App) Quit() {
 	a.quitOnce.Do(func() {
 		start := time.Now()
+		a.exiting.Store(true)
 		a.log.Info("app", "Quit requested — terminating process")
 		a.svcNotifying("exiting")
 		if ctx := a.getContext(); ctx != nil {
@@ -99,11 +100,20 @@ func (a *App) Restart() {
 	a.Quit()
 }
 
+// WindowShown — видно ли главное окно. Истина — у системы (IsWindowVisible):
+// окно могли показать или спрятать в обход флага. Флаг — запасной ответ, пока
+// дескриптор окна не найден (старт, завершение процесса).
 func (a *App) WindowShown() bool {
+	if visible, ok := probeMainWindowVisible(); ok {
+		return visible
+	}
 	a.windowMu.Lock()
 	defer a.windowMu.Unlock()
 	return a.windowVisible
 }
+
+// ShuttingDown — Quit() начался (панель трея: не поднимать процесс панели).
+func (a *App) ShuttingDown() bool { return a.exiting.Load() }
 
 // RequestWindowShow — показать окно по запросу фронта. При скрытом старте
 // (--hidden, окно ещё не открывали) — no-op: иначе фронт «прорывал» окно из

@@ -39,6 +39,9 @@ func (m *Manager) serviceCreate(strategyFile string) error {
 	deleteService(svc)
 	removeStaleEngineService(m.cfg)
 	removeWinDivertDrivers()
+	// R21: SCM асинхронный — немедленный create/start на живой записи драйвера
+	// давал 1053 (инцидент 07.12). Дожидаемся фактического исчезновения.
+	waitWinDivertDriversGone(5 * time.Second)
 
 	if err := runSc("create", svc,
 		"binPath=", fullCmd,
@@ -65,17 +68,66 @@ func (m *Manager) serviceCreate(strategyFile string) error {
 
 	m.log.Info("service", fmt.Sprintf("Strategy saved to registry: %s", name))
 
-	if err := runSc("start", svc); err != nil {
+	// R21: до двух повторов старта с паузой 2с (служба должна быть в
+	// STOPPED), каждая попытка — в журнале.
+	var startErr error
+	for attempt := 1; ; attempt++ {
+		startErr = runSc("start", svc)
+		if startErr == nil || attempt > 2 {
+			break
+		}
+		m.log.Warn("service", fmt.Sprintf("sc start failed (попытка %d/3): %v", attempt, startErr))
+		time.Sleep(2 * time.Second)
+		if !serviceInState(svc, "STOPPED") {
+			m.log.Warn("service", "служба не в STOPPED — повтор старта отменён")
+			break
+		}
+		m.log.Info("service", fmt.Sprintf("повтор старта службы (попытка %d/3)", attempt+1))
+	}
+	if startErr != nil {
 		// Фактическая ошибка старта — в журнал: состояние службы помогает
 		// разобрать, почему sc start не взлетел.
 		out := runCmd("sc", "query", svc)
-		m.log.Error("service", fmt.Sprintf("sc start failed: %v; state: %s", err, strings.ReplaceAll(out, "\n", " | ")))
+		m.log.Error("service", fmt.Sprintf("sc start failed: %v; state: %s", startErr, strings.ReplaceAll(out, "\n", " | ")))
 		m.cfg.SetCurrentStrategy(strategyFile)
-		return fmt.Errorf("sc start: %w", err)
+		return fmt.Errorf("sc start: %w", startErr)
 	}
 
 	m.log.Info("service", "Service started successfully")
 	return nil
+}
+
+// waitWinDivertDriversGone — после удаления записей драйверов ждём их
+// фактического исчезновения из SCM (не дольше maxWait), иначе create/start
+// нового движка попадает на живую запись.
+func waitWinDivertDriversGone(maxWait time.Duration) {
+	if testNoSystem() {
+		return
+	}
+	deadline := time.Now().Add(maxWait)
+	for {
+		gone := true
+		for _, drv := range []string{"WinDivert", "WinDivert14"} {
+			if _, err := executil.RunWithTimeout(3*time.Second, "sc", "query", drv); err == nil {
+				gone = false
+				break
+			}
+		}
+		if gone || time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// serviceInState — служба пребывает в указанном состоянии (строка из
+// «sc query», напр. STOPPED); тестовый режим — true (гвард не доходит сюда).
+func serviceInState(name, state string) bool {
+	if testNoSystem() {
+		return true
+	}
+	out, err := executil.RunWithTimeout(5*time.Second, "sc", "query", name)
+	return err == nil && strings.Contains(out, state)
 }
 
 func (m *Manager) serviceRemove() {
@@ -96,6 +148,8 @@ func (m *Manager) serviceRemove() {
 }
 
 func (m *Manager) serviceChangeStrategy(strategyFile string) error {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
 	m.log.Info("service", fmt.Sprintf("Changing strategy to: %s", strategyFile))
 
 	svc := engineSvcName(m.cfg)
@@ -164,15 +218,26 @@ func serviceExists(name string) bool {
 	return err == nil
 }
 
-// stopWinDivertDrivers останавливает драйверы WinDivert (без удаления) — перед обновлением.
-func stopWinDivertDrivers() {
+// StopWinDivertDrivers останавливает драйверы WinDivert (без удаления) —
+// перед обновлением или полным выходом: загруженный в ядро драйвер держит
+// файлы установочного каталога.
+func StopWinDivertDrivers() {
 	stopService("WinDivert")
 	stopService("WinDivert14")
 }
 
 // removeWinDivertDrivers останавливает и удаляет драйверы WinDivert.
 func removeWinDivertDrivers() {
-	stopWinDivertDrivers()
+	StopWinDivertDrivers()
 	deleteService("WinDivert")
 	deleteService("WinDivert14")
+}
+
+// StopEngineServicesForMaintenance — остановка служб движка перед обновлением
+// или удалением приложения (pkginst.KillApps): taskkill живого winws при
+// живой записи службы SCM воспринимает как краш — авторестарт через 60 с
+// поднимал движок поверх распаковки нового пакета. Best-effort.
+func StopEngineServicesForMaintenance() {
+	stopService(nextEngineSvc)
+	stopService(legacyEngineSvc)
 }

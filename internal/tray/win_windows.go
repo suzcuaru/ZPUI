@@ -25,13 +25,8 @@ const (
 	nifIcon    = 2
 	nifTip     = 4
 
-	mfString    = 0x0000
-	mfSeparator = 0x0800
-
-	tpmRightButton = 0x0002
-	tpmRightAlign  = 0x0008
-	tpmBottomAlign = 0x0020
-	tpmRetCmd      = 0x0100
+	swHide    = 0
+	swRestore = 9
 )
 
 type point struct{ X, Y int32 }
@@ -95,17 +90,13 @@ var (
 	procRegisterWindowMsg = modUser32.NewProc("RegisterWindowMessageW")
 	procDestroyIcon       = modUser32.NewProc("DestroyIcon")
 
-	procCreatePopupMenu      = modUser32.NewProc("CreatePopupMenu")
-	procAppendMenuW          = modUser32.NewProc("AppendMenuW")
-	procSetMenuDefaultItem   = modUser32.NewProc("SetMenuDefaultItem")
-	procTrackPopupMenu       = modUser32.NewProc("TrackPopupMenu")
-	procDestroyMenu          = modUser32.NewProc("DestroyMenu")
-	procSetForegroundWindow  = modUser32.NewProc("SetForegroundWindow")
+	procFindWindowW         = modUser32.NewProc("FindWindowW")
+	procSetForegroundWindow = modUser32.NewProc("SetForegroundWindow")
 
-	procGetSystemMetrics      = modUser32.NewProc("GetSystemMetrics")
-	procCreateIconFromResEx   = modUser32.NewProc("CreateIconFromResourceEx")
-	procGetModuleHandleW      = modKernel.NewProc("GetModuleHandleW")
-	procShellNotifyIcon       = modShell32.NewProc("Shell_NotifyIconW")
+	procGetSystemMetrics    = modUser32.NewProc("GetSystemMetrics")
+	procCreateIconFromResEx = modUser32.NewProc("CreateIconFromResourceEx")
+	procGetModuleHandleW    = modKernel.NewProc("GetModuleHandleW")
+	procShellNotifyIcon     = modShell32.NewProc("Shell_NotifyIconW")
 )
 
 func getModuleHandle() uintptr {
@@ -164,40 +155,9 @@ func getCursorPos() (point, bool) {
 	return pt, ok != 0
 }
 
-// ── Нативное меню ПКМ ──
-
-func createPopupMenu() uintptr {
-	h, _, _ := procCreatePopupMenu.Call()
-	return h
-}
-
-func appendMenu(hMenu uintptr, flags uintptr, id uint32, label string) bool {
-	var p *uint16
-	if label != "" {
-		p, _ = syscall.UTF16PtrFromString(label)
-	}
-	var lp uintptr
-	if p != nil {
-		lp = uintptr(unsafe.Pointer(p))
-	}
-	r, _, _ := procAppendMenuW.Call(hMenu, flags, uintptr(id), lp)
-	return r != 0
-}
-
-func setMenuDefaultItem(hMenu uintptr, id uint32) {
-	procSetMenuDefaultItem.Call(hMenu, uintptr(id), 0)
-}
-
-func trackPopupMenu(hMenu uintptr, flags uint32, pt point, hwnd uintptr) uint32 {
-	r, _, _ := procTrackPopupMenu.Call(
-		uintptr(hMenu), uintptr(flags),
-		uintptr(pt.X), uintptr(pt.Y),
-		0, hwnd, 0)
-	return uint32(r)
-}
-
-func destroyMenu(hMenu uintptr) {
-	procDestroyMenu.Call(hMenu)
+func utf16Ptr(s string) uintptr {
+	p, _ := syscall.UTF16PtrFromString(s)
+	return uintptr(unsafe.Pointer(p))
 }
 
 func setForegroundWindow(hwnd uintptr) {

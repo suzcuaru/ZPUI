@@ -11,8 +11,38 @@ import (
 
 // InstallServiceLogged устанавливает службу запрета, записывая процесс в
 // logs/install.log (перезаписываемый, не накапливается), и проверяет, что
-// служба создалась и отвечает.
+// служба создалась и отвечает. Один писатель службы (R8).
 func (m *Manager) InstallServiceLogged(strategyFile string) (*InstallResult, error) {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+	return m.installServiceLogged(strategyFile)
+}
+
+// resolveInstallStrategy выбирает стратегию автоматической установки службы
+// (R10): текущая из конфига → последняя установленная (реестр) → запрошенная →
+// умолчание. Явно переданная стратегия по умолчанию пользовательскую не
+// подменяет.
+func (m *Manager) resolveInstallStrategy(requested string) string {
+	user := m.cfg.GetCurrentStrategy()
+	if user == "" {
+		user = serviceStrategyFn(m)
+		if user != "" && !strings.HasSuffix(user, ".bat") {
+			user += ".bat"
+		}
+	}
+	if requested == "" {
+		if user != "" {
+			return user
+		}
+		return m.DefaultStrategyName()
+	}
+	if user != "" && requested == m.DefaultStrategyName() {
+		return user
+	}
+	return requested
+}
+
+func (m *Manager) installServiceLogged(strategyFile string) (*InstallResult, error) {
 	m.applying.Store(true)
 	defer m.applying.Store(false)
 
@@ -33,12 +63,7 @@ func (m *Manager) InstallServiceLogged(strategyFile string) (*InstallResult, err
 		m.log.Info("install", "["+step+"] "+msg)
 	}
 
-	if strategyFile == "" {
-		strategyFile = m.cfg.GetCurrentStrategy()
-	}
-	if strategyFile == "" {
-		strategyFile = m.DefaultStrategyName()
-	}
+	strategyFile = m.resolveInstallStrategy(strategyFile)
 
 	wlog("init", fmt.Sprintf("Установка службы запрета, стратегия: %s", strategyFile))
 
@@ -63,12 +88,23 @@ func (m *Manager) InstallServiceLogged(strategyFile string) (*InstallResult, err
 		return &InstallResult{Errors: []string{engine+" не найден — запрет не установлен"}}, nil
 	}
 
+	if !m.serviceReinstallNeeded(strategyFile) {
+		wlog("service", "Служба уже работает с этой стратегией и теми же аргументами — переустановка не нужна")
+		m.cfg.SetCurrentStrategy(strategyFile)
+		return &InstallResult{
+			Success:  true,
+			Version:  m.GetVersion(),
+			Strategy: strategyFile,
+			Running:  true,
+		}, nil
+	}
+
 	wlog("service", "Остановка и удаление прежней службы...")
 	m.Stop()
 	m.serviceRemove()
 
 	wlog("service", "Создание и запуск службы...")
-	if err := m.serviceCreate(strategyFile); err != nil {
+	if err := serviceCreateFn(m, strategyFile); err != nil {
 		wlog("error", "Ошибка создания службы: "+err.Error())
 		return &InstallResult{Errors: []string{err.Error()}}, nil
 	}

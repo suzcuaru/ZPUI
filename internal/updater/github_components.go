@@ -31,7 +31,6 @@ var componentReleasesURLFn = componentReleasesURL
 var GitFallbackComponents = map[string]bool{
 	"tgproxy": true,
 	"service": true,
-	"tray":    true,
 }
 
 // GitFallbackEnabledFor — у компонента есть git-канал и фолбэк включён.

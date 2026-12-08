@@ -123,7 +123,52 @@ func (m *Manager) GetInstalledServiceStrategy() string {
 	return strings.TrimSpace(val)
 }
 
+// Точки подмены в тестах: ZPUI_TEST_NO_SYSTEM запрещает SCM и реестр, поэтому
+// тесты замка писателя и идемпотентности подставляют состояние службы.
+var (
+	serviceCreateFn  = func(m *Manager, strategyFile string) error { return m.serviceCreate(strategyFile) }
+	serviceRunningFn = func(m *Manager) bool { return m.isServiceRunning() }
+)
+
+// InstallService ставит службу с указанной стратегией. Писатель службы один:
+// замок сериализует установку, восстановление состояния и смену стратегии (R8).
 func (m *Manager) InstallService(strategyFile string) error {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+	return m.installService(strategyFile)
+}
+
+// WaitServiceIdle ждёт окончания идущей установки/восстановления службы:
+// ответ «служба установлена» не должен обгонять писателя (R9).
+func (m *Manager) WaitServiceIdle() {
+	m.applyMu.Lock()
+	m.applyMu.Unlock()
+}
+
+// serviceReinstallNeeded решает, нужна ли переустановка (R11): служба
+// работает, стратегия та же и командная строка службы совпадает с той, что
+// была бы создана сейчас. Проверить нельзя (нет службы/данных/ошибка) — true.
+func (m *Manager) serviceReinstallNeeded(strategyFile string) bool {
+	svc := engineSvcName(m.cfg)
+	if !serviceExistsFn(svc) || !serviceRunningFn(m) {
+		return true
+	}
+	installed := strings.TrimSuffix(serviceStrategyFn(m), ".bat")
+	if installed == "" || installed != strings.TrimSuffix(strategyFile, ".bat") {
+		return true
+	}
+	imagePath, err := serviceImagePathFn(svc)
+	if err != nil || strings.TrimSpace(imagePath) == "" {
+		return true
+	}
+	fileArgs := m.fileArgsLine(strategyFile, m.cfg.StrategyPath(strategyFile))
+	if fileArgs == "" {
+		return true
+	}
+	return normalizeArgsLine(imagePath) != fileArgs
+}
+
+func (m *Manager) installService(strategyFile string) error {
 	m.log.Info("service", fmt.Sprintf("Installing service with strategy: %s", strategyFile))
 	m.applying.Store(true)
 	defer m.applying.Store(false)
@@ -142,10 +187,16 @@ func (m *Manager) InstallService(strategyFile string) error {
 		strategyFile = m.DefaultStrategyName()
 	}
 
+	if !m.serviceReinstallNeeded(strategyFile) {
+		m.cfg.SetCurrentStrategy(strategyFile)
+		m.log.Info("service", "Служба уже работает с этой стратегией и теми же аргументами — переустановка не нужна")
+		return nil
+	}
+
 	m.Stop()
 	m.RemoveService()
 
-	if err := m.serviceCreate(strategyFile); err != nil {
+	if err := serviceCreateFn(m, strategyFile); err != nil {
 		return fmt.Errorf("service create: %w", err)
 	}
 

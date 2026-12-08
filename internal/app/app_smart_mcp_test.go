@@ -44,7 +44,7 @@ func newSmartTestApp(t *testing.T) (*App, *config.Config, string) {
 func TestMcpSmartGet(t *testing.T) {
 	a, cfg, dir := newSmartTestApp(t)
 	smartPath := filepath.Join(dir, "general (ZPUI SMART).bat")
-	if err := os.WriteFile(smartPath, []byte("@echo off\n:: zpui-smart2:v5\nREM ZPUI-SMART-HASH=0000000000000000000000000000000000000000\nwinws2.exe --wf-tcp-out=443\n"), 0o644); err != nil {
+	if err := os.WriteFile(smartPath, []byte("@echo off\n:: zpui-smart2:v6\nREM ZPUI-SMART-HASH=0000000000000000000000000000000000000000\nwinws2.exe --wf-tcp-out=443\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := cfg.SetCurrentStrategy("general (ZPUI SMART).bat"); err != nil {
@@ -63,7 +63,7 @@ func TestMcpSmartGet(t *testing.T) {
 		t.Fatalf("status/available: %+v", m)
 	}
 	conf, ok := m["config"].(map[string]interface{})
-	if !ok || conf["version"] != "v5" || conf["googlevideo_recipe"] != "v3" {
+	if !ok || conf["version"] != "v6" || conf["googlevideo_recipe"] != "v3" {
 		t.Fatalf("config block: %+v", conf)
 	}
 	schema, ok := m["schema"].([]map[string]interface{})
@@ -197,7 +197,7 @@ func TestMcpSmartApplyRegenerates(t *testing.T) {
 		t.Fatalf("smart file not created: %v", rerr)
 	}
 	content := string(data)
-	if !strings.Contains(content, ":: zpui-smart2:v5") {
+	if !strings.Contains(content, ":: zpui-smart2:v6") {
 		t.Fatalf("smart file missing version marker:\n%s", content[:min(len(content), 400)])
 	}
 	if strings.Contains(content, "--blob=zero4:0x00000000") {
@@ -211,13 +211,13 @@ func TestMcpSmartApplyRegenerates(t *testing.T) {
 // SmartSet Wails-биндинг: errResp на мусоре, okResp на валидном.
 func TestSmartSetBinding(t *testing.T) {
 	a, _, _ := newSmartTestApp(t)
-	if res := a.SmartSet(nil); res["error"] == nil {
+	if res := a.SmartSet(nil, false); res["error"] == nil {
 		t.Fatal("nil config must give errResp")
 	}
-	if res := a.SmartSet(map[string]interface{}{"nope": true}); res["error"] == nil {
+	if res := a.SmartSet(map[string]interface{}{"nope": true}, false); res["error"] == nil {
 		t.Fatal("unknown field must give errResp")
 	}
-	res := a.SmartSet(map[string]interface{}{"googlevideo_recipe": "v3", "youtube_web_recipe": "v4"})
+	res := a.SmartSet(map[string]interface{}{"googlevideo_recipe": "v3", "youtube_web_recipe": "v4"}, false)
 	if res["status"] != "ok" {
 		t.Fatalf("valid config must be okResp, got %+v", res)
 	}

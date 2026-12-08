@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"time"
 
@@ -115,10 +116,18 @@ func (a *App) installEngineFlow() error {
 }
 
 // finishEngineInstall — общие шаги после установки движка: пользовательские
-// списки, версия, служба (если была установлена).
+// списки, версия, служба (если была установлена), пересканирование инвентаря
+// файлов (R8: после установки/обновления движка состав файлов меняется).
 func (a *App) finishEngineInstall(version string) {
 	_ = a.zapret.EnsureUserLists()
 	a.zapret.RefreshVersion()
+
+	a.safeGo(func() {
+		time.Sleep(3 * time.Second)
+		inv := a.zapret.ScanInventory()
+		c := inv.Counts()
+		a.log.Info("smart", fmt.Sprintf("инвентарь файлов движка после установки: %d blob, %d lua, %d списков, %d стратегий", c["blob"], c["lua"], c["list"], c["strategy"]))
+	})
 
 	a.log.Info("zapret", "движок запрета установлен: "+version)
 	database.InsertActionLog(&database.ActionLog{
@@ -126,14 +135,6 @@ func (a *App) finishEngineInstall(version string) {
 		Action:   "engine_installed",
 		Details:  "Движок запрета установлен: " + version,
 	})
-
-	if a.HasSystemZapretService() {
-		strategy := a.cfg.GetCurrentStrategy()
-		if strategy == "" {
-			strategy = a.zapret.DefaultStrategyName()
-		}
-		if res, err := a.zapret.InstallServiceLogged(strategy); err == nil && res != nil && len(res.Errors) > 0 {
-			a.log.Warn("zapret", "служба: "+res.Errors[0])
-		}
-	}
+	// Службу уже вернул RestoreState внутри InstallFromZip (если она была
+	// установлена): вторая установка здесь только дёргала службу (T5).
 }

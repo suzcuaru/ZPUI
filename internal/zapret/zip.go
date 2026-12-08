@@ -71,6 +71,18 @@ func (m *Manager) extractUpdate(zipPath string) error {
 				continue
 			}
 		}
+		// Заглушечный ipset-all.txt из архива не заменяет реальный список:
+		// заглушка (пусто или только служебные адреса) при следующем старте
+		// переводила режим ipset в none/any и выключала IP-фильтр (R6/R7).
+		if filepath.ToSlash(name) == "lists/ipset-all.txt" {
+			dest := filepath.Join(zapretDir, filepath.FromSlash(name))
+			if cur, err := os.ReadFile(dest); err == nil && !isPlaceholderListContent(string(cur)) {
+				if stub, err := zipEntryIsPlaceholder(f); err == nil && stub {
+					m.log.Info("updater", "lists/ipset-all.txt из архива — заглушка, реальный список сохранён")
+					continue
+				}
+			}
+		}
 		entries = append(entries, entry{f, name})
 	}
 
@@ -147,6 +159,21 @@ func (m *Manager) extractUpdate(zipPath string) error {
 
 	m.log.Info("updater", fmt.Sprintf("Распаковано файлов: %d", len(entries)))
 	return nil
+}
+
+// zipEntryIsPlaceholder — содержимое записи архива пустое или состоит только
+// из служебных строк-заглушек (список без реальных данных).
+func zipEntryIsPlaceholder(f *zip.File) (bool, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return false, err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(rc)
+	if err != nil {
+		return false, err
+	}
+	return isPlaceholderListContent(string(data)), nil
 }
 
 func writeZipEntry(f *zip.File, dest string) error {

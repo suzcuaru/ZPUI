@@ -11,21 +11,11 @@ import (
 
 	"zpui/internal/components"
 	"zpui/internal/config"
-	"zpui/internal/executil"
 	"zpui/internal/extension"
 	"zpui/internal/updater"
 	"zpui/internal/zapret"
 	"zpui/internal/zsvc"
 )
-
-// trayProcessRunning — жив ли процесс тонкого трея (tasklist, как killEngine).
-func trayProcessRunning() bool {
-	out, err := executil.RunWithTimeout(10*time.Second, "tasklist", "/FI", "IMAGENAME eq ZPUI-Tray.exe", "/NH")
-	if err != nil {
-		return false
-	}
-	return strings.Contains(out, "ZPUI-Tray.exe")
-}
 
 // Клиентский цикл обновлений компонентов (Ф4, R7/R12): каталог манифестов
 // при запуске (сервер одним запросом → Яндекс-фолбэк per-component), режимы
@@ -53,11 +43,6 @@ func (a *App) componentsSnapshot() []components.Info {
 			"service": func() string { return zsvc.BundleVersion },
 			"tgproxy": func() string { return a.tgproxy.Version() },
 			"zapret":  func() string { return a.zapret.GetVersion() },
-			// tray без version.txt (exe запущен вне установочного дерева):
-			// версия с самого ZPUI-Tray.exe.
-			"tray": func() string {
-				return components.VersionInfoVersion(filepath.Join(a.exeDir, "components", "tray", "ZPUI-Tray.exe"))
-			},
 		},
 	})
 }
@@ -367,24 +352,6 @@ func (a *App) componentHooks(id string) components.Hooks {
 				a.ensureExtLink()
 				return nil
 			},
-		}
-	case "tray":
-		// Трей — отдельный GUI-процесс: запущенный exe на Windows не заменить.
-		// Жил — гасим перед заменой и поднимаем после (best-effort).
-		if trayProcessRunning() {
-			return components.Hooks{
-				Stop: func(string) error {
-					executil.RunWithTimeout(10*time.Second, "taskkill", "/IM", "ZPUI-Tray.exe", "/F")
-					return nil
-				},
-				Start: func(string) error {
-					exe := filepath.Join(a.exeDir, "components", "tray", "ZPUI-Tray.exe")
-					if _, err := os.Stat(exe); err != nil {
-						return nil
-					}
-					return executil.HiddenCmd(exe).Start()
-				},
-			}
 		}
 	}
 	return components.Hooks{}

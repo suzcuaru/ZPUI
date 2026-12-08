@@ -29,12 +29,12 @@ const EXT_INFO_ROUTE = '/api/extension/info';
 // Компонентные ряды панели обновлений: карточка видна всегда — имя + версия
 // или «—», статус/кнопка «Обновить» (решение владельца 06.12). Отдельного
 // тумблера авто/вручную у ряда нет — управляет глобальный
-// тумблер «Авто-установка обновлений». smarttune — политика алгоритма
-// авто-тюнера SMART как отдельный компонент (R12); до первого релиза в
-// серверном каталоге ряд показывается с «—», как остальные.
-const COMP_UPD_IDS = ['tray', 'tgproxy', 'smarttune'];
+// тумблер «Авто-установка обновлений». Трей и SmartTune свернуты внутрь
+// приложения (спека 2026-12-07) — отдельными компонентами больше не
+// поставляются, ряды для них нет.
+const COMP_UPD_IDS = ['tgproxy'];
 // Подписи из i18n (остальные компоненты — продуктовые имена в ComponentUpdateCard).
-const COMP_NAME_KEYS = { smarttune: 'settings.compNameSmarttune' };
+const COMP_NAME_KEYS = {};
 
 function thresholdLabel(threshold, t) {
   if (threshold === 0) return t('settings.powerThresholdAlways');
@@ -58,7 +58,7 @@ export default function SettingsPage({ status, onOpenLogs }) {
   const [syncInfo, setSyncInfo] = useState(null); // канал ZPUI Sync: recommended для карточки ZAPRET
   const [updSource, setUpdSource] = useState(null); // источник обновлений: auto/server/yandex/github/ghproxy
   const [extInfo, setExtInfo] = useState(null); // браузерный плагин: пакет, версии, обновление (/api/extension/info)
-  // Компонентные обновления (tray/tgproxy/service): /api/updates/components
+  // Компонентные обновления (tgproxy): /api/updates/components
   // + per-component статус (update_needed/latest). Ряды видны всегда.
   const [compUpd, setCompUpd] = useState(null);
   // Оптимистичные оверлеи тумблера автозапуска и режима службы: сами значения
@@ -1042,7 +1042,7 @@ function SimpleUpdateCard({ name, current, latest, checkState, updateNeeded, dow
   );
 }
 
-// ComponentUpdateCard — ряд компонентного обновления (Трей/TG-прокси/
+// ComponentUpdateCard — ряд компонентного обновления (TG-прокси/
 // Служба) в панели «Обновления»: ряд виден ВСЕГДА (версия или «—»),
 // высота и раскладка — как у рядов ZPUI/ZAPRET (SimpleUpdateCard),
 // статус по правилу владельца (update_needed — при новом ПРИЛОЖЕНИИ
@@ -1052,7 +1052,7 @@ function SimpleUpdateCard({ name, current, latest, checkState, updateNeeded, dow
 // «Что нового»: notes приходит в статусе компонента (каталог манифестов)
 // — клик по версии открывает ReleaseModal без запроса (решение 06.12).
 function ComponentUpdateCard({ name, info, onUpdate, t }) {
-  const names = { tray: 'ZPUI-Tray', tgproxy: 'TG-прокси', service: 'ZPUI-Service' };
+  const names = { tgproxy: 'TG-прокси', service: 'ZPUI-Service' };
   const fmtVer = (v) => (v ? (v.startsWith('v') ? v : 'v' + v) : '—');
   const need = info.update_needed === true;
   const [notesOpen, setNotesOpen] = useState(false);

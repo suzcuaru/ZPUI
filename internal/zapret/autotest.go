@@ -634,6 +634,13 @@ func (m *Manager) runGameOnlySelect(ctx context.Context, strategies []Strategy, 
 // прогон финалистов (галочка в модалке подбора, по умолчанию выключен);
 // gameOnly — игровой подбор: без ресурсного перебора, список из listOnly
 // гоняется только по игровым целям, применяется лучшая по игровому баллу.
+// bestAlreadyOnEngine — движок уже работает на указанной стратегии с
+// совпадающими аргументами (R20): переустановка службы не нужна независимо
+// от «исходной» стратегии подбора.
+func (m *Manager) bestAlreadyOnEngine(strategy string) bool {
+	return m.GetStatus() == StatusRunning && m.verifyStrategyApplied(strategy)
+}
+
 func (m *Manager) AutoSelectAndApply(ctx context.Context, results chan<- AutoTestResult, done chan<- struct{}, onlyStrategy string, missingOnly bool, listOnly []string, withGame bool, gameOnly bool, applyBest bool) {
 	defer close(done)
 	defer close(results)
@@ -1060,11 +1067,13 @@ applyBest:
 		}
 	}
 
-	if best.Strategy == originalStrategy && m.GetStatus() == StatusRunning && m.verifyStrategyApplied(best.Strategy) {
-		// Лучшая — исходная и уже работает: SetStrategy переустановил бы
-		// службу (холодный рестарт) сразу после замера — кейс стартового
-		// экрана, первый такт дашборда мерял бы перезапущенный движок.
-		log("best equals original and already running — keeping engine as is")
+	// R20: движок уже работает на лучшей стратегии с совпадающими аргументами —
+	// переустановка не нужна независимо от «исходной» стратегии. Раньше
+	// исключался только случай best == original (в режиме startup-last
+	// original = SMART, а лучшая ALT2 переустанавливалась второй раз за 30 с:
+	// stop/delete/create/start — инцидент 07.12 16:07).
+	if m.bestAlreadyOnEngine(best.Strategy) {
+		log("best already running with matching args — keeping engine as is")
 	} else {
 		results <- AutoTestResult{
 			Type:    "info",

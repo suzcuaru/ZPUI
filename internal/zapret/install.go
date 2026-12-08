@@ -168,9 +168,7 @@ func (m *Manager) InstallFromZip(zipPath string, progress func(step string, pct 
 		m.log.Warn("updater", "EnsureUserLists after extract: "+err.Error())
 	}
 	m.ensureStrategyLists()
-	ver := detectZapretVersion(m.cfg)
-	m.setVersion(ver)
-	syncVersionFile(m.cfg, ver)
+	ver := m.applyDetectedVersion()
 
 	emit("Восстановление списков и установка службы...", 75)
 	if err := m.RestoreState(snap); err != nil {
@@ -212,9 +210,7 @@ func (m *Manager) applyDownloadedZip(zipPath string, snap *BackupSnapshot) error
 		return fmt.Errorf("%v", err)
 	}
 	killEngine()
-	ver := detectZapretVersion(m.cfg)
-	m.setVersion(ver)
-	syncVersionFile(m.cfg, ver)
+	ver := m.applyDetectedVersion()
 	m.RestoreState(snap)
 	if err := m.WriteLiveBackup(); err != nil {
 		m.log.Warn("updater", "zapret backup: "+err.Error())
@@ -296,9 +292,7 @@ func (m *Manager) InstallZapret(sourceDir string, progress chan<- UpdateProgress
 		return fmt.Errorf("источник неполон: %w", err)
 	}
 
-	ver := detectZapretVersion(m.cfg)
-	m.setVersion(ver)
-	syncVersionFile(m.cfg, ver)
+	ver := m.applyDetectedVersion()
 	m.log.Info("updater", fmt.Sprintf("Zapret installed, version: %s", ver))
 
 	sendProgress(progress, "Restoring state", 80)

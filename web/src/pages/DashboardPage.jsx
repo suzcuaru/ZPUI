@@ -9,6 +9,7 @@ import { dnsUiState } from '../utils';
 import Spinner from '../components/ui/Spinner';
 import { useToast } from '../context/ToastContext';
 import { AlertTriangle, Gauge, RotateCw } from 'lucide-react';
+import StateIcon from '../components/ui/StateIcon';
 
 // Чип легенды доступности: точка группы + процент + счётчик ok/total.
 function LegendChip({ panelId, label, dot, pct, ok, total, openPanel }) {
@@ -294,7 +295,7 @@ export default function DashboardPage({ status, onNavigate, onOpenCheckerWithUrl
       <div className="page-grid-3">
         <div className={'svc-card' + (zRun ? ' on' : '')} role="button" tabIndex={0} onClick={() => onNavigate('zapret')} onKeyDown={svcKey('zapret')}>
           <div className="svc-card-icon">
-            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1L3 5v6c0 5.5 3.8 10.7 9 12 5.2-1.3 9-6.5 9-12V5l-9-4zm-1 14.5L7.5 12 9 10.5l2 2 4-4L16.5 10l-5.5 5.5z"/></svg>
+            <StateIcon name="shield" state={zRun ? 'on' : 'off'} size={22} />
           </div>
           <div className="svc-card-body">
             <span className="svc-card-name">{t('nav.zapret')}</span>
@@ -308,7 +309,7 @@ export default function DashboardPage({ status, onNavigate, onOpenCheckerWithUrl
 
         <div className={'svc-card' + (pRun ? ' on' : '')} role="button" tabIndex={0} onClick={() => onNavigate('proxy')} onKeyDown={svcKey('proxy')}>
           <div className="svc-card-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 010 20M12 2a15 15 0 000 20"/></svg>
+            <StateIcon name="globe" state={pRun ? 'on' : 'off'} size={22} />
           </div>
           <div className="svc-card-body">
             <span className="svc-card-name">{t('nav.proxy')}</span>
@@ -325,7 +326,7 @@ export default function DashboardPage({ status, onNavigate, onOpenCheckerWithUrl
 
         <div className={'svc-card' + (xRun ? ' on' : '')} role="button" tabIndex={0} onClick={() => onNavigate('xboxdns')} onKeyDown={svcKey('xboxdns')}>
           <div className="svc-card-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="2" y="3" width="20" height="6" rx="2"/><rect x="2" y="15" width="20" height="6" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+            <StateIcon name="server" state={xRun ? 'on' : 'off'} size={22} />
           </div>
           <div className="svc-card-body">
             <span className="svc-card-name">{t('nav.xboxdns')}</span>

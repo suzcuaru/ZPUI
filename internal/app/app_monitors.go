@@ -121,6 +121,20 @@ func (a *App) watchStartupReady() {
 		a.startupReadyMu.Unlock()
 		close(a.startupReadyCh)
 		a.log.Info("startup", "backend fully ready — UI unlocked")
+		// Инвентаризация файлов движка (R7) — фоном с задержкой: готовность UI
+		// не ждёт скан папки запрета; предупреждение миграции smart.json — в журнал.
+		if w := a.cfg.SmartFileWarning(); w != "" {
+			a.log.Warn("smart", w)
+		}
+		if a.cfg.SmartFileMigrated() {
+			a.log.Info("smart", "настройки конструктора SMART перенесены из config.json в smart.json")
+		}
+		a.safeGo(func() {
+			time.Sleep(2500 * time.Millisecond)
+			inv := a.zapret.ScanInventory()
+			c := inv.Counts()
+			a.log.Info("smart", fmt.Sprintf("инвентарь файлов движка: %d blob, %d lua, %d списков, %d стратегий", c["blob"], c["lua"], c["list"], c["strategy"]))
+		})
 	}()
 }
 

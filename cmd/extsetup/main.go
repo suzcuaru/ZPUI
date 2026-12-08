@@ -1,7 +1,8 @@
 package main
 
 // ZPUI-Extension-Setup — standalone-установщик браузерного расширения ZPUI.
-// Каркас — как у cmd/setup (Wails, рамка-тайтлбар, дизайн-система ZPUI):
+// Каркас — как у cmd/setup (Wails, рамка-тайтлбар, стиль ZPUI Onyx —
+// Документы/ZPUI-Onyx.md, эталон cmd/updater/assets/index.html):
 // пишет встроенный CRX3 в %LOCALAPPDATA%\ZPUI\extension и регистрирует его
 // в найденных Chromium-браузерах (HKCU, без UAC и повышения). Точку
 // forced-install (политика ExtensionInstallForcelist, включение без ручных
@@ -89,19 +90,26 @@ func main() {
 
 	err = wails.Run(&options.App{
 		Title:            "Расширение ZPUI " + version,
-		Width:            620,
-		Height:           500,
+		Width:            760,
+		Height:           480,
 		DisableResize:    true,
 		Frameless:        true,
-		BackgroundColour: &options.RGBA{R: 0x14, G: 0x14, B: 0x18, A: 0xff},
+		BackgroundColour: &options.RGBA{R: 0, G: 0, B: 0, A: 0}, // прозрачно: углы скругляет CSS (--radius-window), иначе тёмные квадраты за панелью
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
 		OnStartup: app.Startup,
 		Bind:      []interface{}{app},
 		Windows: &windows.Options{
-			WebviewIsTransparent: false,
-			WindowIsTranslucent:  false,
+			// Настоящая альфа: Wails ставит окну WS_EX_NOREDIRECTIONBITMAP,
+			// BackdropType None (DWMSBT_NONE) убирает системную подложку
+			// (mica/blur) — углы, прозрачные в CSS, показывают рабочий стол.
+			WebviewIsTransparent: true,
+			WindowIsTranslucent:  true,
+			BackdropType:         windows.None,
+			// Без decorations: Win11 сам скругляет окно (~8px) — получалась
+			// вторая дуга поверх 24px CSS-панели. Окно квадратное, скругляет CSS.
+			DisableFramelessWindowDecorations: true,
 		},
 	})
 	if err != nil {

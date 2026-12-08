@@ -29,3 +29,14 @@ export function onWindowShownChange(fn) {
   subs.add(fn);
   return () => subs.delete(fn);
 }
+
+// Самолечение: фокус получает только показанное окно. Если окно вернули
+// путём, о котором событие window:shown не дошло, тики не должны остаться
+// заглушенными. Проверка hasFocus отсекает фокус скрытого окна.
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('focus', () => {
+    try {
+      if (document.hasFocus()) setWindowShown(true);
+    } catch {}
+  });
+}

@@ -1,14 +1,14 @@
 // zliveprobe — живая диагностика стратегий на реальном движке.
 //
-//   zliveprobe -mode probes
-//       Пробы video/freeze/HTTPS под ТЕКУЩИМ движком (служба не трогается,
-//       права администратора не нужны).
+//	zliveprobe -mode probes
+//	    Пробы video/freeze/HTTPS под ТЕКУЩИМ движком (служба не трогается,
+//	    права администратора не нужны).
 //
-//   zliveprobe -mode switch -strategies "ALT9,ALT3,ALT6" -out results.json
-//       Цикл сравнения (ТРЕБУЕТ АДМИНИСТРАТОРА): остановить службу движка →
-//       для каждой стратегии запустить winws2 дочерним процессом с аргументами
-//       из её .bat (тот же парсер, что у ZPUI) → пробы → убить процесс →
-//       вернуть службу в исходное состояние (sc start, ImagePath не меняется).
+//	zliveprobe -mode switch -strategies "ALT9,ALT3,ALT6" -out results.json
+//	    Цикл сравнения (ТРЕБУЕТ АДМИНИСТРАТОРА): остановить службу движка →
+//	    для каждой стратегии запустить winws2 дочерним процессом с аргументами
+//	    из её .bat (тот же парсер, что у ZPUI) → пробы → убить процесс →
+//	    вернуть службу в исходное состояние (sc start, ImagePath не меняется).
 //
 // Результаты пишутся в -out (JSON) и в stdout (таблица).
 package main
@@ -52,7 +52,7 @@ type report struct {
 
 func httpsGet(url string, timeout time.Duration) (done, ok bool, detail string) {
 	client := &http.Client{
-		Timeout: timeout,
+		Timeout:   timeout,
 		Transport: &http.Transport{Proxy: nil, ResponseHeaderTimeout: timeout},
 	}
 	resp, err := client.Get(url)
@@ -79,7 +79,7 @@ func probeSet(strategy string) []probeRow {
 	start := time.Now()
 	vr := zapret.ProbeVideo(to)
 	rows = append(rows, probeRow{
-		Strategy: strategy, Target: "redirector.googlevideo.com (POST /report_error)", Kind: "video",
+		Strategy: strategy, Target: "googlevideo (media range GET)", Kind: "video",
 		Done: vr.Done, OK: vr.OK,
 		Detail: fmt.Sprintf("HTTP %d down=%d err=%s", vr.Status, vr.DownBytes, vr.Err),
 		Ms:     time.Since(start).Milliseconds(),

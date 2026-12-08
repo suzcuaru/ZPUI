@@ -3,6 +3,7 @@
 package tray
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,41 +16,51 @@ import (
 	"zpui/internal/config"
 	"zpui/internal/executil"
 	"zpui/internal/logger"
+	"zpui/internal/power"
+	"zpui/internal/traybridge"
 
 	"golang.org/x/sys/windows"
 )
 
-// TrayInstanceMutex — именованный мьютекс единственного экземпляра тонкого
-// клиента ZPUI-Tray.exe. Стабильный контракт между процессами: плагин им
-// гарантирует единственность (cmd/trayapp), базовый трей ZPUI по нему
-// снимает/возвращает свою иконку (handoffLoop).
-const TrayInstanceMutex = `Local\ZPUI-Tray-Instance`
-
 const (
-	// handoffEvery — период проверки мьютекса плагина (спека: раз в 3 с).
-	handoffEvery = 3 * time.Second
 	// tipRefreshEvery — период обновления тултипа иконки.
 	tipRefreshEvery = 5 * time.Second
 
 	trayClassName = "ZPUITray"
 
-	// id пунктов нативного меню (см. menuItems / menuAction).
-	menuCmdOpen       = 1
-	menuCmdRestart    = 2
-	menuCmdQuitSimple = 3
-	menuCmdQuitFull   = 4
+	// panelMutex — именованный мьютекс процесса панели (internal/traypanel,
+	// keepalive-хэндл до конца процесса): по его наличию иконка решает —
+	// pipe-toggle панели или спавн ZPUI.exe --traypanel. Стабильный
+	// межпроцессный контракт (дублируется константой в traypanel).
+	panelMutex = `Local\ZPUI-Tray-Panel`
+
+	// panelWarmupDelay — прогрев панели спустя столько после старта (после
+	// стартовой очереди приложения), panelRelaunchEvery — подъём упавшего
+	// процесса не чаще чем раз в такой срок.
+	panelWarmupDelay   = 20 * time.Second
+	panelRelaunchEvery = 30 * time.Second
+
+	// panelCmdTimeout — срок команды панели; panelShowReadyFor — окно
+	// ожидания её трубы при холодном старте.
+	panelCmdTimeout   = 3 * time.Second
+	panelShowReadyFor = 6 * time.Second
+
+	// mainWindowTitle — заголовок главного окна (options.Title в main.go);
+	// winToggleDebounce — окно двойного клика по значку (одно действие).
+	mainWindowTitle   = "ZPUI"
+	winToggleDebounce = 250 * time.Millisecond
 )
 
-// Controller — интерфейс управления приложением из трея (нативное меню,
-// тултип). Реализуется internal/app.App (Wails runtime); полный набор данных
-// и действий панели живёт в MCP-мосте (internal/app/app_tray_mcp.go).
+// Controller — данные для тултипа иконки, ход завершения приложения и
+// переключение главного окна (честный путь приложения: события
+// window:shown/window:hidden и флаг видимости). Полный набор действий панели
+// живёт в мосте (mcpTray*-обработчики, pipe internal/traybridge).
 type Controller interface {
 	GetCachedResourcePercent() int
-	ShowWindow()
 	EngineState() string
-	RestartAppTray()
-	CloseApp()
-	FullExit()
+	ShuttingDown() bool
+	ShowWindow()
+	HideWindow()
 }
 
 // Strategy — пункт списка стратегий (используется MCP-мостом tray_get_state).
@@ -102,11 +113,10 @@ type App struct {
 	iconUp   bool
 	quitting atomic.Bool
 
-	pluginExeExists bool  // компонент tray установлен (components/tray/ZPUI-Tray.exe)
-	pluginLaunches  int32 // неудачных перезапусков плагина подряд (≥3 → вернуть свой значок)
-	pluginLastLaunch atomic.Int64 // unix-сек последней попытки запуска плагина
-
 	taskbarCreatedMsg uint32
+
+	// winToggleAt — момент последнего ЛКМ-тоггла окна (поток цикла сообщений).
+	winToggleAt time.Time
 }
 
 // activeTray — единственный экземпляр трея в процессе (нужен WndProc).
@@ -122,18 +132,13 @@ func New(
 	iconData []byte,
 	exeDir string,
 ) *App {
-	pluginExe := ""
-	if exeDir != "" {
-		pluginExe = filepath.Join(exeDir, "components", "tray", "ZPUI-Tray.exe")
-	}
 	return &App{
-		cfg:             cfg,
-		log:             log,
-		controller:      controller,
-		version:         version,
-		iconData:        iconData,
-		exeDir:          exeDir,
-		pluginExeExists: func() bool { _, err := os.Stat(pluginExe); return err == nil }(),
+		cfg:        cfg,
+		log:        log,
+		controller: controller,
+		version:    version,
+		iconData:   iconData,
+		exeDir:     exeDir,
 	}
 }
 
@@ -154,17 +159,12 @@ func (a *App) Run() error {
 		return fmt.Errorf("tray: CreateWindowEx failed")
 	}
 	a.mu.Lock()
-	if !a.pluginExeExists {
-		a.addTrayIcon()
-	}
+	a.addTrayIcon()
 	a.mu.Unlock()
-	if a.pluginExeExists {
-		a.logf("tray: plugin component installed - own icon suppressed until plugin gives up")
-	}
-	a.logf("tray: classic tray started (v%s)", a.version)
+	a.logf("tray: tray started (v%s)", a.version)
 
 	go a.tipLoop()
-	go a.handoffLoop()
+	go a.panelLoop()
 
 	for {
 		var m msg
@@ -185,8 +185,7 @@ func trayWndProc(hwnd, m, wp, lp uintptr) uintptr {
 		case uintptr(wmTrayCallback):
 			a.onTrayMouse(uint32(lp))
 		case uintptr(a.taskbarCreatedMsg):
-			// Перезапуск explorer / смена DPI: иконку, стоявшую до этого,
-			// надо поставить заново (если она снята handoff'ом — не трогаем).
+			// Перезапуск explorer / смена DPI: иконку надо поставить заново.
 			a.mu.Lock()
 			if a.iconUp {
 				a.addTrayIcon()
@@ -202,110 +201,155 @@ func trayWndProc(hwnd, m, wp, lp uintptr) uintptr {
 	return defWindowProc(hwnd, m, wp, lp)
 }
 
-// onTrayMouse — базовый классический трей (спека tray-plugin-redesign §2.3):
-// ЛКМ — показать окно ZPUI, ПКМ — нативное меню.
+// onTrayMouse — семантика 06.12 (решение владельца): ЛКМ — тоггл окна ZPUI,
+// ПКМ — тоггл панели трея. Нативного меню нет (действия — в панели).
 func (a *App) onTrayMouse(ev uint32) {
 	switch ev {
 	case wmLButtonUp:
-		a.controller.ShowWindow()
+		a.toggleZPUIWindow()
 	case wmRButtonUp:
-		pt, ok := getCursorPos()
-		if !ok {
-			return
-		}
-		a.showMenu(pt)
+		a.toggleTrayPanel()
 	}
 }
 
-// ── Нативное меню ПКМ ──
-
-// menuItem — пункт нативного меню; ID 0 — разделитель.
-type menuItem struct {
-	ID      uint32
-	Label   string
-	Default bool
-}
-
-// menuItems — подписи пунктов по языку приложения (локалей Go-стороны для
-// этих строк нет — локальный мини-словарь).
-func menuItems(lang string) []menuItem {
-	if lang == "en" {
-		return []menuItem{
-			{ID: menuCmdOpen, Label: "Open ZPUI", Default: true},
-			{ID: menuCmdRestart, Label: "Restart"},
-			{ID: 0},
-			{ID: menuCmdQuitSimple, Label: "Quit"},
-			{ID: menuCmdQuitFull, Label: "Full exit"},
-		}
-	}
-	return []menuItem{
-		{ID: menuCmdOpen, Label: "Открыть ZPUI", Default: true},
-		{ID: menuCmdRestart, Label: "Перезапустить"},
-		{ID: 0},
-		{ID: menuCmdQuitSimple, Label: "Выход"},
-		{ID: menuCmdQuitFull, Label: "Полный выход"},
-	}
-}
-
-// menuAction — действие по id пункта (чистая функция — покрыта тестами).
-func menuAction(id uint32) string {
-	switch id {
-	case menuCmdOpen:
-		return "open"
-	case menuCmdRestart:
-		return "restart"
-	case menuCmdQuitSimple:
-		return "quit_simple"
-	case menuCmdQuitFull:
-		return "quit_full"
-	}
-	return ""
-}
-
-// showMenu — нативное Win32-меню у курсора: TrackPopupMenu с TPM_RETURNCMD.
-// SetForegroundWindow + WM_NULL — классический трюк MSDN: без перевода
-// фокуса меню не закрывается по клику вне, без WM_NULL второй показ
-// залипает.
-func (a *App) showMenu(pt point) {
-	hMenu := createPopupMenu()
-	if hMenu == 0 {
+// toggleZPUIWindow — ЛКМ по значку: главное окно показано → скрыть в трей;
+// скрыто/свёрнуто → показать с фокусом; окна нет → ничего (приложение не
+// запущено — трей и не существует в таком состоянии, иконка мертва вместе
+// с процессом).
+func (a *App) toggleZPUIWindow() {
+	// Двойной клик — одно действие: показ применяется в потоке окна
+	// асинхронно, и второй клик успевает заехать по прежнему состоянию.
+	if time.Since(a.winToggleAt) < winToggleDebounce {
 		return
 	}
-	for _, it := range menuItems(a.lang()) {
-		if it.ID == 0 {
-			appendMenu(hMenu, mfSeparator, 0, "")
-			continue
-		}
-		appendMenu(hMenu, mfString, it.ID, it.Label)
+	hwnd, _, _ := procFindWindowW.Call(0, utf16Ptr(mainWindowTitle))
+	if hwnd == 0 {
+		return
 	}
-	setMenuDefaultItem(hMenu, menuCmdOpen)
+	a.winToggleAt = time.Now()
+	st := mainWindowState{
+		found:     true,
+		visible:   winBool(procIsWindowVisible, hwnd),
+		minimised: winBool(procIsIconic, hwnd),
+	}
+	applyWindowToggle(a.controller, st,
+		func() { nativeShowWindow(hwnd) },
+		func() { nativeHideWindow(hwnd) })
+}
 
-	setForegroundWindow(a.hwnd)
-	cmd := trackPopupMenu(hMenu, tpmRightButton|tpmRightAlign|tpmBottomAlign|tpmRetCmd, pt, a.hwnd)
-	destroyMenu(hMenu)
-	postMessage(a.hwnd, 0, 0, 0) // WM_NULL
-	if cmd != 0 {
-		a.handleMenuCommand(cmd)
+// mainWindowState — фактическое состояние главного окна (Win32).
+type mainWindowState struct{ found, visible, minimised bool }
+
+// windowToggleCmd — показанное окно прячется; скрытое или свёрнутое (для
+// IsWindowVisible оно «видимо») — показывается.
+func windowToggleCmd(st mainWindowState) (show, hide bool) {
+	if !st.found {
+		return false, false
+	}
+	if st.visible && !st.minimised {
+		return false, true
+	}
+	return true, false
+}
+
+// applyWindowToggle — переключение идёт через приложение (ShowWindow/
+// HideWindow: фронт узнаёт о нём событиями, флаг видимости не врёт).
+// Нативные вызовы — только запасной выход без контроллера.
+func applyWindowToggle(c Controller, st mainWindowState, nativeShow, nativeHide func()) {
+	show, hide := windowToggleCmd(st)
+	switch {
+	case show && c != nil:
+		c.ShowWindow()
+	case hide && c != nil:
+		c.HideWindow()
+	case show && nativeShow != nil:
+		nativeShow()
+	case hide && nativeHide != nil:
+		nativeHide()
 	}
 }
 
-// handleMenuCommand — исполнение выбранного пункта. Выход/перезапуск убивают
-// процесс — в фоне, чтобы не блокировать message-поток трея.
-func (a *App) handleMenuCommand(id uint32) {
-	switch menuAction(id) {
-	case "open":
-		a.controller.ShowWindow()
-	case "restart":
-		go a.controller.RestartAppTray()
-	case "quit_simple":
-		go a.controller.CloseApp()
-	case "quit_full":
-		go func() {
-			if ConfirmEngineStop() {
-				a.controller.FullExit()
-			}
-		}()
+func nativeShowWindow(hwnd uintptr) {
+	procShowWindow.Call(hwnd, uintptr(swRestore))
+	setForegroundWindow(hwnd)
+}
+
+func nativeHideWindow(hwnd uintptr) {
+	procShowWindow.Call(hwnd, uintptr(swHide))
+}
+
+func winBool(proc *syscall.LazyProc, hwnd uintptr) bool {
+	r, _, _ := proc.Call(hwnd)
+	return r != 0
+}
+
+// toggleTrayPanel — ПКМ по значку: панель жива → pipe-toggle (позиционирует
+// себя у курсора сама); панели нет → спавн ZPUI.exe --traypanel (detached —
+// переживает смерть родителя, R4).
+func (a *App) toggleTrayPanel() {
+	pt, ok := getCursorPos()
+	if !ok {
+		return
 	}
+	if traybridge.PanelRunning() {
+		if _, err := traybridge.Call(traybridge.PanelPipeName, traybridge.PanelToggle(pt.X, pt.Y), panelCmdTimeout); err == nil {
+			return
+		}
+	} else {
+		a.spawnPanel()
+	}
+	// Процесс панели есть, но её труба ещё не слушает (холодный старт):
+	// показать, как только поднимется — повторный клик не нужен, и тоггл
+	// по второму клику не закрывает только что открывшееся окно.
+	go a.showPanelWhenReady(pt)
+}
+
+func (a *App) showPanelWhenReady(pt point) {
+	deadline := time.Now().Add(panelShowReadyFor)
+	for time.Now().Before(deadline) && !a.controller.ShuttingDown() {
+		_, err := traybridge.Call(traybridge.PanelPipeName, traybridge.PanelShow(pt.X, pt.Y), panelCmdTimeout)
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, traybridge.ErrOffline) {
+			return
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+}
+
+// panelLoop — панель всегда готова к открытию: прогрев после старта (первый
+// ПКМ открывает её сразу, без холодного старта WebView2) и подъём упавшего
+// процесса. В экономном режиме панель не греем — запускается по ПКМ.
+func (a *App) panelLoop() {
+	time.Sleep(power.Stretch(panelWarmupDelay))
+	for !a.controller.ShuttingDown() {
+		if !power.Active() && !traybridge.PanelRunning() {
+			a.spawnPanel()
+		}
+		time.Sleep(power.Stretch(panelRelaunchEvery))
+	}
+}
+
+func (a *App) spawnPanel() {
+	exe := a.exePath()
+	if exe == "" {
+		return
+	}
+	cmd := executil.DetachedCmd(exe, "--traypanel")
+	if err := cmd.Start(); err != nil {
+		a.logf("tray: panel launch failed: %v", err)
+		return
+	}
+	a.logf("tray: panel launched")
+}
+
+// exePath — собственный exe: панель — второй процесс того же файла.
+func (a *App) exePath() string {
+	if p, err := os.Executable(); err == nil {
+		return p
+	}
+	return filepath.Join(a.exeDir, "ZPUI.exe")
 }
 
 // ── Иконка и тултип ──
@@ -365,8 +409,7 @@ func (a *App) setTipText(nid *notifyIconData) {
 	copyUTF16(nid.SzTip[:], tip)
 }
 
-// tipLoop — периодическое обновление тултипа; при снятой handoff'ом иконке
-// ничего не делает (не спамит Shell_NotifyIcon).
+// tipLoop — периодическое обновление тултипа.
 func (a *App) tipLoop() {
 	for !a.quitting.Load() {
 		time.Sleep(tipRefreshEvery)
@@ -386,109 +429,8 @@ func (a *App) tipLoop() {
 	}
 }
 
-// ── Handoff с плагином ZPUI-Tray ──
-
-// TrayPluginRunning — запущен ли тонкий клиент ZPUI-Tray.exe (по его
-// instance-мьютексу). Экспорт для автозапуска плагина при старте приложения.
-func TrayPluginRunning() bool {
-	return trayInstanceRunning(TrayInstanceMutex)
-}
-
-// EnsureTrayPluginLaunched — запустить установленный трей-плагин
-// (components\tray\ZPUI-Tray.exe), если он есть и ещё не запущен.
-// Вызывается при старте приложения (владелец 06.12: плагин — основной трей);
-// handoff-цикл после его старта снимет встроенный значок.
-func EnsureTrayPluginLaunched(exeDir string, logf func(level, msg string)) {
-	exe := filepath.Join(exeDir, "components", "tray", "ZPUI-Tray.exe")
-	if _, err := os.Stat(exe); err != nil {
-		return
-	}
-	if TrayPluginRunning() {
-		return
-	}
-	cmd := executil.DetachedCmd(exe)
-	if err := cmd.Start(); err != nil {
-		if logf != nil {
-			logf("warn", "tray plugin launch failed: " + err.Error())
-		}
-		return
-	}
-	if logf != nil {
-		logf("info", "tray plugin launched")
-	}
-}
-
-// trayInstanceRunning — жив ли плагин по его instance-мьютексу (OpenMutex:
-// существование объекта — единственный факт, который нужен).
-func trayInstanceRunning(name string) bool {
-	p, err := windows.UTF16PtrFromString(name)
-	if err != nil {
-		return false
-	}
-	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, p)
-	if h != 0 {
-		windows.CloseHandle(h)
-	}
-	return err == nil
-}
-
-// handoffIconState — целевое состояние своей иконки (чистая функция —
-// покрыта тестами): компонент плагина установлен → свой значок не возвращаем
-// вообще (владелец 06.12: базовый значок — только когда плагина нет вовсе;
-// упавший плагин перезапустит maybeRelaunchPlugin); компонента нет → плагин
-// запущен → снимаем, плагин закрыт → возвращаемся. changed=false — состояние
-// не менялось, Shell_NotifyIcon не дёргаем.
-func handoffIconState(pluginRunning, iconUp, pluginExeExists bool) (wantUp, changed bool) {
-	if pluginExeExists {
-		return false, iconUp
-	}
-	wantUp = !pluginRunning
-	return wantUp, wantUp != iconUp
-}
-
-// handoffLoop — горутина handoff: раз в 3 с сверяет факт жизни плагина со
-// своей иконкой и приводит их в соответствие. Плагин установлен, но не
-// запущен (умер/не стартовал) — перезапускаем с кулдауном 60 с: плагин —
-// основной трей (решение владельца 06.12), молча потерять его нельзя.
-func (a *App) handoffLoop() {
-	for !a.quitting.Load() {
-		plugin := trayInstanceRunning(TrayInstanceMutex)
-		if !plugin {
-			a.maybeRelaunchPlugin()
-		}
-		a.mu.Lock()
-		want, changed := handoffIconState(plugin, a.iconUp, a.pluginExeExists)
-		if changed {
-			if want {
-				a.addTrayIcon()
-			} else {
-				a.removeTrayIcon()
-				a.logf("tray: icon handed off to ZPUI-Tray plugin")
-			}
-		}
-		a.mu.Unlock()
-		time.Sleep(handoffEvery)
-	}
-}
-
-// maybeRelaunchPlugin — перезапуск установленного плагина не чаще раза в
-// 60 с (полужирный спам-гард: сломанный exe не должен долбить запуски).
-func (a *App) maybeRelaunchPlugin() {
-	if a.exeDir == "" {
-		return
-	}
-	now := time.Now().Unix()
-	last := a.pluginLastLaunch.Load()
-	if last != 0 && now-last < 60 {
-		return
-	}
-	a.pluginLastLaunch.Store(now)
-	EnsureTrayPluginLaunched(a.exeDir, func(level, msg string) {
-		if a.log != nil {
-			a.log.Warn("tray", msg)
-		}
-	})
-}
+// Живость панели (мьютекс/труба) решает traybridge.PanelRunning — локальных
+// проверок здесь больше нет.
 
 func (a *App) logf(format string, args ...interface{}) {
 	if a.log != nil {
@@ -512,7 +454,7 @@ func copyUTF16(dst []uint16, s string) {
 // confirmEngineStop — подтверждение полного выхода: диалог предупреждает,
 // что движок запрета будет выключен. true — пользователь согласился.
 // ConfirmEngineStop — экспортированная обёртка подтверждения полного
-// выхода (MCP tray_action quit_full и классическое меню зовут её).
+// выхода (MCP tray_action quit_full зовёт её).
 func ConfirmEngineStop() bool {
 	title, _ := windows.UTF16PtrFromString("ZPUI — Выход")
 	msg, _ := windows.UTF16PtrFromString(

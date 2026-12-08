@@ -6,9 +6,30 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"zpui/internal/config"
 )
+
+// simpleSmartPassport — детерминированный паспорт для тестов канон-текста.
+func simpleSmartPassport() SmartPassport {
+	return SmartPassport{
+		ID: "sm-000000000000", CreatedAt: "2026-12-07T16:07:41+03:00",
+		Operator: "unknown", ASN: "unknown", AppVersion: "test", EngineVersion: "test",
+	}
+}
+
+// buildSmartFileSimple — тестовый сборщик: дефолтные файлы ролей и
+// детерминированный паспорт.
+func buildSmartFileSimple(cfg config.SmartConfig) string {
+	files := smartFiles{
+		quic:    config.SmartDefaultQuicBlob,
+		http:    config.SmartDefaultHttpBlob,
+		discord: config.SmartDefaultDiscordBlob,
+		game:    config.SmartDefaultGameBlob,
+	}
+	return buildSmartFile(cfg, simpleSmartPassport(), files)
+}
 
 // Канон-текст детерминирован, hash стабилен и чувствителен к конфигу.
 // freeze_probe в канон не входит (тестовая опция не делает файл «устаревшим»).
@@ -38,13 +59,13 @@ func TestSmartHash(t *testing.T) {
 // Генерация файла из конфига: маркер хеша, секции по рецептам.
 func TestSmartBuildFile(t *testing.T) {
 	def := config.DefaultSmartConfig()
-	file := buildSmartFile(def)
+	file := buildSmartFileSimple(def)
 
 	h := smartHash(def)
 	if !strings.Contains(file, smartHashMarker+h) {
 		t.Fatalf("file must carry hash marker %s%s:\n%s", smartHashMarker, h, file)
 	}
-	if !strings.Contains(file, ":: zpui-smart2:v5") {
+	if !strings.Contains(file, ":: zpui-smart2:v6") {
 		t.Fatalf("file must carry version marker:\n%s", file)
 	}
 	for _, want := range []string{
@@ -67,7 +88,7 @@ func TestSmartBuildFile(t *testing.T) {
 	alt.YoutubeWebRecipe = "v3"
 	alt.GooglevideoRepeats = 5
 	alt.BlobGameFake = false
-	altFile := buildSmartFile(alt)
+	altFile := buildSmartFileSimple(alt)
 	if strings.Contains(altFile, "--blob=zero4:0x00000000") {
 		t.Error("googlevideo off must drop zero4 blob")
 	}
@@ -85,11 +106,12 @@ func TestSmartBuildFile(t *testing.T) {
 	}
 }
 
-// ensureSmartFileUpToDate: свежий файл не перезаписывается, устаревший — да.
+// ensureSmartFile: свежий файл не перезаписывается, устаревший — да.
 func TestEnsureSmartFileUpToDate(t *testing.T) {
-	def := config.DefaultSmartConfig()
-	path := filepath.Join(t.TempDir(), "general (ZPUI SMART).bat")
-	if err := ensureSmartFileUpToDate(path, def); err != nil {
+	m, cfg, dir := newTestManagerNext(t)
+	def := cfg.GetSmartConfig()
+	path := filepath.Join(dir, customStrategyFile)
+	if _, err := m.ensureSmartFile(path, def); err != nil {
 		t.Fatalf("first write: %v", err)
 	}
 	st1, err := os.ReadFile(path)
@@ -98,19 +120,22 @@ func TestEnsureSmartFileUpToDate(t *testing.T) {
 	}
 
 	// Актуальный конфиг — файл не трогается.
-	if err := ensureSmartFileUpToDate(path, def); err != nil {
-		t.Fatalf("idempotent: %v", err)
+	if rewritten, err := m.ensureSmartFile(path, def); err != nil || rewritten {
+		t.Fatalf("idempotent: rewritten=%v err=%v", rewritten, err)
 	}
 	st2, _ := os.ReadFile(path)
 	if string(st1) != string(st2) {
 		t.Fatal("up-to-date file must not be rewritten")
 	}
 
-	// Конфиг изменился — файл обновляется под новый хеш.
+	// Конфиг изменился — файл обновляется под новый хеш (причина auto).
 	alt := def
 	alt.YoutubeRepeats = 9
-	if err := ensureSmartFileUpToDate(path, alt); err != nil {
-		t.Fatalf("regen: %v", err)
+	if err := cfg.SetSmartConfig(alt); err != nil {
+		t.Fatal(err)
+	}
+	if rewritten, err := m.ensureSmartFile(path, alt); err != nil || !rewritten {
+		t.Fatalf("regen: rewritten=%v err=%v", rewritten, err)
 	}
 	st3, _ := os.ReadFile(path)
 	if string(st1) == string(st3) {
@@ -121,15 +146,15 @@ func TestEnsureSmartFileUpToDate(t *testing.T) {
 	}
 
 	// Старый формат (без hash-маркера) — миграция на маркер.
-	noHash := buildSmartTemplateNext(def)
+	noHash := buildSmartTemplateNext(alt, smartFiles{})
 	if err := os.WriteFile(path, []byte(noHash), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureSmartFileUpToDate(path, def); err != nil {
-		t.Fatalf("migrate: %v", err)
+	if rewritten, err := m.ensureSmartFile(path, alt); err != nil || !rewritten {
+		t.Fatalf("migrate: rewritten=%v err=%v", rewritten, err)
 	}
 	st4, _ := os.ReadFile(path)
-	if smartHashFromFile(string(st4)) != smartHash(def) {
+	if smartHashFromFile(string(st4)) != smartHash(alt) {
 		t.Fatal("hashless file must be migrated to hash marker")
 	}
 }
@@ -147,7 +172,7 @@ func TestSmartAppliedCheck(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(smartPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(smartPath, []byte(buildSmartFile(def)), 0o644); err != nil {
+	if err := os.WriteFile(smartPath, []byte(buildSmartFileSimple(def)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := cfg.SetCurrentStrategy(customStrategyFile); err != nil {
@@ -172,7 +197,7 @@ func TestSmartAppliedCheck(t *testing.T) {
 	}
 
 	// Устаревшая версия.
-	if err := os.WriteFile(smartPath, []byte(strings.Replace(buildSmartFile(def), ":: zpui-smart2:v5", ":: zpui-smart2:v2", 1)), 0o644); err != nil {
+	if err := os.WriteFile(smartPath, []byte(strings.Replace(buildSmartFileSimple(def), ":: zpui-smart2:v6", ":: zpui-smart2:v2", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res = m.SmartAppliedCheck()
@@ -183,7 +208,7 @@ func TestSmartAppliedCheck(t *testing.T) {
 	// Конфиг менялся после генерации (hash не совпал).
 	alt := def
 	alt.GooglevideoRepeats = 3
-	if err := os.WriteFile(smartPath, []byte(buildSmartFile(def)), 0o644); err != nil {
+	if err := os.WriteFile(smartPath, []byte(buildSmartFileSimple(def)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_ = cfg.SetSmartConfig(alt)
@@ -204,7 +229,7 @@ func TestSmartAppliedCheck(t *testing.T) {
 	}
 }
 
-// Карта причин фронта: file_missing/file_stale/service_mismatch/”.
+// Карта причин фронта (R18): восемь значений различаются.
 func TestAppliedReasonCoarse(t *testing.T) {
 	cases := []struct {
 		reason string
@@ -213,24 +238,35 @@ func TestAppliedReasonCoarse(t *testing.T) {
 		{SmartReasonNoFile, AppliedReasonFileMissing},
 		{SmartReasonStale, AppliedReasonFileStale},
 		{SmartReasonStaleVersion, AppliedReasonFileStale},
-		{SmartReasonOtherStrat, AppliedReasonServiceDiffer},
+		{SmartReasonOtherStrat, AppliedReasonServiceOther},
 		{SmartReasonArgsMismatch, AppliedReasonServiceDiffer},
-		{SmartReasonNoService, AppliedReasonServiceDiffer},
-		{SmartReasonNoEngine, AppliedReasonServiceDiffer},
+		{SmartReasonNoService, AppliedReasonServiceMiss},
+		{SmartReasonNoEngine, AppliedReasonEngineMissing},
+		{SmartReasonApplying, AppliedReasonApplying},
 	}
+	seen := map[string]bool{}
 	for _, c := range cases {
 		got := appliedReasonCoarse(SmartApplied{Reason: c.reason})
 		if got != c.want {
 			t.Errorf("coarse(%q) = %q, want %q", c.reason, got, c.want)
 		}
+		seen[got] = true
+	}
+	// R18: восемь причин = семь не-applied + пустая (применено).
+	if len(seen) != 7 {
+		t.Errorf("coarse must distinguish 7 non-applied reasons, got %d: %v", len(seen), seen)
 	}
 	if appliedReasonCoarse(SmartApplied{Applied: true}) != AppliedReasonNone {
 		t.Error("applied=true must give empty reason")
 	}
+	seen[AppliedReasonNone] = true
+	if len(seen) != 8 {
+		t.Errorf("total distinct reasons must be 8, got %d", len(seen))
+	}
 }
 
 // Снапшот по контракту фронта: статус/available/config+version/hash/schema/
-// applied_reason/score/tests.
+// applied_reason/applied_strategy/passport/files/tuner_last/score/tests.
 func TestSmartSnapshot(t *testing.T) {
 	initLiveScoreDB(t)
 	m, cfg, dir := newTestManagerNext(t)
@@ -239,7 +275,7 @@ func TestSmartSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	def := cfg.GetSmartConfig()
-	if err := os.WriteFile(smartPath, []byte(buildSmartFile(def)), 0o644); err != nil {
+	if err := os.WriteFile(smartPath, []byte(buildSmartFileSimple(def)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := cfg.SetCurrentStrategy(customStrategyFile); err != nil {
@@ -251,7 +287,7 @@ func TestSmartSnapshot(t *testing.T) {
 		t.Fatalf("status/available: %+v", snap)
 	}
 	conf, ok := snap["config"].(map[string]interface{})
-	if !ok || conf["version"] != "v5" || conf["hash"] == "" || conf["youtube_web_recipe"] != "v4" {
+	if !ok || conf["version"] != "v6" || conf["hash"] == "" || conf["youtube_web_recipe"] != "v4" {
 		t.Fatalf("config block: %+v", conf)
 	}
 	schema, ok := snap["schema"].([]map[string]interface{})
@@ -261,11 +297,15 @@ func TestSmartSnapshot(t *testing.T) {
 	if snap["applied"] != true || snap["applied_reason"] != AppliedReasonNone {
 		t.Fatalf("applied: %+v", snap)
 	}
-	if _, ok := snap["score"]; !ok {
-		t.Error("score key must always be present (nil = данных нет)")
+	for _, key := range []string{"score", "tests", "passport", "files", "tuner_last", "applied_strategy"} {
+		if _, ok := snap[key]; !ok {
+			t.Errorf("snapshot key %q must always be present (nil/пусто = данных нет)", key)
+		}
 	}
-	if _, ok := snap["tests"]; !ok {
-		t.Error("tests key must always be present (nil = данных нет)")
+	// Паспорт — из файла: buildSmartFileSimple кладёт детерминированный.
+	pp, ok := snap["passport"].(map[string]interface{})
+	if !ok || pp["id"] != "sm-000000000000" {
+		t.Fatalf("passport from file: %+v", snap["passport"])
 	}
 }
 
@@ -275,7 +315,7 @@ func TestSmartAppliedCheckApplying(t *testing.T) {
 	m, cfg, dir := newTestManagerNext(t)
 	smartPath := filepath.Join(dir, customStrategyFile)
 	def := cfg.GetSmartConfig()
-	if err := os.WriteFile(smartPath, []byte(buildSmartFile(def)), 0o644); err != nil {
+	if err := os.WriteFile(smartPath, []byte(buildSmartFileSimple(def)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := cfg.SetCurrentStrategy(customStrategyFile); err != nil {
@@ -299,9 +339,11 @@ func TestSmartAppliedCheckApplying(t *testing.T) {
 	}
 }
 
-// Schema: machine-ключи + человеческие labels для select и label для полей.
+// Schema: machine-ключи + человеческие labels для select и label для полей;
+// файловые поля схемы v6 (type file/filelist) присутствуют.
 func TestSmartSchemaLabels(t *testing.T) {
-	schema := SmartSchema()
+	m, _, _ := newTestManagerNext(t)
+	schema := m.SmartSchema()
 	byKey := map[string]map[string]interface{}{}
 	for _, item := range schema {
 		key, _ := item["key"].(string)
@@ -324,6 +366,19 @@ func TestSmartSchemaLabels(t *testing.T) {
 		if !ok || item["label"] == "" {
 			t.Errorf("field %q must carry a human label", key)
 		}
+	}
+	for _, key := range []string{"quic_blob", "http_blob", "discord_blob", "game_blob"} {
+		item, ok := byKey[key]
+		if !ok || item["type"] != "file" || item["role"] == "" || item["default"] == "" {
+			t.Errorf("file field %q must carry type/role/default", key)
+		}
+		if _, ok := item["options"].([]map[string]interface{}); !ok {
+			t.Errorf("file field %q must carry options list", key)
+		}
+	}
+	lua, ok := byKey["lua_init_extra"]
+	if !ok || lua["type"] != "filelist" {
+		t.Errorf("lua_init_extra filelist missing: %+v", lua)
 	}
 }
 
@@ -357,7 +412,7 @@ func TestSmartAppliedCheckServiceRealPorts(t *testing.T) {
 	m, cfg, dir := newTestManagerNext(t)
 	smartPath := filepath.Join(dir, customStrategyFile)
 	def := cfg.GetSmartConfig()
-	if err := os.WriteFile(smartPath, []byte(buildSmartFile(def)), 0o644); err != nil {
+	if err := os.WriteFile(smartPath, []byte(buildSmartFileSimple(def)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := cfg.SetCurrentStrategy(customStrategyFile); err != nil {
@@ -387,5 +442,59 @@ func TestSmartAppliedCheckServiceRealPorts(t *testing.T) {
 	}
 	if appliedReasonCoarse(res) != AppliedReasonServiceDiffer {
 		t.Fatalf("coarse reason = %q, want %q", appliedReasonCoarse(res), AppliedReasonServiceDiffer)
+	}
+}
+
+// Regression 07.12: applied-сверка рендерит файл в ТОМ же режиме ipset, что и
+// serviceCreate. Проверка была зашита на «loaded»: при режиме none/any служба
+// стояла на актуальных аргументах, а проверка вечно давала
+// service_args_mismatch — «ImagePath/файл аргументы разошлись» каждые 2 с.
+func TestSmartAppliedCheckIpsetMode(t *testing.T) {
+	m, cfg, dir := newTestManagerNext(t)
+	smartPath := filepath.Join(dir, customStrategyFile)
+	def := cfg.GetSmartConfig()
+	if err := os.WriteFile(smartPath, []byte(buildSmartFileSimple(def)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SetCurrentStrategy(customStrategyFile); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{IpsetModeNone, IpsetModeAny} {
+		if err := cfg.SetIpsetMode(mode); err != nil {
+			t.Fatalf("set mode %s: %v", mode, err)
+		}
+		fakeService(t, fakeSvcImage(t, m, "1024-65535", "1024-65535"))
+		if res := m.SmartAppliedCheck(); !res.Applied || res.Reason != SmartReasonOK {
+			t.Fatalf("ipset mode %s: служба на фактических аргументах, got %+v", mode, res)
+		}
+	}
+
+	// Служба осталась на другом режиме — честное расхождение.
+	fakeService(t, strings.ReplaceAll(fakeSvcImage(t, m, "1024-65535", "1024-65535"), IpsetAnyStubFile, "ipset-all.txt"))
+	if res := m.SmartAppliedCheck(); res.Applied || res.Reason != SmartReasonArgsMismatch {
+		t.Fatalf("другой режим ipset у службы: %+v", res)
+	}
+}
+
+// Дедуп слепка: то же расхождение пишется один раз, повторно — не раньше
+// минуты; изменившееся — сразу; после совпадения — снова как новое.
+func TestMismatchGate(t *testing.T) {
+	var g mismatchGate
+	t0 := time.Now()
+	if !g.allow("a", t0) {
+		t.Fatal("первое расхождение должно писаться")
+	}
+	if g.allow("a", t0.Add(time.Second)) || g.allow("a", t0.Add(smartMismatchLogEvery-time.Second)) {
+		t.Fatal("то же расхождение внутри минуты не пишется")
+	}
+	if !g.allow("a", t0.Add(smartMismatchLogEvery)) {
+		t.Fatal("повтор раз в минуту должен писаться")
+	}
+	if !g.allow("b", t0.Add(smartMismatchLogEvery+time.Second)) {
+		t.Fatal("изменившееся расхождение пишется сразу")
+	}
+	g.reset()
+	if !g.allow("b", t0.Add(smartMismatchLogEvery+2*time.Second)) {
+		t.Fatal("после совпадения то же расхождение — снова новое")
 	}
 }

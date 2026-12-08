@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,6 +21,21 @@ const (
 	stopTimeout      = 10 * time.Second
 )
 
+// binPathForSCM — ImagePath службы: путь в кавычках. Без кавычек SCM
+// разбирает путь по пробелам и первым делом пробует C:\Program — при
+// наличии такого файла (остаток небрежного батника) запускается он, а
+// служба мертва при исправном бинарнике: «%1 is not a valid Win32
+// application», repair бессилен (эпизод 07.12).
+func binPathForSCM(abs string) string {
+	return `"` + strings.Trim(abs, `"`) + `"`
+}
+
+// exePathFromSCM — путь к exe из ImagePath (кавычки сняты; аргументов
+// у службы нет — в ImagePath только путь).
+func exePathFromSCM(binPath string) string {
+	return strings.Trim(binPath, `"`)
+}
+
 // Install регистрирует службу (или обновляет конфиг существующей):
 // автоматический запуск БЕЗ отложенного старта, SCM-recovery — рестарт
 // через 60с, сброс счётчика раз в сутки.
@@ -32,6 +48,7 @@ func Install(binPath string) error {
 	if err != nil {
 		return err
 	}
+	binPath = binPathForSCM(abs)
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("scm connect: %w", err)
@@ -44,7 +61,7 @@ func Install(binPath string) error {
 		if err != nil {
 			return err
 		}
-		cfg.BinaryPathName = abs
+		cfg.BinaryPathName = binPath
 		cfg.DisplayName = serviceDisplayName
 		cfg.Description = serviceDescription
 		cfg.StartType = mgr.StartAutomatic
@@ -53,7 +70,7 @@ func Install(binPath string) error {
 			return err
 		}
 	} else {
-		s, err = m.CreateService(ServiceName, abs, mgr.Config{
+		s, err = m.CreateService(ServiceName, binPath, mgr.Config{
 			StartType:        mgr.StartAutomatic,
 			DisplayName:      serviceDisplayName,
 			Description:      serviceDescription,
@@ -193,7 +210,7 @@ func IsInstalled() (bool, error) {
 	return true, nil
 }
 
-// BinaryPath — путь к exe службы из конфигурации SCM.
+// BinaryPath — путь к exe службы из конфигурации SCM (без кавычек ImagePath).
 func BinaryPath() (string, error) {
 	s, done, err := openService()
 	if err != nil {
@@ -204,7 +221,7 @@ func BinaryPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return cfg.BinaryPathName, nil
+	return exePathFromSCM(cfg.BinaryPathName), nil
 }
 
 func openService() (*mgr.Service, func(), error) {

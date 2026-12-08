@@ -34,6 +34,9 @@ var (
 		zapretZipSrc   string
 		engineActive   bool
 		enginePhase    string
+		// zapretFailedVersion — версия запрета, установка которой не
+		// закрепилась: до конца сеанса она не предлагается (R5).
+		zapretFailedVersion string
 	}
 )
 
@@ -407,10 +410,10 @@ func (a *App) DownloadZapretUpdate() map[string]interface{} {
 		updateFlagsSet(func() { updateState.zapretDlActive = false })
 		return errResp(err.Error())
 	}
-	if !info.UpdateNeeded {
+	if proceed, resp := a.zapretDownloadVerdict(info); !proceed {
 		downloadMu.Unlock()
 		updateFlagsSet(func() { updateState.zapretDlActive = false })
-		return okRespWithData(map[string]interface{}{"status": "no_update", "version": info.LatestVersion})
+		return resp
 	}
 
 	return a.startZapretDownload(info)
@@ -566,6 +569,34 @@ func (a *App) ApplyZPUISetup() map[string]interface{} {
 	})
 }
 
+// recordZapretInstallOutcome фиксирует честный итог установки (R4): ok только
+// если установленная версия не старее цели. Не закрепилось — версия
+// запоминается на сеанс (R5), предложение обновления снимается.
+func (a *App) recordZapretInstallOutcome(target, actual string) (bool, string) {
+	if updater.IsNewer(actual, target) {
+		a.markZapretUpdateFailed(target)
+		a.setZapretUpdateAvailable(actual, actual, "", "", "")
+		msg := fmt.Sprintf("Запрет не обновился: установлена версия %s, ожидалась %s", actual, target)
+		a.log.Warn("updater", msg)
+		return false, msg
+	}
+	a.clearZapretUpdateFailed(target)
+	a.setZapretUpdateAvailable(actual, actual, "", "", "")
+	return true, ""
+}
+
+// zapretDownloadVerdict решает, качать ли обновление (R5): подавленная версия
+// и отсутствие необходимости дают no_update.
+func (a *App) zapretDownloadVerdict(info *zapret.UpdateInfo) (bool, map[string]interface{}) {
+	if info == nil {
+		return false, errResp("нет данных об обновлении")
+	}
+	if !info.UpdateNeeded || a.zapretUpdateSuppressed(info.LatestVersion) {
+		return false, okRespWithData(map[string]interface{}{"status": "no_update", "version": info.LatestVersion})
+	}
+	return true, nil
+}
+
 // ApplyZapretPackage применяет скачанный zip запрета: бэкап состояния в БД,
 // распаковка с остановкой/восстановлением службы. Прогресс — события
 // update:install / update:install-done.
@@ -624,23 +655,44 @@ func (a *App) ApplyZapretPackage() map[string]interface{} {
 			return
 		}
 
-		database.InsertActionLog(&database.ActionLog{
-			Category: "updater",
-			Action:   "apply_complete",
-			Details:  "Запрет обновлён до " + zipVer,
-		})
-		a.log.Info("updater", "Zapret install complete: "+zipVer)
+		// Версия ярлыка манифеста может не совпасть с тем, что реально легло
+		// на диск: итог ставится по факту с диска, а не по zipVer (R4).
+		a.zapret.RefreshVersion()
+		actual := a.zapret.GetVersion()
+		pinned, msg := a.recordZapretInstallOutcome(zipVer, actual)
 
 		updateFlagsSet(func() {
 			updateState.zapretZipReady = false
 			updateState.zapretZipPath = ""
 		})
-		a.setZapretUpdateAvailable(zipVer, zipVer, "", "", "")
+
+		if !pinned {
+			database.InsertActionLog(&database.ActionLog{
+				Category: "updater",
+				Action:   "apply_incomplete",
+				Details:  msg,
+			})
+			runtime.EventsEmit(a.ctx, "update:install-done", map[string]interface{}{
+				"component": "zapret",
+				"ok":        false,
+				"error":     msg,
+				"version":   actual,
+				"expected":  zipVer,
+			})
+			return
+		}
+
+		database.InsertActionLog(&database.ActionLog{
+			Category: "updater",
+			Action:   "apply_complete",
+			Details:  "Запрет обновлён до " + actual,
+		})
+		a.log.Info("updater", "Zapret install complete: "+actual)
 
 		runtime.EventsEmit(a.ctx, "update:install-done", map[string]interface{}{
 			"component": "zapret",
 			"ok":        true,
-			"version":   zipVer,
+			"version":   actual,
 		})
 	})
 

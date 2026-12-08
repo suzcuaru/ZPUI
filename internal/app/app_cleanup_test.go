@@ -89,31 +89,41 @@ func TestCleanComponentsKeepsTgproxy(t *testing.T) {
 	}
 }
 
-// Регресс 06.12: чистильщик стирал components/tray как «неизвестный» сразу
-// после установки — автозапуск поднимал exe, чистильщик удалял файлы
-// («трей-плагина нет в компонентах», 4-й случай вайтулиста).
-func TestCleanComponentsKeepsTray(t *testing.T) {
+// Спека foldin 07.12: tray и smarttune выведены из компонентов (панель и
+// автопилот — часть ZPUI.exe), их записи убраны из известных — папки в
+// components/ чистильщик сносит как «неизвестные» (06.12 было наоборот:
+// чистильщик стирал их по ошибке, 4-й и 5-й случай вайтулиста).
+func TestCleanComponentsRemovesFoldedComponents(t *testing.T) {
 	a := newNXTestApp(t)
 	comp := filepath.Join(a.exeDir, "components")
-	tray := filepath.Join(comp, "tray")
-	if err := os.MkdirAll(tray, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for name, data := range map[string]string{
-		"ZPUI-Tray.exe": "MZ",
-		"index.html":    "<!doctype html>",
-		"version.txt":   "1.1.0",
+	for dir, files := range map[string]map[string]string{
+		"tray": {
+			"ZPUI-Tray.exe": "MZ",
+			"index.html":    "<!doctype html>",
+			"version.txt":   "1.1.0",
+		},
+		"smarttune": {
+			"rules.json":         `{"version":1}`,
+			"ZPUI-SmartTune.exe": "MZ",
+			"version.txt":        "0.2.0",
+		},
 	} {
-		if err := os.WriteFile(filepath.Join(tray, name), []byte(data), 0o755); err != nil {
+		full := filepath.Join(comp, dir)
+		if err := os.MkdirAll(full, 0o755); err != nil {
 			t.Fatal(err)
+		}
+		for name, data := range files {
+			if err := os.WriteFile(filepath.Join(full, name), []byte(data), 0o755); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 
 	a.cleanComponents(a.exeDir)
 
-	for _, name := range []string{"ZPUI-Tray.exe", "index.html", "version.txt"} {
-		if _, err := os.Stat(filepath.Join(tray, name)); err != nil {
-			t.Fatalf("tray component file %s must survive cleanup: %v", name, err)
+	for _, dir := range []string{"tray", "smarttune"} {
+		if _, err := os.Stat(filepath.Join(comp, dir)); !os.IsNotExist(err) {
+			t.Fatalf("выведенный компонент %s должен быть снесён, stat err = %v", dir, err)
 		}
 	}
 }

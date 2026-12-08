@@ -310,6 +310,50 @@ func (a *App) saveSession(acc *syncAccount, sub *syncSubscription, token string,
 	})
 }
 
+// rememberDeviceTokenFrom — сохранить секрет «запомненного устройства» из
+// ответа сервера (поле device_token): сервер выдаёт его после обычного входа.
+// Старый сервер поля не шлёт — тогда ничего не меняется.
+func (a *App) rememberDeviceTokenFrom(data map[string]any) {
+	if data == nil {
+		return
+	}
+	if tok, _ := data["device_token"].(string); tok != "" {
+		a.cfg.SetDeviceSecret(tok)
+	}
+}
+
+// V4DeviceLogin — автоматический вход «запомненного устройства»: секрет,
+// выданный сервером после обычного входа, меняется на сессию (op auth.device).
+// auth_required/unknown_op значит, что секрет больше не действует — стираем.
+func (a *App) V4DeviceLogin() map[string]interface{} {
+	if a.cfg.GetServerConfig().AccountToken != "" {
+		return okRespWithData(map[string]interface{}{"already": true})
+	}
+	secret := a.cfg.GetDeviceSecret()
+	if secret == "" {
+		return errResp("not_authorized")
+	}
+	data, e := a.syncCallMap("auth.device", "", map[string]any{"device_token": secret})
+	if e != nil {
+		if e.Code == "auth_required" || e.Code == "unknown_op" {
+			a.cfg.SetDeviceSecret("")
+		}
+		return syncErrResp(e)
+	}
+	sess, acc, sub := parseSessionBlock(data)
+	if sess == nil || sess.Token == "" {
+		return errResp("bad_response")
+	}
+	a.saveSession(acc, sub, sess.Token, testerFromPayload(data))
+	a.rememberDeviceTokenFrom(data)
+	nick := ""
+	if acc != nil {
+		nick = acc.Nick
+	}
+	a.logAuthEvent("device_login", nick)
+	return okRespWithData(sessionMap(sess))
+}
+
 // cacheProfile — обновляет локальный кеш профиля и подписки из свежего
 // ответа сервера (acc nil — не трогаем); tester — итоговый признак
 // тестировщика из ответа.
@@ -483,6 +527,7 @@ func (a *App) V4RegisterFinish(regToken, code string) map[string]interface{} {
 		return errResp("bad_response")
 	}
 	a.saveSession(acc, sub, sess.Token, testerFromPayload(data))
+	a.rememberDeviceTokenFrom(data)
 	a.logAuthEvent("register", acc.Email)
 	out := okRespWithData(sessionMap(sess))
 	if raw, err := json.Marshal(data["registration_promo"]); err == nil && len(raw) > 0 && string(raw) != "null" {
@@ -557,6 +602,7 @@ func (a *App) V4Login(login, password, code string) map[string]interface{} {
 		return errResp("bad_response")
 	}
 	a.saveSession(acc, sub, sess.Token, testerFromPayload(data))
+	a.rememberDeviceTokenFrom(data)
 	a.logAuthEvent("login", acc.Nick)
 	return okRespWithData(sessionMap(sess))
 }
@@ -619,6 +665,7 @@ func (a *App) V4LoginVerify(email, code, loginToken string) map[string]interface
 		return errResp("bad_response")
 	}
 	a.saveSession(acc, sub, sess.Token, testerFromPayload(data))
+	a.rememberDeviceTokenFrom(data)
 	a.logAuthEvent("login", acc.Nick)
 	return okRespWithData(sessionMap(sess))
 }
@@ -639,6 +686,7 @@ func (a *App) V4TotpConfirm(login, password, code string) map[string]interface{}
 		return errResp("bad_response")
 	}
 	a.saveSession(acc, sub, sess.Token, testerFromPayload(data))
+	a.rememberDeviceTokenFrom(data)
 	a.logAuthEvent("login", acc.Nick)
 	return okRespWithData(sessionMap(sess))
 }
@@ -826,6 +874,7 @@ func (a *App) V4Logout() map[string]interface{} {
 	}); err != nil {
 		return errResp(err.Error())
 	}
+	a.cfg.SetDeviceSecret("")
 	return okResp()
 }
 

@@ -47,14 +47,14 @@ func manifestFor(t *testing.T, mf Manifest, archive string) Manifest {
 	return mf
 }
 
-// seedTray создаёт установленный компонент tray версии oldVer.
-func seedTray(t *testing.T, root, oldVer string) string {
+// seedComponent создаёт установленный компонент tgproxy версии oldVer.
+func seedComponent(t *testing.T, root, oldVer string) string {
 	t.Helper()
-	dir := DirPath(root, "tray")
+	dir := DirPath(root, "tgproxy")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>old</html>"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "ZPUI-TgProxy.exe"), []byte("<html>old</html>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := WriteVersionAt(dir, oldVer); err != nil {
@@ -63,18 +63,18 @@ func seedTray(t *testing.T, root, oldVer string) string {
 	return dir
 }
 
-func readTrayHTML(t *testing.T, root string) string {
+func readCompHTML(t *testing.T, root string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(DirPath(root, "tray"), "index.html"))
+	data, err := os.ReadFile(filepath.Join(DirPath(root, "tgproxy"), "ZPUI-TgProxy.exe"))
 	if err != nil {
-		t.Fatalf("index.html missing after install: %v", err)
+		t.Fatalf("ZPUI-TgProxy.exe missing after install: %v", err)
 	}
 	return string(data)
 }
 
-func readTrayVersion(t *testing.T, root string) string {
+func readCompVersion(t *testing.T, root string) string {
 	t.Helper()
-	v := ReadVersion(root, "tray")
+	v := ReadVersion(root, "tgproxy")
 	if v == "" {
 		t.Fatal("version.txt missing after install")
 	}
@@ -83,13 +83,13 @@ func readTrayVersion(t *testing.T, root string) string {
 
 func assertOldIntact(t *testing.T, root string) {
 	t.Helper()
-	if got := readTrayHTML(t, root); got != "<html>old</html>" {
+	if got := readCompHTML(t, root); got != "<html>old</html>" {
 		t.Fatalf("old component content changed: %q", got)
 	}
-	if got := readTrayVersion(t, root); got != "1.0.0" {
+	if got := readCompVersion(t, root); got != "1.0.0" {
 		t.Fatalf("old component version changed: %q", got)
 	}
-	entries, err := os.ReadDir(filepath.Dir(DirPath(root, "tray")))
+	entries, err := os.ReadDir(filepath.Dir(DirPath(root, "tgproxy")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,43 +107,43 @@ func TestValidateManifest(t *testing.T) {
 	if err := ValidateManifest(Manifest{Component: "core", Version: "9.0.0", SHA256: "x"}, "", "1.0.0"); err == nil {
 		t.Fatal("core must be rejected: monolith channel")
 	}
-	if err := ValidateManifest(Manifest{Component: "tray", Version: "", SHA256: "x"}, "", "1.0.0"); err == nil {
+	if err := ValidateManifest(Manifest{Component: "tgproxy", Version: "", SHA256: "x"}, "", "1.0.0"); err == nil {
 		t.Fatal("missing version must be rejected")
 	}
-	if err := ValidateManifest(Manifest{Component: "tray", Version: "1.0.0", SHA256: ""}, "", "1.0.0"); err == nil {
+	if err := ValidateManifest(Manifest{Component: "tgproxy", Version: "1.0.0", SHA256: ""}, "", "1.0.0"); err == nil {
 		t.Fatal("missing sha256 must be rejected")
 	}
-	if err := ValidateManifest(Manifest{Component: "tray", Version: "1.0.0", SHA256: "x"}, "1.0.0", "1.0.0"); err == nil {
+	if err := ValidateManifest(Manifest{Component: "tgproxy", Version: "1.0.0", SHA256: "x"}, "1.0.0", "1.0.0"); err == nil {
 		t.Fatal("equal version must be rejected (anti-downgrade)")
 	}
-	if err := ValidateManifest(Manifest{Component: "tray", Version: "0.9.0", SHA256: "x"}, "1.0.0", "1.0.0"); err == nil {
+	if err := ValidateManifest(Manifest{Component: "tgproxy", Version: "0.9.0", SHA256: "x"}, "1.0.0", "1.0.0"); err == nil {
 		t.Fatal("older version must be rejected (anti-downgrade)")
 	}
-	if err := ValidateManifest(Manifest{Component: "tray", Version: "1.1.0", SHA256: "x", MinCore: "2.0.0"}, "", "1.5.0"); err == nil {
+	if err := ValidateManifest(Manifest{Component: "tgproxy", Version: "1.1.0", SHA256: "x", MinCore: "2.0.0"}, "", "1.5.0"); err == nil {
 		t.Fatal("minCore violation must be rejected")
 	}
-	if err := ValidateManifest(Manifest{Component: "tray", Version: "1.1.0", SHA256: "x", MinCore: "2.0.0"}, "", ""); err == nil {
+	if err := ValidateManifest(Manifest{Component: "tgproxy", Version: "1.1.0", SHA256: "x", MinCore: "2.0.0"}, "", ""); err == nil {
 		t.Fatal("unknown core version with minCore must be rejected")
 	}
-	if err := ValidateManifest(Manifest{Component: "tray", Version: "1.1.0", SHA256: "x", MinComponent: "2.0.0"}, "1.0.0", "1.0.0"); err == nil {
+	if err := ValidateManifest(Manifest{Component: "tgproxy", Version: "1.1.0", SHA256: "x", MinComponent: "2.0.0"}, "1.0.0", "1.0.0"); err == nil {
 		t.Fatal("minComponent violation must be rejected")
 	}
-	if err := ValidateManifest(Manifest{Component: "tray", Version: "1.1.0", SHA256: "x", MinComponent: "2.0.0"}, "", "1.0.0"); err != nil {
+	if err := ValidateManifest(Manifest{Component: "tgproxy", Version: "1.1.0", SHA256: "x", MinComponent: "2.0.0"}, "", "1.0.0"); err != nil {
 		t.Fatalf("fresh install must skip minComponent: %v", err)
 	}
-	if err := ValidateManifest(Manifest{Component: "tray", Version: "1.1.0", SHA256: "x"}, "1.0.0", "1.0.0"); err != nil {
+	if err := ValidateManifest(Manifest{Component: "tgproxy", Version: "1.1.0", SHA256: "x"}, "1.0.0", "1.0.0"); err != nil {
 		t.Fatalf("valid manifest must pass: %v", err)
 	}
 }
 
 func TestInstallFromArchiveHappyPath(t *testing.T) {
 	root := t.TempDir()
-	seedTray(t, root, "1.0.0")
+	seedComponent(t, root, "1.0.0")
 	archive := writeArchive(t, map[string]string{
-		"tray/index.html":  "<html>new</html>",
-		"tray/version.txt": "9.9.9-from-package",
+		"tgproxy/ZPUI-TgProxy.exe":  "<html>new</html>",
+		"tgproxy/version.txt": "9.9.9-from-package",
 	})
-	mf := manifestFor(t, Manifest{Component: "tray", Version: "1.1.0"}, archive)
+	mf := manifestFor(t, Manifest{Component: "tgproxy", Version: "1.1.0"}, archive)
 
 	var stops, starts []string
 	hooks := Hooks{
@@ -154,13 +154,13 @@ func TestInstallFromArchiveHappyPath(t *testing.T) {
 		t.Fatalf("install: %v", err)
 	}
 
-	if got := readTrayHTML(t, root); got != "<html>new</html>" {
+	if got := readCompHTML(t, root); got != "<html>new</html>" {
 		t.Fatalf("new content not installed: %q", got)
 	}
-	if got := readTrayVersion(t, root); got != "1.1.0" {
+	if got := readCompVersion(t, root); got != "1.1.0" {
 		t.Fatalf("version.txt = %q, want 1.1.0 from manifest (not %q from zip)", got, "9.9.9-from-package")
 	}
-	wantDir := DirPath(root, "tray")
+	wantDir := DirPath(root, "tgproxy")
 	if len(stops) != 1 || stops[0] != wantDir || len(starts) != 1 || starts[0] != wantDir {
 		t.Fatalf("hooks called wrong: stops=%v starts=%v", stops, starts)
 	}
@@ -171,17 +171,17 @@ func TestInstallFromArchiveHappyPath(t *testing.T) {
 
 func TestInstallFromArchiveNestedRoot(t *testing.T) {
 	for _, layout := range []map[string]string{
-		{"tray/index.html": "<html>wrapped</html>"},
-		{"components/tray/index.html": "<html>wrapped2</html>"},
+		{"tgproxy/ZPUI-TgProxy.exe": "<html>wrapped</html>"},
+		{"components/tgproxy/ZPUI-TgProxy.exe": "<html>wrapped2</html>"},
 	} {
 		root := t.TempDir()
-		seedTray(t, root, "1.0.0")
+		seedComponent(t, root, "1.0.0")
 		archive := writeArchive(t, layout)
-		mf := manifestFor(t, Manifest{Component: "tray", Version: "1.1.0"}, archive)
+		mf := manifestFor(t, Manifest{Component: "tgproxy", Version: "1.1.0"}, archive)
 		if err := InstallFromArchive(mf, root, "1.0.0", archive, Hooks{}); err != nil {
 			t.Fatalf("install (%v): %v", layout, err)
 		}
-		if got := readTrayHTML(t, root); !strings.HasPrefix(got, "<html>wrapped") {
+		if got := readCompHTML(t, root); !strings.HasPrefix(got, "<html>wrapped") {
 			t.Fatalf("wrapper dir not stripped (%v): %q", layout, got)
 		}
 	}
@@ -189,9 +189,9 @@ func TestInstallFromArchiveNestedRoot(t *testing.T) {
 
 func TestInstallFromArchiveBadSHA(t *testing.T) {
 	root := t.TempDir()
-	seedTray(t, root, "1.0.0")
-	archive := writeArchive(t, map[string]string{"index.html": "<html>new</html>"})
-	mf := manifestFor(t, Manifest{Component: "tray", Version: "1.1.0"}, archive)
+	seedComponent(t, root, "1.0.0")
+	archive := writeArchive(t, map[string]string{"ZPUI-TgProxy.exe": "<html>new</html>"})
+	mf := manifestFor(t, Manifest{Component: "tgproxy", Version: "1.1.0"}, archive)
 	mf.SHA256 = strings.Repeat("ab", 32)
 
 	if err := InstallFromArchive(mf, root, "1.0.0", archive, Hooks{}); err == nil {
@@ -204,16 +204,16 @@ func TestInstallFromArchiveBadSHA(t *testing.T) {
 
 func TestInstallFromArchiveAntiDowngrade(t *testing.T) {
 	root := t.TempDir()
-	seedTray(t, root, "1.0.0")
-	archive := writeArchive(t, map[string]string{"index.html": "<html>new</html>"})
-	mf := manifestFor(t, Manifest{Component: "tray", Version: "0.9.0"}, archive)
+	seedComponent(t, root, "1.0.0")
+	archive := writeArchive(t, map[string]string{"ZPUI-TgProxy.exe": "<html>new</html>"})
+	mf := manifestFor(t, Manifest{Component: "tgproxy", Version: "0.9.0"}, archive)
 
 	if err := InstallFromArchive(mf, root, "1.0.0", archive, Hooks{}); err == nil {
 		t.Fatal("downgrade must be rejected")
 	} else if !strings.Contains(err.Error(), "не новее") {
 		t.Fatalf("error must explain anti-downgrade: %v", err)
 	}
-	entries, err := os.ReadDir(filepath.Dir(DirPath(root, "tray")))
+	entries, err := os.ReadDir(filepath.Dir(DirPath(root, "tgproxy")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,9 +226,9 @@ func TestInstallFromArchiveAntiDowngrade(t *testing.T) {
 
 func TestInstallFromArchiveMinCoreReject(t *testing.T) {
 	root := t.TempDir()
-	seedTray(t, root, "1.0.0")
-	archive := writeArchive(t, map[string]string{"index.html": "<html>new</html>"})
-	mf := manifestFor(t, Manifest{Component: "tray", Version: "1.1.0", MinCore: "2.0.0"}, archive)
+	seedComponent(t, root, "1.0.0")
+	archive := writeArchive(t, map[string]string{"ZPUI-TgProxy.exe": "<html>new</html>"})
+	mf := manifestFor(t, Manifest{Component: "tgproxy", Version: "1.1.0", MinCore: "2.0.0"}, archive)
 
 	if err := InstallFromArchive(mf, root, "1.5.0", archive, Hooks{}); err == nil {
 		t.Fatal("minCore violation must be rejected")
@@ -240,9 +240,9 @@ func TestInstallFromArchiveMinCoreReject(t *testing.T) {
 
 func TestInstallFromArchiveRollbackOnBadArchive(t *testing.T) {
 	root := t.TempDir()
-	seedTray(t, root, "1.0.0")
-	archive := writeArchive(t, map[string]string{"../evil.txt": "boom", "index.html": "<html>new</html>"})
-	mf := manifestFor(t, Manifest{Component: "tray", Version: "1.1.0"}, archive)
+	seedComponent(t, root, "1.0.0")
+	archive := writeArchive(t, map[string]string{"../evil.txt": "boom", "ZPUI-TgProxy.exe": "<html>new</html>"})
+	mf := manifestFor(t, Manifest{Component: "tgproxy", Version: "1.1.0"}, archive)
 
 	var stops, starts int
 	hooks := Hooks{
@@ -260,9 +260,9 @@ func TestInstallFromArchiveRollbackOnBadArchive(t *testing.T) {
 
 func TestInstallFromArchiveRollbackOnStartFailure(t *testing.T) {
 	root := t.TempDir()
-	seedTray(t, root, "1.0.0")
-	archive := writeArchive(t, map[string]string{"index.html": "<html>new</html>"})
-	mf := manifestFor(t, Manifest{Component: "tray", Version: "1.1.0"}, archive)
+	seedComponent(t, root, "1.0.0")
+	archive := writeArchive(t, map[string]string{"ZPUI-TgProxy.exe": "<html>new</html>"})
+	mf := manifestFor(t, Manifest{Component: "tgproxy", Version: "1.1.0"}, archive)
 
 	fail := true
 	hooks := Hooks{
@@ -316,16 +316,16 @@ func TestInstallFromArchivePreservesUserData(t *testing.T) {
 
 func TestInstallFromArchiveFilesAllowlist(t *testing.T) {
 	root := t.TempDir()
-	seedTray(t, root, "1.0.0")
+	seedComponent(t, root, "1.0.0")
 	archive := writeArchive(t, map[string]string{
-		"index.html": "<html>new</html>",
+		"ZPUI-TgProxy.exe": "<html>new</html>",
 		"extra.txt":  "should not land",
 	})
-	mf := manifestFor(t, Manifest{Component: "tray", Version: "1.1.0", Files: []string{"index.html"}}, archive)
+	mf := manifestFor(t, Manifest{Component: "tgproxy", Version: "1.1.0", Files: []string{"ZPUI-TgProxy.exe"}}, archive)
 	if err := InstallFromArchive(mf, root, "1.0.0", archive, Hooks{}); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(DirPath(root, "tray"), "extra.txt")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(DirPath(root, "tgproxy"), "extra.txt")); !os.IsNotExist(err) {
 		t.Fatalf("file outside allowlist extracted: %v", err)
 	}
 }

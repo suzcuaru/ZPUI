@@ -11,6 +11,8 @@ import (
 	"zpui/internal/executil"
 	"zpui/internal/logdb"
 	"zpui/internal/notify"
+	"zpui/internal/power"
+	"zpui/internal/smarttune"
 	"zpui/internal/updater"
 	"zpui/internal/zapret"
 )
@@ -448,6 +450,44 @@ func (a *App) resolveStrategy() string {
 		return a.zapret.DefaultStrategyName()
 	}
 	return s
+}
+
+// autoSmartTuneHook — автозапуск тюнера при первом запуске (R4): ждёт
+// штатного автоподбора старта (с потолком), отложка, чтобы не
+// конкурировать со стартовыми делами; в экономном режиме не стартует.
+// Тюнер запускается только если профиля текущего оператора ещё нет.
+func (a *App) autoSmartTuneHook() {
+	select {
+	case <-a.startupSelectDone:
+	case <-time.After(5 * time.Minute):
+	case <-a.stopCh:
+		return
+	}
+	select {
+	case <-time.After(45 * time.Second):
+	case <-a.stopCh:
+		return
+	}
+	a.autoSmartTuneOnce.Do(func() {
+		if power.Active() {
+			a.log.Info("smarttune", "автозапуск пропущен: экономный режим")
+			return
+		}
+		if !a.zapret.EngineIsNext() {
+			a.log.Info("smarttune", "автозапуск пропущен: движок не zapret2")
+			return
+		}
+		operator, _ := a.zapret.ResolveAutoOperatorKey()
+		if smarttune.ProfileLoad(a.cfg.DataDir(), operator) != nil {
+			a.log.Info("smarttune", "автозапуск пропущен: профиль оператора уже есть")
+			return
+		}
+		if err := a.smartTuneInit().Start("startup"); err != nil {
+			a.log.Info("smarttune", "автозапуск не состоялся: "+err.Error())
+			return
+		}
+		a.log.Info("smarttune", "автозапуск тюнера (профиля оператора не было)")
+	})
 }
 
 // resetWinDivertDrivers — выгрузка драйверов WinDivert из ядра. После жёсткой

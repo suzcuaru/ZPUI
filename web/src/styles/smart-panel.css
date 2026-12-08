@@ -1,8 +1,10 @@
-/* ── SMART-конструктор: подвкладка «Наша стратегия» на вкладке Запрета ──
-   Композиция (редизайн 06.12): герой-статус (первое место для глаза:
-   статус применённости + балл/тесты + действия) → панели-группы
-   параметров (bg-card + бордер, контролы единой колонкой) → узкая
-   DNS-панель. Моно-чипы версии/хеша, мягкие входы на токенах MOTION. */
+/* ── SMART-конструктор: подвкладка «ZPUI SMART» на вкладке Запрета ──
+   Композиция (редизайн 2026-12-07): герой читается слева направо —
+   циферблат балла → состояние (имя, статус, пояснение, статистика) →
+   контекстные действия; под ними паспортная полоса (id, дата создания,
+   оператор с ASN, автонастройка; версия/хеш в хвосте). Ниже — панели-
+   группы (Файлы приёмов / YouTube / Discord и голос / Общие), блок
+   «Файлы движка», DNS-панель. Мягкие входы на токенах MOTION. */
 
 .smrt-wrap {
   flex:1; min-height:0; display:flex; flex-direction:column;
@@ -17,139 +19,170 @@
 }
 @keyframes smrtRise { from { opacity:0; transform:translateY(7px); } }
 
-/* ── A. Герой-статус (образец — ui/StatusHero, .dns-hero-*) ── */
+/* ── A. Герой: циферблат → состояние → действия, ниже — паспорт ── */
 .smrt-hero {
-  flex:none; display:flex; flex-direction:column; gap:10px;
-  padding:12px 14px; border-radius:var(--radius-lg);
+  flex:none; display:flex; flex-direction:column; gap:12px;
+  padding:14px 16px 12px; border-radius:var(--radius-lg);
   background:var(--bg-card); box-shadow:var(--shadow-sm);
-  border:var(--border-w) solid transparent; min-width:0;
+  container-type:inline-size; min-width:0;
 }
-.smrt-hero-top { display:flex; align-items:center; gap:14px; min-width:0; }
-.smrt-hero-id { display:flex; align-items:center; gap:11px; flex:1; min-width:0; }
+.smrt-hero-main { display:flex; align-items:center; gap:18px; min-width:0; }
 
-/* Глиф в цветном чипе 44px: тон статуса красит чип и заголовок —
-   отдельной цветной полосы нет */
-.smrt-hero-glyph {
-  width:44px; height:44px; border-radius:var(--radius-md); flex:none;
-  display:flex; align-items:center; justify-content:center;
-  background:var(--accent-soft); color:var(--accent);
+/* Циферблат: скруглённый квадрат 96px (родня квадратному тумблеру), дуга
+   длиной в балл, старт — сверху по центру. Стратегия в работе — дуга и число
+   тоном балла; не в работе — нейтральные: балл по последним тестам, а не
+   текущий. */
+.smrt-dial { position:relative; width:96px; height:96px; flex:none; cursor:help; }
+.smrt-dial-ring { position:absolute; top:0; left:0; width:100%; height:100%; overflow:visible; }
+.smrt-dial-track, .smrt-dial-fill { fill:none; stroke-width:5; }
+.smrt-dial-track { stroke:var(--bg-inset); }
+.smrt-dial-fill { stroke:var(--text-tertiary); stroke-linecap:round; stroke-dashoffset:-6.28; transition:stroke var(--dur-base) var(--ease-out); }
+.smrt-dial.live .smrt-dial-fill.ok { stroke:var(--success); }
+.smrt-dial.live .smrt-dial-fill.warn { stroke:var(--warning); }
+.smrt-dial.live .smrt-dial-fill.bad { stroke:var(--danger); }
+.smrt-dial-body {
+  position:absolute; top:0; left:0; width:100%; height:100%;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
 }
-.smrt-hero-glyph .spinner { color:var(--accent); }
-.smrt-hero.tone-ok .smrt-hero-glyph { background:var(--success-bg); color:var(--success); }
-.smrt-hero.tone-ok .smrt-hero-glyph .spinner { color:var(--success); }
-.smrt-hero.tone-warn .smrt-hero-glyph { background:var(--warning-bg); color:var(--warning); }
-.smrt-hero.tone-warn .smrt-hero-glyph .spinner { color:var(--warning); }
-.smrt-hero.tone-bad .smrt-hero-glyph { background:var(--danger-bg); color:var(--danger); }
-.smrt-hero.tone-neutral .smrt-hero-glyph { background:var(--bg-hover); color:var(--text-secondary); }
+.smrt-score {
+  font-size:30px; font-weight:700; line-height:1; letter-spacing:-0.02em;
+  color:var(--text-primary); font-variant-numeric:tabular-nums;
+}
+.smrt-score.none { color:var(--text-tertiary); }
+.smrt-dial.live .smrt-score.ok { color:var(--success); }
+.smrt-dial.live .smrt-score.warn { color:var(--warning); }
+.smrt-dial.live .smrt-score.bad { color:var(--danger); }
+.smrt-dial-label {
+  font-size:8.5px; font-weight:600; letter-spacing:0.08em; text-transform:uppercase;
+  line-height:1; color:var(--text-tertiary);
+}
+.smrt-dial-sk { width:96px; height:96px; border-radius:var(--radius-lg); flex:none; }
+.smrt-sk-lines { flex:1; min-width:0; display:flex; flex-direction:column; gap:10px; }
 
-.smrt-hero-info { display:flex; flex-direction:column; gap:3px; min-width:0; }
-
-/* Заголовок-статус применённости: главный текст карточки, тон статуса */
+/* Состояние: имя стратегии над статусом, статус — главный текст карточки
+   (тон статуса), под ним пояснение и статистика */
+.smrt-hero-info { flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:5px; }
+.smrt-overline {
+  font-size:9px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase;
+  line-height:1; color:var(--accent);
+}
 .smrt-badge {
-  display:inline-flex; align-items:center; gap:7px; align-self:flex-start;
-  font-size:15px; font-weight:600; line-height:1.25;
-  color:var(--text-primary); white-space:nowrap; cursor:help;
+  display:inline-flex; align-items:center; gap:7px;
+  font-size:16px; font-weight:700; line-height:1.25;
+  color:var(--text-primary); cursor:help;
 }
 .smrt-badge svg, .smrt-badge .spinner { flex:none; }
 .smrt-badge.ok { color:var(--success); }
 .smrt-badge.warn { color:var(--warning); }
 .smrt-badge.bad { color:var(--danger); }
 .smrt-badge.neutral { color:var(--text-secondary); }
+.smrt-hero-desc { font-size:12px; color:var(--text-secondary); line-height:1.45; max-width:560px; }
 
-.smrt-hero-desc { font-size:11.5px; color:var(--text-secondary); line-height:1.4; }
-.smrt-badge-hint { max-width:420px; }
-
-/* Чип-ряд: версия · хеш · грейд */
-.smrt-hero-chips { display:flex; align-items:center; gap:6px; min-width:0; }
-.smrt-ver {
-  font-size:10.5px; font-weight:600; color:var(--accent);
-  background:var(--bg-inset); padding:2px 7px; border-radius:6px; white-space:nowrap;
+/* Статистика: мини-полоса + подпись + значение — доступность и тесты в
+   одном ритме */
+.smrt-stats { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:2px; }
+.smrt-stat {
+  display:inline-flex; align-items:center; gap:7px; height:24px; padding:0 9px;
+  border-radius:var(--radius-sm); background:var(--bg-inset);
+  font-size:11px; white-space:nowrap; cursor:help;
 }
-.smrt-hash {
-  font-size:10.5px; color:var(--text-tertiary); cursor:help;
-  white-space:nowrap; background:var(--bg-inset); padding:2px 7px; border-radius:6px;
+.smrt-stat-bar {
+  width:36px; height:4px; border-radius:2px; flex:none;
+  background:var(--border); overflow:hidden;
 }
-/* Грейд конфигурации S–D (цвета — общие zapret-grades.css через .g-*) */
-.smrt-grade {
-  font-size:11px; font-weight:800; padding:2px 8px; border-radius:6px;
-  background:var(--bg-inset); flex:none; line-height:1.4;
-}
-
-/* Правая колонка метрик: Балл (крупно) и Доступность + мини-бары,
-   под ними чипы тестов (точка-статус + подпись) */
-.smrt-hero-metrics {
-  margin-left:auto; display:flex; flex-direction:column;
-  align-items:flex-end; gap:6px; flex:none;
-}
-.smrt-metric-row { display:flex; align-items:flex-end; gap:16px; }
-.smrt-metric { display:flex; flex-direction:column; gap:3px; cursor:help; }
-.smrt-metric-label {
-  font-size:9.5px; font-weight:600; letter-spacing:0.05em; text-transform:uppercase;
-  color:var(--text-tertiary); white-space:nowrap;
-}
-.smrt-metric-body { display:flex; align-items:center; gap:8px; }
-.smrt-score {
-  font-size:28px; font-weight:700; line-height:1;
-  color:var(--text-primary); font-variant-numeric:tabular-nums;
-}
-.smrt-score.ok { color:var(--success); }
-.smrt-score.warn { color:var(--warning); }
-.smrt-score.bad { color:var(--danger); }
-.smrt-avail {
-  font-size:16px; font-weight:700; line-height:1;
-  color:var(--text-primary); font-variant-numeric:tabular-nums;
-}
+.smrt-stat-fill { display:block; height:100%; border-radius:inherit; background:var(--text-tertiary); }
+.smrt-stat.ok .smrt-stat-fill { background:var(--success); }
+.smrt-stat.warn .smrt-stat-fill { background:var(--warning); }
+.smrt-stat.bad .smrt-stat-fill { background:var(--danger); }
+.smrt-stat-label { color:var(--text-secondary); }
+.smrt-stat-val { font-weight:700; font-variant-numeric:tabular-nums; color:var(--text-primary); }
 .smrt-avail.ok { color:var(--success); }
 .smrt-avail.warn { color:var(--warning); }
 .smrt-avail.bad { color:var(--danger); }
-.smrt-mini { width:90px; flex:none; }
-.smrt-metrics-empty { font-size:10.5px; color:var(--text-tertiary); white-space:nowrap; }
+.smrt-metrics-empty { font-size:11px; color:var(--text-tertiary); }
 
-.smrt-tests { display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
-.smrt-test {
-  display:inline-flex; align-items:center; gap:5px;
-  font-size:10px; padding:3px 8px; border-radius:10px;
-  background:var(--bg-inset); white-space:nowrap;
+/* Действия: главная кнопка зависит от состояния (R24), вторичные —
+   нейтральные с акцентным глифом. По умолчанию (узкое окно) — строкой под
+   текстом за разделителем; в широком герое — колонкой справа. */
+.smrt-actions {
+  flex:none; width:100%; display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap;
+  padding-top:10px; border-top:1px solid var(--border-light);
 }
-.smrt-test-dot { width:7px; height:7px; border-radius:50%; background:var(--text-tertiary); flex:none; }
-.smrt-test.ok .smrt-test-dot {
-  background:var(--success);
-  box-shadow:0 0 4px color-mix(in srgb, var(--success) 50%, transparent);
-}
-.smrt-test.warn .smrt-test-dot { background:var(--warning); }
-.smrt-test.bad .smrt-test-dot { background:var(--danger); }
-.smrt-test-label { color:var(--text-tertiary); font-weight:500; }
-.smrt-test-val { font-weight:700; font-variant-numeric:tabular-nums; }
-.smrt-test.ok .smrt-test-val { color:var(--success); }
-.smrt-test.warn .smrt-test-val { color:var(--warning); }
-.smrt-test.bad .smrt-test-val { color:var(--danger); }
-
-/* Действия героя: «Авто» 34px primary + компактные Перестроить/Применить.
-   Левый хвост (dirty/lock) сжимается с многоточием — кнопки не ломаются. */
-.smrt-actions { display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap; row-gap:6px; }
-.smrt-actions .btn { display:inline-flex; align-items:center; gap:6px; flex:none; }
+.smrt-actions-btns { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.smrt-actions .btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; flex:none; }
 .smrt-actions .btn svg, .smrt-actions .btn .spinner { flex-shrink:0; }
+.smrt-actions-note { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-left:auto; min-width:0; }
+@container (min-width: 800px) {
+  .smrt-actions {
+    width:220px; margin-left:auto; flex-direction:column; align-items:stretch;
+    padding-top:0; border-top:0; gap:8px;
+  }
+  .smrt-actions-btns { flex-direction:column; align-items:stretch; }
+  .smrt-actions-note { margin-left:0; }
+}
+.smrt-main { height:36px; padding:0 14px; font-size:12.5px; }
+.smrt-sec { height:30px; padding:0 12px; font-size:12px; }
+.smrt-sec svg { color:var(--accent); }
 .smrt-dirty {
   font-size:10px; font-weight:600; color:var(--warning);
-  background:var(--warning-bg); padding:2px 8px; border-radius:10px;
+  background:var(--warning-bg); padding:2px 8px; border-radius:var(--radius-sm);
   white-space:nowrap; flex:none;
 }
 .smrt-lock {
   font-size:10.5px; color:var(--text-tertiary);
-  min-width:0; flex:0 1 auto;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
-.smrt-actions > .smrt-dirty:first-child,
-.smrt-actions > .smrt-lock:first-child { margin-right:auto; }
-.smrt-auto { height:34px; padding:0 14px; font-size:12px; font-weight:600; }
-/* Тюнер работает: заливка сменяется мягкой «пилюлей»-статусом,
-   hover-подъём primary выключен — это состояние, а не призыв */
-button.smrt-auto.smrt-tune-on,
-button.smrt-auto.smrt-tune-on:hover {
+/* Тюнер работает: заливка сменяется мягким статусом — это состояние,
+   а не призыв; hover-подъём primary выключен */
+button.btn.smrt-tune-on,
+button.btn.smrt-tune-on:hover {
   background:var(--accent-soft); border-color:transparent; color:var(--accent);
   transform:none; box-shadow:none;
 }
 .smrt-tune-on .spinner { color:var(--accent); }
+
+/* Паспортная полоса: ячейки «подпись капсом + значение» на вложенном фоне,
+   хвост — версия, хеш, грейд */
+.smrt-passband {
+  display:flex; align-items:center; gap:12px; min-width:0;
+  padding:7px 12px; border-radius:var(--radius-md); background:var(--bg-inset);
+}
+.smrt-passport {
+  flex:1; min-width:0; margin:0; display:flex; align-items:center;
+  flex-wrap:wrap; gap:4px 22px;
+}
+.smrt-pass-cell { display:flex; align-items:baseline; gap:7px; min-width:0; }
+.smrt-pass-k {
+  font-size:9px; font-weight:600; letter-spacing:0.06em; text-transform:uppercase;
+  color:var(--text-tertiary); white-space:nowrap;
+}
+.smrt-pass-v {
+  margin:0; min-width:0; display:inline-flex; align-items:baseline; gap:6px;
+  font-size:11.5px; color:var(--text-primary); white-space:nowrap;
+}
+.smrt-passport-id { font-size:11px; font-weight:600; }
+.smrt-pass-op { overflow:hidden; text-overflow:ellipsis; }
+.smrt-pass-asn { font-size:10px; color:var(--text-tertiary); }
+.smrt-pass-muted { color:var(--text-tertiary); }
+.smrt-tuner-vals { color:var(--text-secondary); }
+.smrt-tuner-vals::before { content:'·'; margin-right:6px; color:var(--text-tertiary); }
+.smrt-tuner-vals .up { color:var(--success); font-weight:700; }
+.smrt-passband .smrt-hero-chips { margin-left:auto; flex:none; }
+
+.smrt-hero-chips { display:flex; align-items:center; gap:6px; min-width:0; }
+.smrt-ver {
+  font-size:10.5px; font-weight:600; color:var(--accent);
+  background:var(--bg-card); padding:2px 7px; border-radius:var(--radius-sm); white-space:nowrap;
+}
+.smrt-hash {
+  font-size:10.5px; color:var(--text-tertiary); cursor:help;
+  white-space:nowrap; background:var(--bg-card); padding:2px 7px; border-radius:var(--radius-sm);
+}
+/* Грейд конфигурации S–D (цвета — общие zapret-grades.css через .g-*) */
+.smrt-grade {
+  font-size:11px; font-weight:800; padding:2px 8px; border-radius:var(--radius-sm);
+  background:var(--bg-card); flex:none; line-height:1.4;
+}
 
 /* ── B. Параметры: панели-группы (bg-card + бордер, паддинг 12) ── */
 .smrt-group {
@@ -172,7 +205,7 @@ summary.smrt-group-h::-webkit-details-marker { display:none; }
   display:flex; align-items:center; justify-content:center;
   background:var(--bg-inset); color:var(--text-secondary);
 }
-.smrt-group-name { font-size:13px; font-weight:600; color:var(--text-primary); }
+.smrt-group-name, .smrt-files-name { font-size:13px; font-weight:600; color:var(--text-primary); }
 .smrt-group-sum { margin-left:auto; font-size:11px; color:var(--text-tertiary); white-space:nowrap; }
 
 /* Строки: label 12.5px + desc 11px слева (≤55%), контролы справа
@@ -228,7 +261,8 @@ summary.smrt-group-h::-webkit-details-marker { display:none; }
 .smrt-txt:disabled { opacity:0.55; }
 .smrt-raw { font-size:11px; color:var(--text-secondary); }
 
-/* Рецепты — ui/Select в исполнении панели: 240px, как текстовые поля */
+/* Рецепты — ui/Select в исполнении панели: 240px, как текстовые поля.
+   Файловые поля — тот же селект с моно-именами файлов (R25). */
 .smrt-select .ui-select-btn {
   height:26px; padding:0 10px; font-size:11.5px; border-radius:var(--radius-sm);
   width:240px; max-width:240px;
@@ -237,8 +271,87 @@ summary.smrt-group-h::-webkit-details-marker { display:none; }
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 .smrt-sel-dis { pointer-events:none; opacity:0.55; }
+.smrt-nofiles {
+  font-size:11px; color:var(--text-tertiary);
+  background:var(--bg-inset); padding:3px 9px; border-radius:var(--radius-sm);
+  white-space:nowrap;
+}
 
-/* ── C. DNS-рекомендация: узкая панель после групп ── */
+/* Доп. lua (R11): компактные чипы-переключатели, моно, выбранный — акцентом */
+.smrt-lua { display:flex; align-items:center; gap:4px; flex-wrap:wrap; max-width:300px; justify-content:flex-end; }
+.smrt-lua-chip {
+  display:inline-flex; align-items:center; gap:4px;
+  height:22px; padding:0 8px; font-size:10px; line-height:1;
+  border-radius:var(--radius-sm); cursor:pointer; max-width:140px;
+  border:none; background:var(--bg-inset); color:var(--text-tertiary);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.smrt-lua-chip:hover { background:var(--bg-hover); color:var(--text-secondary); }
+.smrt-lua-chip.on { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+.smrt-lua-chip:focus-visible { box-shadow:0 0 0 var(--border-w-strong) var(--accent); outline:none; }
+.smrt-lua-chip:disabled { opacity:0.55; cursor:default; }
+.smrt-lua-chip svg { flex:none; }
+
+/* ── C. Файлы движка (R25): счётчики, используемые файлы, инвентарь ── */
+.smrt-files {
+  flex:none; display:flex; flex-direction:column; gap:8px;
+  padding:12px; border-radius:var(--radius-lg);
+  background:var(--bg-card); border:1px solid var(--border); min-width:0;
+}
+.smrt-files-h { display:flex; align-items:center; gap:8px; min-height:24px; min-width:0; }
+.smrt-files-scan { margin-left:auto; flex:none; }
+.smrt-files-used { display:flex; align-items:flex-start; gap:8px; min-width:0; }
+.smrt-files-used-label { font-size:11px; color:var(--text-secondary); white-space:nowrap; padding-top:2px; flex:none; }
+.smrt-files-used-list { display:flex; align-items:center; gap:5px; flex-wrap:wrap; min-width:0; }
+.smrt-file-chip {
+  display:inline-flex; align-items:center;
+  font-size:10px; line-height:1.4; padding:2px 8px; border-radius:var(--radius-sm);
+  background:var(--bg-inset); color:var(--text-secondary);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:260px;
+}
+.smrt-file-chip.missing { background:var(--warning-bg); color:var(--warning); font-weight:600; }
+
+.smrt-inv-list { display:flex; flex-direction:column; gap:2px; }
+.smrt-inv { border-top:1px solid var(--border-light); }
+.smrt-inv-h {
+  display:flex; align-items:center; gap:8px; min-height:28px;
+  cursor:pointer; user-select:none; min-width:0; padding:0 4px;
+  border-radius:var(--radius-sm);
+}
+.smrt-inv-h:hover { background:var(--bg-hover); }
+summary.smrt-inv-h { list-style:none; }
+summary.smrt-inv-h::-webkit-details-marker { display:none; }
+.smrt-inv-h .smrt-group-chev { display:block; color:var(--text-tertiary); transition:transform var(--dur-fast) var(--ease-out); }
+.smrt-inv[open] .smrt-inv-h .smrt-group-chev { transform:rotate(180deg); }
+.smrt-inv-ico {
+  width:22px; height:22px; border-radius:var(--radius-sm); flex:none;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--bg-inset); color:var(--text-secondary);
+}
+.smrt-inv-name { font-size:12px; font-weight:600; color:var(--text-primary); }
+.smrt-inv-count { margin-left:auto; font-size:11px; color:var(--text-tertiary); flex:none; }
+.smrt-inv-row {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:4px 10px 4px 34px; border-radius:var(--radius-sm); min-width:0;
+  transition:background-color var(--dur-fast) ease;
+}
+.smrt-inv-row:hover { background:var(--bg-hover); }
+.smrt-inv-fname {
+  font-size:10.5px; color:var(--text-primary); min-width:0;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.smrt-inv-meta {
+  display:inline-flex; align-items:center; gap:8px; flex:none;
+  font-size:10px; color:var(--text-tertiary); white-space:nowrap;
+}
+.smrt-inv-badge {
+  font-size:9.5px; font-weight:600; padding:1px 7px; border-radius:10px;
+  background:var(--bg-hover); color:var(--text-secondary); white-space:nowrap;
+}
+.smrt-inv-empty { padding:6px 10px 6px 34px; font-size:11px; color:var(--text-tertiary); }
+
+/* ── C2. DNS-рекомендация: узкая панель после групп ── */
 .smrt-dns {
   flex:none; display:flex; align-items:center; gap:10px;
   padding:10px 12px; border-radius:var(--radius-lg);
@@ -352,6 +465,53 @@ summary.smrt-group-h::-webkit-details-marker { display:none; }
 }
 .tune-remain p { margin:0; font-size:11.5px; line-height:1.45; color:var(--text-secondary); }
 
+/* Группы ресурсов: доступность / функциональная проба / итог (спека 06.12 R6) */
+.tune-groups-h {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding-bottom:0;
+}
+.tune-groups-count {
+  font-size:10px; font-weight:600; letter-spacing:0; text-transform:none;
+  color:var(--text-secondary); background:var(--bg-hover);
+  padding:1px 7px; border-radius:8px; white-space:nowrap;
+}
+.tune-grp { display:flex; flex-direction:column; gap:1px; }
+.tune-grp-row {
+  display:grid; align-items:center; gap:8px;
+  grid-template-columns:minmax(0,1.5fr) 40px minmax(0,1fr) auto;
+  padding:4px 8px; border-radius:6px; font-size:11px; min-width:0;
+  transition:background-color var(--dur-fast) ease;
+}
+.tune-grp-row:not(.head):hover { background:var(--bg-hover); }
+.tune-grp-row.head {
+  font-size:9px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase;
+  color:var(--text-tertiary); padding-top:0; padding-bottom:0; user-select:none;
+}
+.tune-grp-head-c { text-align:center; }
+.tune-grp-name {
+  color:var(--text-primary); min-width:0;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.tune-grp-cell { display:inline-flex; align-items:center; gap:4px; min-width:0; justify-content:center; }
+.tune-grp-cell svg { flex:none; }
+.tune-grp-cell.ok { color:var(--success); }
+.tune-grp-cell.bad { color:var(--danger); }
+.tune-grp-cell.none { color:var(--text-tertiary); }
+.tune-grp-probe { justify-content:flex-start; }
+.tune-grp-probe-label {
+  color:var(--text-secondary); font-size:10px; min-width:0;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.tune-grp-status {
+  display:inline-flex; align-items:center; gap:4px; flex:none;
+  font-size:9.5px; font-weight:600; padding:2px 7px; border-radius:10px;
+  background:var(--bg-hover); color:var(--text-secondary); white-space:nowrap;
+}
+.tune-grp-status.ok { background:var(--success-bg); color:var(--success); }
+.tune-grp-status.degraded { background:var(--warning-bg); color:var(--warning); }
+.tune-grp-status.blocked { background:var(--danger-bg); color:var(--danger); }
+.tune-grp-status.unknown { background:var(--bg-hover); color:var(--text-tertiary); }
+
 /* ── LuaTab: список файлов каталога <zapret>/lua ── */
 
 .lua-wrap { flex:1; min-height:0; display:flex; flex-direction:column; gap:8px; overflow-y:auto; }
@@ -406,6 +566,7 @@ summary.smrt-group-h::-webkit-details-marker { display:none; }
 
 @media (prefers-reduced-motion: reduce) {
   .smrt-wrap > * { animation:none; }
-  .smrt-row, .smrt-step-btn, .smrt-group-other .smrt-group-chev { transition:none; }
-  .lua-row, .tune-diff-row, .tune-blocked-row, .tune-top-row { transition:none; }
+  .smrt-row, .smrt-step-btn, .smrt-group-other .smrt-group-chev,
+  .smrt-lua-chip, .smrt-inv-row, .smrt-inv-h .smrt-group-chev, .smrt-dial-fill { transition:none; }
+  .lua-row, .tune-diff-row, .tune-blocked-row, .tune-top-row, .tune-grp-row { transition:none; }
 }

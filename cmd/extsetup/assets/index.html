@@ -4,31 +4,60 @@
 <meta charset="utf-8">
 <title>Расширение ZPUI</title>
 <style>
-/* Дизайн-система ZPUI (Документы/Дизайн-заметки.md §5, тёмная тема) —
-   те же токены, что в cmd/setup/assets/index.html */
+/* ── Токены: дословно из web/src/styles/base.css (:root + [data-theme="dark"],
+   тёмная тема — эффективный набор приложения; стиль системных окон —
+   «ZPUI Onyx», эталон — cmd/updater/assets/index.html) ── */
 :root{
-  --bg-page:#141418; --bg-card:#20202a; --bg-inset:#16161e;
-  --bg-hover:rgba(255,255,255,0.06); --bg-active:rgba(107,163,255,0.10);
-  --border:#2e2e38; --border-light:#262630;
-  --text-primary:#e5e5ed; --text-secondary:#9ea3b3; --text-tertiary:#8a8fa0;
-  --accent:#6ba3ff; --accent-hover:#82b3ff;
-  --accent-soft:rgba(107,163,255,0.12); --accent-text:#fff;
-  --grad-accent:linear-gradient(135deg,var(--accent),#9b6df2);
-  --success:#34d058; --success-bg:rgba(52,208,88,0.12);
-  --danger:#f55e5e; --danger-bg:rgba(245,94,94,0.10);
-  --radius-sm:6px; --radius-md:10px; --radius-lg:14px;
-  --font:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
-  --font-mono:'JetBrains Mono','Cascadia Code','Consolas',monospace;
-  --ease-out:cubic-bezier(0.16,1,0.3,1);
-  --dur-fast:120ms; --dur-base:180ms;
+  --border-w: 2px;
+  --border-w-strong: 3px;
+  --bg-page: #141418;
+  --bg-section: #1c1c24;
+  --bg-card: #20202a;
+  --bg-hover: rgba(255,255,255,0.06);
+  --bg-active: rgba(107,163,255,0.10);
+  --bg-inset: #16161e;
+  --border: #2e2e38;
+  --border-light: #262630;
+  --text-primary: #e5e5ed;
+  --text-secondary: #9ea3b3;
+  --text-tertiary: #8a8fa0;
+  --accent: #6ba3ff;
+  --accent-hover: #82b3ff;
+  --accent-soft: rgba(107,163,255,0.12);
+  --accent-text: #ffffff;
+  --success: #34d058;
+  --success-bg: rgba(52,208,88,0.12);
+  --danger: #f55e5e;
+  --danger-bg: rgba(245,94,94,0.10);
+  --warning: #ffcc33;
+  --warning-bg: rgba(255,204,51,0.12);
+  --shadow-md: 0 4px 14px rgba(0,0,0,0.35);
+  --shadow-lg: 0 8px 26px rgba(0,0,0,0.4);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-window: 24px;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
+  --grad-accent: linear-gradient(135deg, var(--accent), #9b6df2);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 240ms;
 }
+
+/* ── Каркас окна 760×480: Wails-окно прозрачное (см. main.go), углы скругляет
+   .win через --radius-window — как у setup/updater ── */
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:620px;height:500px;overflow:hidden}
-body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--bg-page);color:var(--text-primary);user-select:none;cursor:default}
+html,body{width:760px;height:480px;overflow:hidden;background:transparent}
+body{font-family:var(--font);font-size:13.5px;line-height:1.5;color:var(--text-primary);user-select:none;-webkit-user-select:none;cursor:default}
+.mono{font-family:var(--font-mono)}
 
-.win{display:flex;flex-direction:column;width:100%;height:100%;position:relative;overflow:hidden;background:var(--bg-page)}
+.win{display:flex;flex-direction:column;width:760px;height:480px;position:relative;overflow:hidden;
+  background:var(--bg-page);border-radius:var(--radius-window)}
 
-/* ── Тайтлбар как в приложении (34px, лого-градиент, тонкие глифы) ── */
+/* ── Тайтлбар (34px, лого-градиент, тонкие глифы) ── */
 .tbar{flex:none;height:34px;display:flex;align-items:center;gap:10px;padding:0 0 0 14px;background:var(--bg-page);position:relative;z-index:2}
 .tbar-logo{font-size:17px;font-weight:800;letter-spacing:1px;line-height:34px;background:var(--grad-accent);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
 .tbar-title{font-size:12.5px;font-weight:600;color:var(--text-secondary)}
@@ -42,7 +71,7 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
 .tbar-cap svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 
 /* ── Фирменный фон окон: пятна + сетка + вотермарк (Дизайн-заметки §3) ── */
-.bgfx{position:absolute;inset:34px 0 0 0;z-index:0;pointer-events:none;background:
+.bgfx{position:absolute;inset:0;z-index:0;pointer-events:none;background:
   radial-gradient(600px 400px at 15% 20%, rgba(91,140,255,.14), transparent 60%),
   radial-gradient(700px 500px at 85% 80%, rgba(155,109,242,.12), transparent 60%)}
 .bgfx::after{content:"";position:absolute;inset:0;
@@ -51,51 +80,53 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
 .watermark{position:absolute;left:0;right:0;bottom:-32px;z-index:0;display:flex;justify-content:center;
   font-size:170px;font-weight:800;letter-spacing:.05em;color:var(--text-primary);opacity:.025;pointer-events:none;user-select:none}
 
-.content{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;z-index:1;padding:18px 32px 12px}
+.content{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;z-index:1;padding:20px 44px 16px}
 
 .h{font-size:17px;font-weight:600;letter-spacing:-0.2px;color:var(--text-primary)}
-.hs{font-size:13px;color:var(--text-secondary);margin-top:3px}
+.hs{font-size:13px;color:var(--text-secondary);margin-top:4px}
 .caps{font-size:10.5px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--text-tertiary)}
 
-/* Панель/карточка */
-.panel{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius-lg)}
-.inset{background:var(--bg-inset);border-radius:var(--radius-md)}
-
-/* Кнопки — прямоугольники, радиус 6 */
-.btn{min-width:84px;height:30px;padding:0 14px;border-radius:var(--radius-sm);
+/* ── Кнопки 34px — эталон .btn обновлятора (hover заливкой, без translateY) ── */
+.btn{min-width:104px;height:34px;padding:0 18px;border-radius:var(--radius-sm);
   border:1px solid var(--border);background:var(--bg-card);color:var(--text-primary);
-  font-family:var(--font);font-size:12.5px;font-weight:500;cursor:pointer;
+  font-family:var(--font);font-size:13px;font-weight:500;cursor:pointer;
   display:inline-flex;align-items:center;justify-content:center;
   transition:all var(--dur-fast) var(--ease-out)}
 .btn:hover{background:var(--bg-hover);border-color:var(--text-tertiary)}
 .btn:active{transform:scale(0.96)}
 .btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.btn.pri{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
-.btn.pri:hover{background:var(--accent);color:var(--accent-text);transform:translateY(-1px);box-shadow:0 2px 8px var(--accent-soft)}
-.btn.pri:active{transform:scale(0.96)}
+.btn.acc{background:var(--accent-soft);border-color:transparent;color:var(--accent);font-weight:600}
+.btn.acc:hover{background:var(--accent);border-color:var(--accent);color:var(--accent-text);box-shadow:0 2px 8px var(--accent-soft)}
 .btn.done{background:var(--success-bg);border-color:transparent;color:var(--success);font-weight:600}
-.btn.done:hover{background:var(--success);border-color:var(--success);color:#fff;transform:translateY(-1px);box-shadow:0 2px 8px var(--success-bg)}
-.btn.done:active{transform:scale(0.96)}
-.btn.sm{min-width:0;height:26px;padding:0 10px;font-size:11.5px;border-radius:var(--radius-sm)}
+.btn.done:hover{background:var(--success);border-color:var(--success);color:var(--accent-text);box-shadow:0 2px 8px var(--success-bg)}
+.btn.danger{background:transparent;color:var(--text-secondary)}
+.btn.danger:hover{background:var(--danger);border-color:var(--danger);color:var(--accent-text);box-shadow:0 2px 8px var(--danger-bg)}
+.btn.sm{min-width:0;height:30px;padding:0 14px;font-size:12.5px}
 .btn[disabled]{opacity:.5;cursor:default;pointer-events:none}
 
-/* Чекбокс — квадратный со скруглением (язык тумблера ZPUI) */
+/* ── Чекбокс — квадратный с SVG-галкой (lucide check). SVG живёт в разметке
+   всегда, видимость ведёт класс .on — никаких псевдогалок ::after,
+   innerHTML-инъекций контентом и юникода ── */
 .chk{display:flex;gap:10px;align-items:center;font-size:12.5px;color:var(--text-primary);cursor:pointer}
-.cbx{width:18px;height:18px;border-radius:5px;border:1px solid var(--border);background:var(--bg-inset);
+.cbx{width:18px;height:18px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-inset);
   display:inline-flex;align-items:center;justify-content:center;flex:none;cursor:pointer;
   transition:all var(--dur-fast) var(--ease-out)}
 .cbx:hover{border-color:var(--text-tertiary)}
+.cbx svg{width:11px;height:11px;stroke:var(--accent-text);fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity var(--dur-fast) var(--ease-out)}
 .cbx.on{background:var(--accent);border-color:var(--accent)}
-.cbx.on::after{content:"";width:5px;height:9px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg)}
+.cbx.on svg{opacity:1}
 
 /* Бейдж версии */
-.badge{display:inline-flex;align-items:center;padding:2px 10px;border-radius:8px;
-  background:var(--accent-soft);color:var(--accent);font-family:var(--font-mono);font-size:11px;font-weight:600}
+.badge{display:inline-flex;align-items:center;padding:3px 12px;border-radius:8px;
+  background:var(--accent-soft);color:var(--accent);font-family:var(--font-mono);font-size:12px;font-weight:600}
 .badge.off{background:var(--bg-inset);color:var(--text-tertiary);font-family:var(--font)}
 
-/* Скроллбар 4px */
-.scroll::-webkit-scrollbar{width:4px}
+/* Скроллбар 4px (web/src/styles/base.css:112-115) */
+.scroll{scrollbar-gutter:stable}
+.scroll::-webkit-scrollbar{width:4px;height:4px}
+.scroll::-webkit-scrollbar-track{background:transparent}
 .scroll::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+.scroll::-webkit-scrollbar-thumb:hover{background:var(--text-tertiary)}
 
 /* ── Строки браузеров ── */
 .rows{flex:1;min-height:0;margin-top:14px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;padding-right:2px;padding-bottom:4px}
@@ -111,11 +142,10 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
 .row .ractions{flex:none;margin-left:auto;display:flex;gap:6px}
 .row .ractions .btn{background:transparent}
 .row .ractions .btn:hover{background:var(--bg-hover)}
-.row .ractions .btn.del:hover{border-color:var(--danger);color:var(--danger)}
 
 .empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;color:var(--text-tertiary)}
 
-/* ── Баннер успеха ── */
+/* ── Баннер успеха (ролевой цвет --success) и строка ошибки (--danger) ── */
 .banner{flex:none;margin-top:14px;padding:10px 12px;display:flex;gap:10px;align-items:flex-start;
   background:var(--success-bg);border:1px solid var(--border);border-radius:var(--radius-md);
   animation:pageIn var(--dur-base) var(--ease-out)}
@@ -132,7 +162,10 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
   background:var(--bg-page);border-top:1px solid var(--border-light);position:relative;z-index:2}
 .brand{margin-right:auto;font-size:11px;color:var(--text-tertiary)}
 
-@media (prefers-reduced-motion: reduce){*{animation:none !important;transition:none !important}}
+@media (prefers-reduced-motion: reduce){
+  .banner{animation:none}
+  *{transition:none !important}
+}
 </style>
 </head>
 <body>
@@ -179,12 +212,13 @@ body{font-family:var(--font);font-size:13.5px;line-height:1.5;background:var(--b
   <div class="footer">
     <span class="brand" id="brand">ZPUI · zpui-life.ru</span>
     <button class="btn done" id="btnDone">Готово</button>
-    <button class="btn pri" id="btnInstall">Установить</button>
+    <button class="btn acc" id="btnInstall">Установить</button>
   </div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
+const CHECK = '<svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>';
 
 let info = {version:'', extVersion:'', browsers:[], sandbox:false, dir:''};
 let checked = new Set();
@@ -221,6 +255,7 @@ function renderRows() {
 
     const cbx = document.createElement('span');
     cbx.className = 'cbx' + (checked.has(b.id) ? ' on' : '');
+    cbx.innerHTML = CHECK;
     row.appendChild(cbx);
 
     const main = document.createElement('div');
@@ -255,7 +290,7 @@ function renderRows() {
       acts.appendChild(open);
 
       const del = document.createElement('button');
-      del.className = 'btn sm del';
+      del.className = 'btn sm danger';
       del.textContent = 'Удалить';
       del.setAttribute('aria-label', 'Удалить расширение из ' + b.name);
       del.onclick = e => { e.stopPropagation(); uninstall([b.id]); };

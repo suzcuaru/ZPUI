@@ -44,7 +44,7 @@ function makeApp(info, accountMe) {
     UpdateExtension: vi.fn().mockResolvedValue({ status: 'ok', via: 'setup', version: '1.3.0', browsers: [] }),
     // is_tester приходит из AccountMe; нет поля/ответа — вкладка скрыта (graceful)
     AccountMe: vi.fn().mockResolvedValue(accountMe === undefined ? { login: 'u' } : accountMe),
-    // компонентные обновления (tray/tgproxy/service) — биндинги go-агента
+    // компонентные обновления (tgproxy) — биндинги go-агента
     GetComponents: vi.fn().mockResolvedValue(
       info && info.compUpdates !== undefined ? { components: info.compUpdates } : null,
     ),
@@ -187,23 +187,23 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
     expect(screen.queryByRole('tab', { name: 'Данные и диагностика' })).toBeNull();
   });
 
-  it('компонентные ряды: tray/tgproxy/smarttune, «Обновить» гонит UpdateComponent(id); тумблера «Авто» и blocked-подписи нет', async () => {
+  it('компонентный ряд tgproxy (трей/SmartTune свернуты в приложение — рядов нет), «Обновить» гонит UpdateComponent(id); тумблера «Авто» и blocked-подписи нет', async () => {
     const app = makeApp(INFO({
       compUpdates: {
-        tray: { version: '1.0.0', latest: '1.1.0', update_needed: true, notes: '- Новая панель трея' },
-        tgproxy: { version: '2.0.0', latest: '2.0.0', update_needed: false },
+        tgproxy: { version: '2.0.0', latest: '2.1.0', update_needed: true, notes: '- Новый мост' },
       },
     }));
     window.go = { app: { App: app } };
     renderPage();
     const updBtn = await waitFor(() => screen.getByRole('button', { name: 'Обновить' }));
     expect(screen.getByText('Доступно')).toBeTruthy();
-    expect(screen.getByText('v1.1.0')).toBeTruthy();
-    expect(screen.getByText('ZPUI-Tray')).toBeTruthy();
+    expect(screen.getByText('v2.1.0')).toBeTruthy();
     expect(screen.getByText('TG-прокси')).toBeTruthy();
+    // спека 2026-12-07: трей больше не компонент — ряда «ZPUI-Tray» нет
+    expect(screen.queryByText('ZPUI-Tray')).toBeNull();
     fireEvent.click(updBtn);
     // биндинг go-агента передаёт в UpdateComponent строку id компонента
-    await waitFor(() => expect(app.UpdateComponent).toHaveBeenCalledWith('tray'));
+    await waitFor(() => expect(app.UpdateComponent).toHaveBeenCalledWith('tgproxy'));
     // тумблер «Авто» убран с карточек: режим один на всех — глобальный
     // тумблер «Авто-установка обновлений»
     expect(screen.queryAllByRole('switch', { name: 'Авто' }).length).toBe(0);
@@ -214,28 +214,26 @@ describe('SettingsPage: ряд «Плагин браузера»', () => {
   it('компонент с notes: клик по версии открывает «Что нового» без запроса', async () => {
     const app = makeApp(INFO({
       compUpdates: {
-        tray: { version: '1.1.0', latest: '', update_needed: false, notes: '- Панель трея обновлена' },
-        tgproxy: { version: '2.0.0', notes: '' },
+        tgproxy: { version: '9.9.9', latest: '', update_needed: false, notes: '- Мост обновлён' },
       },
     }));
     window.go = { app: { App: app } };
     renderPage();
-    const verBtn = await waitFor(() => screen.getByRole('button', { name: 'v1.1.0' }));
+    const verBtn = await waitFor(() => screen.getByRole('button', { name: 'v9.9.9' }));
     fireEvent.click(verBtn);
-    expect(await screen.findByText('- Панель трея обновлена')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'v2.0.0' })).toBeNull();
+    expect(await screen.findByText('- Мост обновлён')).toBeTruthy();
   });
 
-  it('нет данных компонентных обновлений: ряды всё равно видны, версия «—», без свитчей', async () => {
+  it('нет данных компонентных обновлений: ряд всё равно виден, версия «—», без свитчей', async () => {
     const app = makeApp(INFO());
     window.go = { app: { App: app } };
     renderPage();
     await waitFor(() => expect(app.GetExtensionInfo).toHaveBeenCalled());
-    expect(screen.getByText('ZPUI-Tray')).toBeTruthy();
     expect(screen.getByText('TG-прокси')).toBeTruthy();
+    expect(screen.queryByText('ZPUI-Tray')).toBeNull();
     const compCards = [...document.querySelectorAll('.upd-card')]
-      .filter((c) => /ZPUI-Tray|TG-прокси/.test(c.textContent));
-    expect(compCards.length).toBe(2);
+      .filter((c) => /TG-прокси/.test(c.textContent));
+    expect(compCards.length).toBe(1);
     for (const c of compCards) {
       expect(c.textContent).toContain('—');
       expect(c.querySelector('[role="switch"]')).toBeNull();

@@ -101,7 +101,12 @@ func (a *App) runUpdateCheck() {
 			a.log.Warn("updater", "Zapret update check failed: "+err.Error())
 		} else {
 			a.setZapretUpdateAvailable(info.CurrentVersion, info.LatestVersion, info.Source, info.BlockedVersion, info.BlockedReason)
-			if info.UpdateNeeded {
+			if info.UpdateNeeded && a.zapretUpdateSuppressed(info.LatestVersion) {
+				// Установка этой версии уже не закрепилась в этом сеансе (R5):
+				// бейдж/трей/скачивание не предлагают её до перезапуска.
+				a.setZapretUpdateAvailable(info.CurrentVersion, info.CurrentVersion, info.Source, info.BlockedVersion, info.BlockedReason)
+				a.log.Info("updater", "Zapret update "+info.LatestVersion+" не закрепилось в этом сеансе — предложение скрыто")
+			} else if info.UpdateNeeded {
 				// Тост убран вместе с ZPUI-тостом: достаточно панели обновлений.
 				runtime.EventsEmit(a.getContext(), "update:available", map[string]interface{}{
 					"component": "zapret",

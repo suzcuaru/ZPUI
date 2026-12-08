@@ -8,7 +8,7 @@ import { SMART_META_KEYS, SMART_PARAM_GROUPS } from '../../utils/smartParams';
 import Modal from '../ui/Modal';
 import ProgressBar from '../ui/ProgressBar';
 import Spinner from '../ui/Spinner';
-import { Sparkles, Ban, AlertTriangle, ArrowRight, CheckCircle2, ListChecks } from 'lucide-react';
+import { Sparkles, Ban, AlertTriangle, ArrowRight, CheckCircle2, ListChecks, XCircle, Check, X, Minus } from 'lucide-react';
 
 // TuneModal — авто-тюнер SMART (спека 06.12, R4/R4b). Запуск — POST
 // /api/zapret/smart/tune/start, отмена — /cancel; состояние — /status
@@ -74,6 +74,42 @@ function valText(v) {
   return String(v);
 }
 
+// Группы ресурсов из статуса/итога тюнера (спека 2026-12-08, R6/A4):
+// {groups:[{group,status,http_ok,probe,probe_ok,detail}], working_groups,
+// total_groups}. Старый бэкенд без групп → null (модалка работает как раньше).
+const GROUP_STATUS = ['ok', 'degraded', 'blocked', 'unknown'];
+
+function triState(v) {
+  return typeof v === 'boolean' ? v : null;
+}
+
+function normGroups(src) {
+  if (!src || typeof src !== 'object' || !Array.isArray(src.groups)) return null;
+  const groups = src.groups
+    .filter((g) => g && typeof g === 'object' && g.group)
+    .map((g) => ({
+      group: String(g.group),
+      status: GROUP_STATUS.includes(g.status) ? g.status : 'unknown',
+      httpOk: triState(g.http_ok),
+      probe: typeof g.probe === 'string' && g.probe ? g.probe : 'none',
+      probeOk: triState(g.probe_ok),
+      detail: typeof g.detail === 'string' ? g.detail : '',
+    }));
+  if (groups.length === 0) return null;
+  const total = typeof src.total_groups === 'number' ? src.total_groups : groups.length;
+  const working = typeof src.working_groups === 'number'
+    ? src.working_groups
+    : groups.filter((g) => g.status === 'ok').length;
+  return { groups, working, total };
+}
+
+const STATUS_ICON = {
+  ok: CheckCircle2,
+  degraded: AlertTriangle,
+  blocked: XCircle,
+  unknown: Minus,
+};
+
 export default function TuneModal({ open, onClose, onApplied }) {
   const showToast = useToast();
   const { t } = useT();
@@ -82,6 +118,7 @@ export default function TuneModal({ open, onClose, onApplied }) {
   const [progress, setProgress] = useState(null);
   const [log, setLog] = useState([]);
   const [result, setResult] = useState(null); // smart_tune:done payload
+  const [groupsInfo, setGroupsInfo] = useState(null); // {groups, working, total} | null
   const [err, setErr] = useState('');
   const [busyStart, setBusyStart] = useState(false);
   const logBoxRef = useRef(null);
@@ -91,6 +128,8 @@ export default function TuneModal({ open, onClose, onApplied }) {
 
   const applyStatus = useCallback((s) => {
     if (!s || s.error) return;
+    const gi = normGroups(s) || (s.last_result ? normGroups(s.last_result) : null);
+    if (gi) setGroupsInfo(gi);
     if (s.running) {
       cancelledRef.current = false;
       setRun('running');
@@ -126,6 +165,8 @@ export default function TuneModal({ open, onClose, onApplied }) {
     const id = setInterval(() => {
       api('GET', '/api/zapret/smart/tune/status').then((s) => {
         if (!s || s.error) return;
+        const gi = normGroups(s) || (s.last_result ? normGroups(s.last_result) : null);
+        if (gi) setGroupsInfo(gi);
         if (!s.running) {
           if (s.last_result && typeof s.last_result === 'object') {
             setRun('done');
@@ -158,6 +199,8 @@ export default function TuneModal({ open, onClose, onApplied }) {
     cancelledRef.current = false;
     setRun('done');
     setResult(d && typeof d === 'object' ? d : {});
+    const gi = normGroups(d);
+    if (gi) setGroupsInfo(gi);
     setProgress(100);
     if (onAppliedRef.current) onAppliedRef.current();
   });
@@ -194,6 +237,7 @@ export default function TuneModal({ open, onClose, onApplied }) {
     setLog([]);
     setProgress(null);
     setPhase(null);
+    setGroupsInfo(null);
     setRun('running');
   };
 
@@ -210,6 +254,59 @@ export default function TuneModal({ open, onClose, onApplied }) {
 
   const running = run === 'running';
   const diff = result ? diffKeys(result.config_before, result.config_after) : [];
+
+  const groupsBlock = () => {
+    if (!groupsInfo || groupsInfo.groups.length === 0) return null;
+    return (
+      <div className="tune-sec tune-groups">
+        <div className="tune-sec-h tune-groups-h">
+          <span>{t('zapret.tune.groupsTitle')}</span>
+          <span className="tune-groups-count">
+            {t('zapret.tune.groupsWorking', { n: groupsInfo.working, m: groupsInfo.total })}
+          </span>
+        </div>
+        <div className="tune-grp" role="table" aria-label={t('zapret.tune.groupsTitle')}>
+          <div className="tune-grp-row head" role="row">
+            <span role="columnheader">{t('zapret.tune.colGroup')}</span>
+            <span role="columnheader" className="tune-grp-head-c">{t('zapret.tune.colHttp')}</span>
+            <span role="columnheader">{t('zapret.tune.colProbe')}</span>
+            <span role="columnheader">{t('zapret.tune.colResult')}</span>
+          </div>
+          {groupsInfo.groups.map((g, i) => {
+            const nk = 'zapret.tune.group.' + g.group;
+            const gname = t(nk) === nk ? g.group : t(nk);
+            const pk = 'zapret.tune.probe.' + g.probe;
+            const pname = t(pk) === pk ? g.probe : t(pk);
+            const StatusIcon = STATUS_ICON[g.status] || Minus;
+            const httpCls = g.httpOk === true ? 'ok' : g.httpOk === false ? 'bad' : 'none';
+            const probeCls = g.probe === 'none' ? 'none' : g.probeOk === true ? 'ok' : g.probeOk === false ? 'bad' : 'none';
+            return (
+              <div className="tune-grp-row" role="row" key={(g.group || '') + i} data-tooltip={g.detail || undefined}>
+                <span className="tune-grp-name" role="cell">{gname}</span>
+                <span
+                  className={'tune-grp-cell tune-grp-http ' + httpCls}
+                  role="cell"
+                  data-tooltip={g.httpOk === true ? t('zapret.tune.httpOk') : g.httpOk === false ? t('zapret.tune.httpFail') : t('zapret.tune.unknown')}
+                >
+                  {httpCls === 'ok' ? <Check size={12} strokeWidth={2.6} /> : httpCls === 'bad' ? <X size={12} strokeWidth={2.6} /> : <Minus size={12} strokeWidth={2.4} />}
+                </span>
+                <span className={'tune-grp-cell tune-grp-probe ' + probeCls} role="cell">
+                  {g.probe === 'none'
+                    ? <Minus size={11} strokeWidth={2.4} />
+                    : g.probeOk === true ? <Check size={11} strokeWidth={2.6} /> : g.probeOk === false ? <X size={11} strokeWidth={2.6} /> : <Minus size={11} strokeWidth={2.4} />}
+                  <span className="tune-grp-probe-label">{pname}</span>
+                </span>
+                <span className={'tune-grp-status ' + g.status} role="cell">
+                  <StatusIcon size={10} strokeWidth={2.4} />
+                  {t('zapret.tune.gstatus.' + g.status)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <Modal
@@ -258,6 +355,8 @@ export default function TuneModal({ open, onClose, onApplied }) {
           </div>
         )}
 
+        {running && groupsBlock()}
+
         {(running || log.length > 0) && (
           <div className="tune-logbox">
             <div className="tune-sec-h">{t('zapret.tune.logTitle')}</div>
@@ -288,6 +387,8 @@ export default function TuneModal({ open, onClose, onApplied }) {
                 ? <><CheckCircle2 size={14} strokeWidth={2.2} /><span>{t('zapret.tune.doneApplied')}</span></>
                 : <><ListChecks size={14} strokeWidth={2.2} /><span>{t('zapret.tune.doneChecked')}</span></>}
             </div>
+
+            {groupsBlock()}
 
             {diff.length > 0 && (
               <div className="tune-sec">

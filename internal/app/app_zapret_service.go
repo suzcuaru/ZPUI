@@ -98,6 +98,12 @@ func (a *App) HasLocalZapret() bool {
 }
 
 func (a *App) HasSystemZapretService() bool {
+	// Установка/восстановление службы идёт прямо сейчас: старт-экран не должен
+	// увидеть окно «службы нет» и поставить дефолтную стратегию поверх
+	// пользовательской (R9).
+	if a.zapret != nil {
+		a.zapret.WaitServiceIdle()
+	}
 	for _, name := range []string{"winws2", "zapret"} {
 		output, err := executil.RunWithTimeout(5*time.Second, "sc", "query", name)
 		if err == nil && strings.Contains(output, name) {

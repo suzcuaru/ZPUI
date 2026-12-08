@@ -40,7 +40,7 @@ ZPUI — настольное приложение для Windows, одним п
 Этот файл скилла лежит в папке установки: `<папка ZPUI>\skills\zpui-mcp\SKILL.md`.
 Программа поддерживает его актуальным сама (переписывает при обновлении).
 
-## Инструменты (32)
+## Инструменты (41)
 
 **Чтение — безопасны:**
 
@@ -55,6 +55,8 @@ ZPUI — настольное приложение для Windows, одним п
 | `get_socks_status` | — | Статус SOCKS5-прокси: `enabled`, `running`, `port`, `static_ip` |
 | `check_resource` | `url` | Диагностика блокировки URL: `report.Blocked`, `report.BlockType` (тип блокировки), `report.InUserList`, послойно `Direct.TCP` / `Direct.TLS` / `Direct.HTTP` |
 | `theme` | — | Тема оформления приложения: `preset` (`light` / `dark` / `system` / `custom`), `resolved` — фактическая база (`light`/`dark`; для `system` — разрешённая тема Windows), при `custom` — `theme_id`/`theme_name`; `vars` — карта CSS-переменных активной темы (ключи вида `--bg-page`, `--accent`, значения — готовые CSS-значения). Крась свой UI в стиле ZPUI: задавай vars как custom properties на корне |
+| `smart_tune_status` | — | Статус авто-тюнера SMART: `running`, `phase`, `phase_index`/`phases_total`, `progress` (0-100), живой `log`, `last_result` — итог последнего прогона (`config_before`/`config_after`, `blocked`, `blocks_remain`, `strategies_top`, `applied`) |
+| `lua_list` | — | Список lua-файлов каталога `<zapret>\lua` движка zapret2 (≥ 2.0.0): `available`, `files:[{name,size,modified,builtin}]`. `builtin:true` — файл из дистрибутива, удалять/перезаписывать нельзя |
 
 **Действия — меняют систему пользователя (спрашивать подтверждения, если задача явным
 их не требует):**
@@ -65,9 +67,13 @@ ZPUI — настольное приложение для Windows, одним п
 | `set_strategy` | `name` — **имя файла**, например `general (ALT13).bat` | Смена стратегии с перезапуском движка. Имя брать только из `list_strategies` (с пробелами и скобками) |
 | `run_autoselect` | `mode`: `smart` (дефолт) / `full` / `game` / `startup` | Автоподбор стратегии асинхронно: сразу вернёт `{"started":true,"mode":...}`, прогресс — в UI приложения; готовность проверяй `get_status.auto_test_running` |
 | `dns_enable` | `enabled` (bool) | Включить/выключить замену DNS в системе |
-| `smart_get` | — | Конфиг конструктора SMART-стратегии (whitelist-поля: googlevideo/youtube-web приёмы, repeats, disorder-позиции, blob'ы), `hash`, `applied`+`applied_reason` (`''`/`file_stale`/`file_missing`/`service_mismatch`), `score`, `tests` (freeze/video/avail) |
-| `smart_set` | `config` (JSON-объект whitelist-полей), `apply` (bool, опц.) | Сохранить конфиг конструктора (неизвестные поля/значения — ошибка). `apply:true` — сразу применить (эквивалент `smart_apply`). Применение без него не происходит |
-| `smart_apply` | — | Регенерация файла `general (ZPUI SMART).bat` из конфига + установка стратегии штатным механизмом. Ответ — applied-проверка |
+| `smart_get` | — | Конфиг конструктора SMART-стратегии: whitelist-поля (googlevideo/youtube-web приёмы, repeats, disorder-позиции, blob-тумблеры) + файловые поля v6 `quic_blob`/`http_blob`/`discord_blob`/`game_blob` (имя файла blob'а роли; пусто = дистрибутивный дефолт) и `lua_init_extra` (список имён .lua; `zapret-lib.lua`/`zapret-antidpi.lua` не выбираются — подключаются всегда). `hash`, `schema` (файловые поля с `options` из инвентаря файлов движка), `applied` + `applied_reason` (`''` применено / `file_stale` / `file_missing` / `service_mismatch` — реальное расхождение аргументов / `service_other_strategy` — служба на другой стратегии, её имя в `applied_strategy` / `service_missing` / `engine_missing` / `applying`), `passport` — паспорт записи файла стратегии из файла (`id` вида `sm-…`, `created_at`, `operator`, `asn`, `app_version`, `engine_version`; `null` — файла нет), `files` (счётчики инвентаря движка), `tuner_last` (сводка последнего прогона тюнера; `null` — не запускался), `score`, `tests` (freeze/video/avail) |
+| `smart_set` | `config` (JSON-объект whitelist-полей), `apply` (bool, опц.), `rebuild` (bool, опц.) | Сохранить конфиг конструктора (неизвестные поля/значения — ошибка). `rebuild:true` — принудительная запись файла стратегии с новым паспортом (идентификатор `sm-…` и время в ответе); `apply:true` — сразу применить (эквивалент `smart_apply`). Без `rebuild`/`apply` файл не записывается |
+| `smart_apply` | — | Регенерация файла `general (ZPUI SMART).bat` из конфига с новым паспортом + установка стратегии штатным механизмом. Ответ — applied-проверка с `passport` и `applied_strategy` |
+| `smart_tune_start` | — | Запустить авто-тюнер SMART (асинхронно): аудит блокировок ключевых ресурсов → кандидаты-мутации конструктора → замеры волнами (до 3, само-коррекция) → полностью автоматическое применение лучшего + DNS-рекомендация (режим auto). Повторный запуск во время работы — ошибка; прогресс — `smart_tune_status`, события `smart_tune:*` в UI |
+| `smart_tune_cancel` | — | Отменить прогон авто-тюнера в любой фазе (конфиг возвращается к стартовому) |
+| `lua_add` | `name` (имя `.lua` без путей), `content` (полный текст скрипта) | Добавить пользовательский lua-файл в каталог движка (до 256 КБ). Перезапись существующего запрещена — сначала `lua_remove`. Файл подхватывают стратегии через `%LUA%` при следующем старте движка |
+| `lua_remove` | `name` (имя из `lua_list`) | Удалить пользовательский `.lua`. Дистрибутивные (`blobs.lua`, `zapret-lib.lua`, `zapret-antidpi.lua`, `wssize-*.lua`) удалить нельзя — будет `error` |
 | `proxy_enable` | `enabled` (bool) | Включить/выключить локальный SOCKS5-прокси (порт 1080) |
 | `add_user_hosts` | `hosts` (массив строк) | Добавить домены в пользовательский список обхода → `{status, added, skipped}`. Движок перечитывает список сам, рестарт не нужен. Только домены: буквы, цифры, точки, дефисы, префикс `^` |
 | `dns_suffix_add` | `domain` (домен вида `example.com`) | Добавить домен в **user-часть** суффикс-листа DNS-антиподмены → `{status, added, domain, source}`. Домен покрывает себя и все сабдомены; список применяется в живой прокси сразу, рестарт не нужен. Если домен уже покрыт builtin/server-частью — `added:false` с указанием источника (дубль не пишется). Схемы/пути/маски — ошибка |
@@ -91,8 +97,34 @@ ZPUI — настольное приложение для Windows, одним п
 - `xbox_dns.enabled/applied` — DNS-раздача на Xbox.
 - `mod.version` — версия самого ZPUI; `power_saving` — экономный режим (фоновые такты растянуты).
 - `monitor.download_fmt / upload_fmt` — текущая скорость сети.
-- `zapret.smart` — конструктор SMART: `config` (recipe/repeats/blob'ы/версия/хеш),
-  `applied`+`applied_reason`, `score`, `tests` (freeze/video/доступность).
+- `zapret.smart` — конструктор SMART: `config` (recipe/repeats/blob'ы/файловые
+  поля/версия/хеш), `applied`+`applied_reason`+`applied_strategy`, `passport`
+  (идентификатор, дата, оператор с ASN), `files` (инвентарь движка),
+  `score`, `tests` (freeze/video/доступность),
+  `dns` — связка SMART ↔ DNS (`mode` auto/user, `applied` — включённый
+  рекомендованный набор, `recommended` — рекомендация тюнера).
+- `zapret.lua` — гейт lua-списков: `available` (zapret2 ≥ 2.0.0) и `files_count`.
+
+## Вкладка ZPUI SMART и lua-списки
+
+Конструктор SMART (`smart_get`/`smart_set`/`smart_apply`) — ручной настрой
+собственной стратегии `general (ZPUI SMART).bat` (движок zapret2).
+
+**Авто-тюнер** (`smart_tune_start`/`smart_tune_status`/`smart_tune_cancel`) —
+полностью автоматический подбор: аудит блокировок по группам (googlevideo /
+youtube-web / discord-tcp / discord-udp / quic / http), кандидаты-мутации
+конфига, замеры волнами (≤3) с само-коррекцией, автоматическое применение
+лучшего и профиль оператора (`<данные>\providers\<slug>\smart-tune.json`,
+per-ASN). В `last_result.blocks_remain` — остались ли блоки (тогда предложить
+`run_autoselect` mode=smart). Связка с DNS: в режиме `auto` рекомендованный
+набор провайдеров включается сам; любое ручное изменение DNS пользователем
+переводит режим в `user` (не перезаписывать); вернуть auto — кнопка
+«Вернуть рекомендации SMART» в UI (агенту — `smart_set`/`smart_apply` не
+трогают DNS).
+
+**Lua-списки** (`lua_list`/`lua_add`/`lua_remove`) — скрипты каталога
+`<zapret>\lua` для движков ≥ 2.0.0: дистрибутивные защищены, пользовательские
+можно добавлять/удалять. Файл работает при следующем старте движка.
 
 ## Типовые сценарии
 
@@ -107,8 +139,12 @@ ZPUI — настольное приложение для Windows, одним п
 5. **Перестройка SMART** — `smart_get` → правки `config` → `smart_set` (`apply:true`)
    или `smart_set` → `smart_apply`; затем `smart_get` — убедиться `applied:true`.
    Только zapret2-движок (winws2): на zapret1 конструктор недоступен
-   (`applied_reason=service_mismatch`, `available:false`).
-6. **DNS-антиподмена** — `get_dns_config` показывает `dns_antipoison`
+   (`available:false`). Тюнер: `smart_tune_start` → опрашивать
+   `smart_tune_status` (progress/log) → `last_result.applied`.
+6. **lua-списки** — `lua_list` → `lua_add`/`lua_remove` (дистрибутивные
+   защищены); после правок движок перезапустить (`engine_restart`), если
+   скрипт нужен текущей стратегии.
+7. **DNS-антиподмена** — `get_dns_config` показывает `dns_antipoison`
    (`off`/`nxdomain_wait`/`suffix_doh`/`warm_grace`, дефолт `nxdomain_wait`),
    `dns_antipoison_suffixes_enabled`, `dns_antipoison_suffixes` (подменяемые
    домены резолвятся только через DoH). Смена режима — через настройки DNS в UI;

@@ -95,11 +95,29 @@ type Manager struct {
 	// колбэк (обратный импорт сломал бы пакет).
 	smartDnsRecommended func() []string
 
+	// smartPassportMeta — хук приложения: имя оператора, ASN и версия ZPUI
+	// для паспорта стратегии (REM ZPUI-SMART-OPERATOR/ASN/APP). БД и версия
+	// приложения — в app-слое, отсюда — только колбэк.
+	smartPassportMeta func() (operator, asn, appVersion string)
+
+	// smartWriteReason — one-shot причина следующей перегенерации SMART-файла
+	// (ensureSmartFile): тюнер ставит «tuner» перед замером/финалом, иначе
+	// перегенерация устаревшего файла пишется как «auto».
+	smartWriteReason string
+
+	// smartMismatchGate — дедуп слепка расхождения ImagePath/файла
+	// (smart-mismatch.log): писать при изменении, не на каждый опрос.
+	smartMismatchGate mismatchGate
+
 	// onStrategyApplied — хук приложения: стратегия применена вне автотеста
 	// (ручная смена, установка, восстановление). Приложение запускает по нему
 	// внеплановую проверку доступности, чтобы дашборд отражал новую стратегию.
 	// Подборы подавлены флагом IsAutoTestRunning внутри самих применений.
 	onStrategyApplied func(strategy string)
+
+	// prober — реализация функциональных проб (боевая по умолчанию,
+	// подменяется тестами): см. SetProber/Prober в probes.go.
+	prober Prober
 }
 
 // SetUpdating выставляет/снимает флаг плановой операции над движком.
@@ -125,6 +143,34 @@ func (m *Manager) SetSmartDnsRecommendedFn(fn func() []string) {
 	m.mu.Lock()
 	m.smartDnsRecommended = fn
 	m.mu.Unlock()
+}
+
+// SetSmartPassportMetaFn регистрирует источник метаданных паспорта стратегии
+// (имя оператора, ASN, версия ZPUI — из БД и app-слоя).
+func (m *Manager) SetSmartPassportMetaFn(fn func() (operator, asn, appVersion string)) {
+	m.mu.Lock()
+	m.smartPassportMeta = fn
+	m.mu.Unlock()
+}
+
+// SetSmartWriteReason — one-shot причина следующей перегенерации файла
+// SMART (см. smartWriteReason).
+func (m *Manager) SetSmartWriteReason(reason string) {
+	m.mu.Lock()
+	m.smartWriteReason = reason
+	m.mu.Unlock()
+}
+
+// consumeSmartWriteReason — забрать отложенную причину («tuner») либо «auto».
+func (m *Manager) consumeSmartWriteReason() string {
+	m.mu.Lock()
+	r := m.smartWriteReason
+	m.smartWriteReason = ""
+	m.mu.Unlock()
+	if r == "" {
+		return "auto"
+	}
+	return r
 }
 
 // SetServerURLFn регистрирует источник адреса сервера управления.
@@ -175,7 +221,9 @@ func NewManager(cfg *config.Config, log *logger.Logger) *Manager {
 		log:     log,
 		status:  StatusStopped,
 		version: engineDetectVersion(cfg),
+		prober:  DefaultProber(),
 	}
+	syncVersionFile(cfg, m.version)
 
 	_, m.gameFilterTCP, m.gameFilterUDP = m.LoadGameFilter()
 
@@ -219,19 +267,16 @@ func (m *Manager) GetVersion() string {
 	if time.Since(last) < versionCheckInterval {
 		return cur
 	}
-	ver := detectZapretVersion(m.cfg)
-	syncVersionFile(m.cfg, ver)
+	ver := m.applyDetectedVersion()
 	m.mu.Lock()
-	m.version = ver
 	m.versionCheckedAt = time.Now()
 	m.mu.Unlock()
 	return ver
 }
 
 func (m *Manager) RefreshVersion() {
-	ver := engineDetectVersion(m.cfg)
+	ver := m.applyDetectedVersion()
 	m.mu.Lock()
-	m.version = ver
 	m.versionCheckedAt = time.Now()
 	m.mu.Unlock()
 	m.log.Info("zapret", "Version refreshed: "+ver)
@@ -420,23 +465,23 @@ func (m *Manager) StartWithStrategy(strategyFile string) error {
 
 	m.mu.Unlock()
 
-		m.log.Info("zapret", fmt.Sprintf("Zapret started (PID: %d)", pid))
+	m.log.Info("zapret", fmt.Sprintf("Zapret started (PID: %d)", pid))
 
-		// Give the process up to 2 seconds to crash. %s can exit
-		// immediately if strategy args are invalid or DPI kills it.
-		// Without this check we would return success and show "started"
-		// notification even though the process already died.
-		// Ждём БЕЗ лока: mutex не реентерабелен — повторный Lock под удерживаемым
-		// локом самодедлокился и навсегда вешал весь менеджер (GetStatus и все
-		// биндинги переставали отвечать, стартовый экран застревал на connect).
-		time.Sleep(2 * time.Second)
+	// Give the process up to 2 seconds to crash. %s can exit
+	// immediately if strategy args are invalid or DPI kills it.
+	// Without this check we would return success and show "started"
+	// notification even though the process already died.
+	// Ждём БЕЗ лока: mutex не реентерабелен — повторный Lock под удерживаемым
+	// локом самодедлокился и навсегда вешал весь менеджер (GetStatus и все
+	// биндинги переставали отвечать, стартовый экран застревал на connect).
+	time.Sleep(2 * time.Second)
 
-		m.mu.Lock()
-		stillRunning := m.status == StatusRunning
-		m.mu.Unlock()
-		if !stillRunning {
-			return fmt.Errorf("процесс %s завершился сразу после запуска — проверьте стратегию или логи", engineExeName(m.cfg))
-		}
+	m.mu.Lock()
+	stillRunning := m.status == StatusRunning
+	m.mu.Unlock()
+	if !stillRunning {
+		return fmt.Errorf("процесс %s завершился сразу после запуска — проверьте стратегию или логи", engineExeName(m.cfg))
+	}
 
 	return nil
 }
@@ -543,44 +588,7 @@ func (m *Manager) isServiceRunning() bool {
 	return installed && state == svc.Running
 }
 
-func detectZapretVersion(cfg *config.Config) string {
-	if v := components.ReadVersionAt(cfg.GetZapretPath()); v != "" {
-		return v
-	}
-	serviceFile := filepath.Join(cfg.GetZapretPath(), "service.bat")
-	data, err := os.ReadFile(serviceFile)
-	if err != nil {
-		return "unknown"
-	}
-
-	lines := strings.Split(string(data), "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		// Пропускаем комментарии (.bat): REM, ::, #
-		upper := strings.ToUpper(line)
-		if strings.HasPrefix(upper, "REM ") || strings.HasPrefix(upper, "::") || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.Contains(upper, "LOCAL_VERSION") {
-			parts := strings.SplitN(line, "=", 2)
-			if len(parts) == 2 {
-				v := strings.TrimSpace(parts[1])
-				// Обрезаем возможный inline-комментарий
-				if idx := strings.Index(v, "&"); idx >= 0 {
-					v = v[:idx]
-				}
-				v = strings.Trim(strings.TrimSpace(v), `"`)
-				if v != "" {
-					return v
-				}
-			}
-		}
-	}
-	return "unknown"
-}
+func detectZapretVersion(cfg *config.Config) string { return detectEngineVersion(cfg) }
 
 // syncVersionFile — писатель R13: версия движка дублируется в version.txt
 // папки zapret (источник истины каталога компонентов). Best-effort.
@@ -589,6 +597,16 @@ func syncVersionFile(cfg *config.Config, ver string) {
 		return
 	}
 	_ = components.EnsureVersionAt(cfg.GetZapretPath(), ver)
+}
+
+// applyDetectedVersion — единственная точка «определил → записал»: кэш
+// менеджера и version.txt приводятся к версии комплекта. Через неё идут все
+// пути установки движка (R2), иначе версия ярлыка расходится с диском.
+func (m *Manager) applyDetectedVersion() string {
+	ver := detectEngineVersion(m.cfg)
+	m.setVersion(ver)
+	syncVersionFile(m.cfg, ver)
+	return ver
 }
 
 // ---- движок: winws.exe (zapret1) | winws2.exe (zapret2-core) ----
@@ -609,7 +627,6 @@ func (m *Manager) killLeftoverEngine() {
 		killEngine()
 	}
 }
-
 
 // Teardown полностью останавливает и удаляет службу движка вместе с драйверами WinDivert.
 // Используется при ручном удалении системной службы (RemoveSystemZapretService).
