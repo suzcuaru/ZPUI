@@ -97,6 +97,11 @@ if not defined BRANCH (
     echo [ERROR] detached HEAD - checkout a branch first
     exit /b 1
 )
+if /i not "%BRANCH%"=="main" (
+    echo [ERROR] Release runs only from 'main' (current: %BRANCH%).
+    echo         Switch first: git checkout main
+    exit /b 1
+)
 
 git add -A
 set "HAS_CHANGES="
@@ -119,7 +124,6 @@ if "%TAG_EXISTS%"=="1" set "TAG_DESC=move to the new commit and force-push"
 echo.
 echo   Version : v%VERSION%
 echo   Branch  : %BRANCH%
-if /i not "%BRANCH%"=="main" echo   WARNING : not main - commit goes to '%BRANCH%'
 echo   Commit  : %CHANGES_DESC%
 echo   Tag     : v%VERSION% - %TAG_DESC%
 echo   Push    : origin %BRANCH% + v%VERSION%

@@ -27,12 +27,6 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Go vet
-        run: go vet ./...
-
-      - name: Go test
-        run: go test ./...
-
       - name: Frontend install
         working-directory: web
         run: npm install
@@ -44,3 +38,20 @@ jobs:
       - name: Frontend build
         working-directory: web
         run: npm run build
+
+      - name: Stub installer payloads
+        shell: pwsh
+        run: |
+          foreach ($p in 'cmd/setup/payload.zip','cmd/updater/payload.zip') {
+            if (-not (Test-Path $p)) {
+              $tmp = Join-Path $env:TEMP 'payload-stub.txt'
+              'stub' | Set-Content $tmp
+              Compress-Archive -Path $tmp -DestinationPath $p -Force
+            }
+          }
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Go test
+        run: go test ./...
