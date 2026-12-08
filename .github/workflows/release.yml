@@ -69,6 +69,8 @@ jobs:
           }
 
       - name: Go vet + test
+        env:
+          ZPUI_TEST_NO_PAYLOAD: "1"
         run: |
           go vet ./...
           go test ./...

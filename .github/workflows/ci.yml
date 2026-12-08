@@ -54,4 +54,6 @@ jobs:
         run: go vet ./...
 
       - name: Go test
+        env:
+          ZPUI_TEST_NO_PAYLOAD: "1"
         run: go test ./...
