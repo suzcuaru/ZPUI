@@ -52,6 +52,7 @@ jobs:
 
       - name: Frontend test + build
         working-directory: web
+        shell: bash
         run: |
           npm install
           npm test

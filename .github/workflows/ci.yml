@@ -29,14 +29,17 @@ jobs:
 
       - name: Frontend install
         working-directory: web
+        shell: bash
         run: npm install
 
       - name: Frontend test
         working-directory: web
+        shell: bash
         run: npm test
 
       - name: Frontend build
         working-directory: web
+        shell: bash
         run: npm run build
 
       - name: Stub installer payloads

@@ -66,14 +66,15 @@ popd
 
 REM Tray panel is part of the app: its bundle is embedded into the exe
 REM (internal\traypanel\assets), so it is rebuilt together with the frontend.
-pushd "%BAT_DIR%..\ZPUI-Tray"
-if exist build.bat (
+if exist "%BAT_DIR%..\ZPUI-Tray\build.bat" (
+    pushd "%BAT_DIR%..\ZPUI-Tray"
     call build.bat >> "%BUILDLOG%" 2>&1
-    if errorlevel 1 (popd & echo [ERROR] tray panel build failed - see %BUILDLOG% & exit /b 1)
+    set "TRAY_ERR=!errorlevel!"
+    popd
+    if not "!TRAY_ERR!"=="0" (echo [ERROR] tray panel build failed - see %BUILDLOG% & exit /b 1)
 ) else (
     echo [WARN] ZPUI-Tray not found - panel embed left as is
 )
-popd
 
 echo [2/4] Wails CLI...
 set "WAILS="
