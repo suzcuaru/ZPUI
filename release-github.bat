@@ -98,7 +98,7 @@ if not defined BRANCH (
     exit /b 1
 )
 if /i not "%BRANCH%"=="main" (
-    echo [ERROR] Release runs only from 'main' (current: %BRANCH%).
+    echo [ERROR] Release runs only from 'main' - current branch: %BRANCH%
     echo         Switch first: git checkout main
     exit /b 1
 )
