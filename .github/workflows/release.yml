@@ -3,8 +3,9 @@ name: Release
 # Релиз по тегу v* (release-github.bat): те же проверки, что локально
 # (go vet/test, npm build), затем build.bat -> build-project.bat и
 # публикация GitHub Release с собранными артефактами.
-# Установщики с компонентами из соседних проектов собираются локально и
-# выкладываются на сервер через release-server.bat.
+# GitHub Release публикует ядро (ZPUI.exe / ZPUI-x86.exe / versions.json) и исходники.
+# Установщики со всеми компонентами собираются локально (build-project.bat) и
+# выкладываются через release-server.bat — на CI их собирать не нужно.
 
 on:
   push:
@@ -91,20 +92,6 @@ jobs:
             }
           }
           exit $code
-
-      - name: Fetch zapret for the installer payload
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $m = Invoke-RestMethod 'https://zpui-life.ru/updates/zapret'
-          $zip = Join-Path $env:TEMP 'zapret-ci.zip'
-          Invoke-WebRequest ("https://zpui-life.ru" + $m.url) -OutFile $zip
-          New-Item -ItemType Directory -Force build\zapret | Out-Null
-          Expand-Archive $zip -DestinationPath build\zapret -Force
-
-      - name: Build project installers (build-project.bat)
-        continue-on-error: true
-        run: build-project.bat
 
       - name: Release notes from CHANGELOG
         shell: pwsh
