@@ -61,6 +61,13 @@ const SCHEMA = [
   },
 ];
 
+const localDT = (iso, withYear) => {
+  const d = new Date(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  const date = p(d.getDate()) + '.' + p(d.getMonth() + 1) + (withYear ? '.' + d.getFullYear() : '');
+  return date + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+};
+
 const PASSPORT = {
   id: 'sm-7f3a91c2d4be',
   created_at: '2026-12-07T16:07:41+03:00',
@@ -191,7 +198,7 @@ describe('SmartPanel: герой — работает/паспорт/втори�
     const passport = container.querySelector('.smrt-passband .smrt-passport');
     expect(passport).toBeTruthy();
     expect(passport.querySelector('.smrt-passport-id').textContent).toBe('sm-7f3a91c2d4be');
-    expect(passport.textContent).toContain('07.12.2026 16:07');
+    expect(passport.textContent).toContain(localDT(PASSPORT.created_at, true));
     expect(passport.textContent).toContain('PJSC Rostelecom');
     expect(passport.querySelector('.smrt-pass-asn').textContent).toBe('AS12389');
     // Циферблат балла: число тоном балла, стратегия в работе
@@ -245,7 +252,7 @@ describe('SmartPanel: герой — работает/паспорт/втори�
     const tuner = container.querySelector('.smrt-tuner');
     expect(tuner).toBeTruthy();
     expect(tuner.querySelector('.smrt-pass-k').textContent).toBe('Автонастройка');
-    expect(tuner.textContent).toContain('07.12 15:40');
+    expect(tuner.textContent).toContain(localDT('2026-12-07T15:40:00+03:00', false));
     expect(tuner.textContent).toContain('86 → 89');
     expect(tuner.querySelector('.up').textContent).toBe('89');
   });
