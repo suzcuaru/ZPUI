@@ -61,10 +61,9 @@ jobs:
           ZPUI_TEST_NO_PAYLOAD: "1"
         shell: bash
         run: |
-          set -o pipefail
-          go test ./... 2>&1 | tee go-test.log
-          status=${PIPESTATUS[0]}
+          go test ./... > go-test.log 2>&1
+          status=$?
           if [ "$status" -ne 0 ]; then
-            grep -E -A 6 -- '--- FAIL|panic:|^FAIL' go-test.log | head -120 | while IFS= read -r line; do echo "::error::$line"; done
+            awk 'NR<=120 {gsub(/\r/,""); gsub(/%/,"%25"); print "::error::" $0}' go-test.log
           fi
           exit "$status"
