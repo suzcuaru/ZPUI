@@ -77,7 +77,20 @@ jobs:
           go test ./...
 
       - name: Build app (build.bat)
-        run: build.bat
+        shell: pwsh
+        run: |
+          cmd /c build.bat
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $log = Get-ChildItem dist -Filter 'build-*.log' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($log) {
+              Get-Content $log.FullName |
+                Where-Object { $_ -match '\[ERROR\]|error|failed|not found|No such file|panic' } |
+                Select-Object -Last 10 |
+                ForEach-Object { "::error::" + ($_ -replace '%','%25') }
+            }
+          }
+          exit $code
 
       - name: Fetch zapret for the installer payload
         continue-on-error: true
