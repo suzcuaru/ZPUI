@@ -112,7 +112,10 @@ func TestRunAutoPilotSuspendedNeverStarts(t *testing.T) {
 			Rules: autoCfg,
 			State: func() AutoState {
 				close(stopped) // один такт, затем стоп
-				return AutoState{Avail: 30, EngineRunning: true, Suspended: suspended}
+				return AutoState{
+					Now: time.Date(2026, 12, 7, 14, 0, 0, 0, time.Local),
+					Avail: 30, EngineRunning: true, Suspended: suspended,
+				}
 			},
 			Start:   func(string) error { starts++; return nil },
 			Stopped: stopped,
