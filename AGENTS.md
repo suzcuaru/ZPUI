@@ -55,9 +55,9 @@
 | Компонент | Технология | Назначение |
 |---|---|---|
 | Инсталляторы | **Wails-приложения** (`cmd/setup`, `cmd/updater`, `cmd/uninstall` + `internal/pkginst`) | установщик / тихий обновлятор / удалятор (NSIS выведен из эксплуатации) |
-| CI | **GitHub Actions** | `.github/workflows/release.yml` (ubuntu-latest) |
+| CI/CD | **нет в GitHub** | проверки локально: `go vet ./...`, `go test ./...`, `npm run build` |
 | Сборка | `build.bat` | оркестрация полной сборки |
-| Релиз | `release.bat` | помощник публикации релиза |
+| Релиз | `release-github.bat` | публикация GitHub Release локально из `dist/<v>/` через `gh` |
 | Зеркало | Яндекс.Диск | резервный канал обновлений ZPUI (фолбэк при недоступности сервера управления) |
 
 Подробно — в [`Документы/Архитектура.md`](./Документы/Архитектура.md) §1.
@@ -72,7 +72,7 @@ ZPUI/
 ├── go.mod / go.sum            # зависимости Go
 ├── versions.txt               # версии ZPUI core и модулей (источник истины, бампится вручную)
 ├── wails.json                 # конфигурация Wails
-├── build.bat / release.bat   (сборка/релизы-обёртки — локальная папка bat\, в git не входит)
+├── build.bat / release-github.bat / release-server.bat   (сборка и релизы — локально)
 ├── AGENTS.md                  # этот файл
 ├── README.md / CHANGELOG.md / LICENSE
 ├── Документы/                 # продуктовая и техническая документация
@@ -140,7 +140,6 @@ ZPUI/
 │
 ├── installer/                 # manifest.xml (для Wails-инсталлятора, живой) + NSIS-легаси (.nsi не используются)
 ├── build/dist/                # артефакты сборки (gitignored)
-└── .github/workflows/         # release.yml
 ```
 
 > **Реструктуризация 30.09.2026:** папки `server/` и `mockups/` вынесены из репозитория
@@ -203,7 +202,7 @@ build.bat           # build frontend → Wails core → модули → build/d
 ### Релиз и резервные копии
 
 ```bash
-release.bat         # интерактивный помощник релиза (tag, push, заметки)
+release-github.bat  # публикация GitHub Release из локальных артефактов (gh CLI)
 ..\backup-all.bat   # бекап всех проектов воркспейса (из корня воркспейса)
 
 
@@ -325,9 +324,9 @@ release.bat         # интерактивный помощник релиза (
 
 ---
 
-## 10. Сборка и релизы (локально + GitHub Actions)
+## 10. Сборка и релизы (локально)
 
-Все сборки для сервера идут только локально на машине владельца; GitHub Actions снова добавлены (`.github/workflows/ci.yml` — проверки на push/PR, `release.yml` — по тегу `v*` собирает и публикует GitHub Release). Git используется для кода, веток компонентов и тегов релизов.
+Все сборки и проверки идут только локально на машине владельца; GitHub Actions удалены. Git используется для кода, веток компонентов и тегов релизов; GitHub Release публикуется локально через `gh` из готовых артефактов `dist/<версия>/`.
 
 ### Батники (в корне; папка at\ удалена)
 
@@ -336,14 +335,14 @@ release.bat         # интерактивный помощник релиза (
 | uild.bat | Сборка самого приложения ZPUI (frontend + Wails x86/x64 + ZPUI-Service) -> dist\<ver>\ (exe + versions.json). Без компонентов/запрета/инсталляторов. |
 | uild-project.bat | Сборка полного проекта: берёт уже собранные exe из dist\<ver>\ + компоненты из ..\ZPUI-*\build\<ver>\ + zapret/списки/ресурсы, собирает payload и запускает сборку установщика и обновлятора (ZPUI-Setup-<ver>.exe, ZPUI-Update-<ver>.exe) в dist\<ver>\. |
 | release-server.bat | Выгрузка готового обновления на сервер: Setup + Update + CHANGELOG текущей версии в `uploads/updates` и запись `app_updates` (notes = раздел «## v<ver>» CHANGELOG). |
-| release-github.bat | Релиз на GitHub: коммит в основную ветку + тег `v<ver>` + push; дальше собирает `release.yml`. |
+| release-github.bat | Релиз на GitHub: коммит в main + тег `v<ver>` + push и публикация Release локально через `gh` (checksums, portable zip, Setup, Update). |
 
 Примечание: uild-project.bat не собирает сами компоненты — они должны быть собраны заранее в соседних проектах (ZPUI-Tray, ZPUI-TgProxy, ZPUI-Extension, ZPUI-SmartTune). Отсутствующие компоненты пропускаются с [WARN].
-Разовая настройка: `gh auth login` (git-публикация компонентов). Адрес сервера — `tools\server.local.json` (gitignored).
+Разовая настройка: `gh auth login` (публикация GitHub Release и компонентов). Адрес сервера — `tools\server.local.json` (gitignored).
 
 ### Релиз приложения
 
-`build.bat` → `build-project.bat` → два независимых релиза: `release-server.bat` (Setup + Update + `CHANGELOG-<ver>.md` в uploads и запись в `app_updates`, notes = раздел «## v<ver>» CHANGELOG) и `release-github.bat` (коммит + тег `v*` + push → GitHub Actions `release.yml` собирает и публикует релиз). Встроенный в установщик/обновлятор ченджлог — только раздел текущей версии (`tools/changelog-section.ps1`).
+`build.bat` → `build-project.bat` → два независимых релиза: `release-server.bat` (Setup + Update + `CHANGELOG-<ver>.md` в uploads и запись в `app_updates`, notes = раздел «## v<ver>» CHANGELOG) и `release-github.bat` (коммит + тег `v*` + push + `gh release create` из локальных файлов: `checksums.sha256`, `ZPUI-<v>-portable.zip`, Setup, Update; исходники GitHub генерирует сам). Встроенный в установщик/обновлятор ченджлог — только раздел текущей версии (`tools/changelog-section.ps1`).
 
 ### Источники обновлений клиента
 
@@ -406,7 +405,7 @@ release.bat         # интерактивный помощник релиза (
 | `zpui-style` | любая вёрстка UI и перенос стиля ZPUI в другие проекты: палитра, типографика, кнопки, квадратные тумблеры, панели (см. [`Документы/Дизайн-заметки.md`](./Документы/Дизайн-заметки.md)) |
 | `zpui-debug` | «не работает», «зависает», «серый экран», «слетает»: где логи/отчёты, состояния движка zapret, ловушки Wails/React, проверка гипотез |
 | `zpui-orchestration` | Оркестрация команды агентов (go-dev/react-dev/qa/doc-keeper/net-eng), harness ZCode, OpenCode как бесплатный воркер. Использовать при «поручи агентам», многосоставных задачах |
-| `zpui-release` | «бампни версию», «подготовь релиз»: `versions.txt`, перезапись CHANGELOG под новую версию, `build.bat` → `release.bat`, роль `release.yml`, выкладка на Яндекс.Диск |
+| `zpui-release` | «бампни версию», «подготовь релиз»: `versions.txt`, перезапись CHANGELOG под новую версию, `build.bat` → `release.bat`, локальная публикация через `gh`, выкладка на Яндекс.Диск |
 | `zpui-build` | локальный конвейер сборки/релизов (CI/CD GitHub убран 06.12): `bat\` батники (build-*/release-*), публикация компонентов (git `components/<id>` + сервер `component_updates`), проверки дистрибутива, ловушки PS/bat/ssh. Подключать при «собери/релизни/выложи» |
 | `zpui-onyx` | стиль системных окон **ZPUI Onyx** (утвёрдён владельцем 06.12; прежнее рабочее — «GUI 3.0»): setup/uninstall/updater 760×480, токены base.css, SVG-галки чекбоксов, pb-прогресс. Документ — `Документы/ZPUI-Onyx.md`. Подключать при любой правке cmd/setup|uninstall|updater и новых Wails-окнах |
 | `zpui-backup` | система бекапов: хранилище `../ZPUI-Backups`, ротация (5 сырых + 5 архивов на проект), когда делать бекап (`bat\backup.bat` проекта / `bat\backup-all.bat`) |

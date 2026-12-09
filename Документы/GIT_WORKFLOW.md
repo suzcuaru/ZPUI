@@ -52,40 +52,22 @@ git add -A
 git commit -m "feat: описание изменения"
 ```
 
-### Создать тег и запустить сборку на GitHub
-```
-git tag v1.1.1
-git push origin main --tags
-```
+### Тег релиза
 
-### Удалить тег (если ошибся)
+Тег ставит `release-github.bat` (`v<версия>`) и пушит его вместе с `main`. Ручные команды нужны только для отката:
+
 ```
 git tag -d v1.1.1                          # локально
 git push origin --delete v1.1.1            # на GitHub
 ```
 
-### Остановить сборку на GitHub (если запустилась случайно)
-GitHub Actions → вкладка Actions → найти запущенный workflow → Cancel run.
-
 ## Процесс релиза
 
 1. Вносишь изменения в код
-2. Прогоняешь `build.bat` → артефакты в `dist/<версия>/` (ZPUI.exe, report.exe, установщик, zapret, versions.json, checksums.sha256)
-3. `release.bat` копирует содержимое `dist/<версия>/` в корень, коммит `vX.Y.Z`, тег, push
-4. **GitHub Actions** (`release.yml`) автоматически:
-   - Проверяет наличие `ZPUI.exe` + `versions.json` в корне
-   - Пакует portable zip (ZPUI.exe, versions.json, domains.txt, skip-resources.txt)
-   - Создаёт GitHub Release с установщиком `ZPUI-Setup-X.Y.Z-win32.exe` + portable zip; описание берёт из заголовка `## vX.Y.Z` в CHANGELOG
+2. Прогоняешь проверки локально (`go vet ./...`, `go test ./...`, `cd web && npm run build`)
+3. `build.bat` → `dist/<версия>/` (ZPUI.exe, ZPUI-x86.exe, versions.json), затем `build-project.bat` → Setup + Update + checksums
+4. `release-github.bat [версия]` (только из `main`, требует `gh auth login`): коммит `vX.Y.Z`, тег, push, сборка portable zip и `gh release create` с ассетами `checksums.sha256`, `ZPUI-<v>-portable.zip`, `ZPUI-Setup-<v>.exe`, `ZPUI-Update-<v>.exe`. Описание — раздел `## vX.Y.Z` CHANGELOG; два архива исходников GitHub создаёт сам.
 5. На **Яндекс.Диск** заливаешь вручную (канал обновлений): установщик + `checksums.sha256` в корень папки; `components/report/` — при изменении модуля. Папки версий не создаются.
 6. Обновления пользователей: приложение проверяет версии при запуске — zapret качает с Яндекс.Диска или GitHub, установщик ZPUI — только с Яндекс.Диска.
 
-Выпускать релиз можно только через `release.bat` + CI. Локальная сборка через `build.bat` — для тестирования, не для публикации.
-
-## CI рецепты для отладки
-
-Если CI упал:
-
-1. Зайти на https://github.com/suzcuaru/ZPUI/actions
-2. Найти упавший workflow
-3. Открыть его → посмотреть логи нужного шага
-4. Пофиксить проблему → сделать новый коммит → запустить повторно (Re-run all jobs) или поставить новый тег
+Выпускать релиз можно только через `release-github.bat` из локально собранных артефактов. GitHub Actions в проекте удалены; сборка и проверки выполняются локально.

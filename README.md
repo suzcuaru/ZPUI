@@ -8,7 +8,6 @@
   
   **Discord • YouTube • Twitch • и многие другие сервисы работают без ограничений**
   
-  [![CI](https://img.shields.io/github/actions/workflow/status/suzcuaru/ZPUI/ci.yml?style=for-the-badge&label=CI&color=brightgreen)](https://github.com/suzcuaru/ZPUI/actions/workflows/ci.yml)
   [![Скачиваний](https://img.shields.io/github/downloads/suzcuaru/ZPUI/total?style=for-the-badge&color=blue)](https://github.com/suzcuaru/ZPUI/releases)
   [![Последняя версия](https://img.shields.io/github/v/release/suzcuaru/ZPUI?style=for-the-badge&color=success)](https://github.com/suzcuaru/ZPUI/releases/latest)
   [![Звёзды](https://img.shields.io/github/stars/suzcuaru/ZPUI?style=for-the-badge&color=yellow)](https://github.com/suzcuaru/ZPUI/stargazers)
